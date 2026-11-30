@@ -1,0 +1,34 @@
+# Requirement IDs from "Trading System — Functional Requirements" v1.1 (https://claude.ai/artifact/CKbKH6PgzsrxykP7mHhToq)
+# Sections 4 (Market data) and 5 (Instruments and market rules) only, added in sprint 0.
+# Other sections are added when their release is seeded. Format: ID  LEVEL  short text
+DATA-01  MUST    1-minute OHLC, volume, OI for spot, VIX, futures, near-money options incl. expired; 2 years
+DATA-02  SHOULD  Tick or best bid/ask samples for near-money options on recent days
+DATA-03  MUST    Several sources behind one interface; each bar records its source
+DATA-04  MUST    Record the live feed in market hours; back-fill after the close
+DATA-05  SHOULD  Equity 1-minute bars with corporate actions
+DATA-06  MUST    Bar labelled by start; price known only at bar end; no use before known
+DATA-07  MUST    Times stored in exchange time with explicit zone
+DATA-08  MUST    Data-quality check after every import; market events vs faults
+DATA-09  MUST    Per-day coverage visible; runs report real vs estimated fills
+DATA-10  MUST    Never fill on a holiday, missing day or stale price
+DATA-11  SHOULD  Model prices off by default and labelled
+DATA-12  MUST    Columnar storage readable per instrument and date range
+DATA-13  SHOULD  Data page: coverage calendar, expiry folding, disk use, last import, last check
+DATA-14  MAY     Option-chain snapshot store
+DATA-15  MUST    Save the broker's full instrument master every day
+DATA-16  SHOULD  Record 1-second bars for subscribed options; keep N days, then archive
+DATA-17  MUST    Gap repair after every close; known gaps stay visible
+DATA-18  SHOULD  Report differences between overlapping sources
+DATA-19  MUST    Feed fallback to REST polling for held instruments
+MKT-01   MUST NN No hard-coded market rules; dated tables with value, valid from, valid to, source
+MKT-02   MUST    Instrument master each morning; only listed strikes may be picked
+MKT-03   MUST    Trading calendar: holidays, special sessions, session-time changes
+MKT-04   MUST    Expiry rules by date; holiday moves expiry to previous trading day
+MKT-05   MUST    Full charge model by date and segment; results net
+MKT-06   MUST    Basket margin before entry live, estimated in backtests
+MKT-07   MUST    Order-type rules per segment; circuit limits cap stop triggers
+MKT-08   SHOULD  Event calendar
+MKT-09   SHOULD  Market and broker layer behind an interface
+MKT-10   SHOULD  Weekly rules check against circulars, dated change log
+MKT-11   MUST    Broker auto square-off times and call-auction rules by date
+MKT-12   MUST    Broker order limits as reference data; chaser under the modification limit

@@ -1,0 +1,59 @@
+# How optiondesk is delivered
+
+Full plan: https://claude.ai/artifact/RcBPYSg8QBvDq99UMzYzgH (agile delivery plan, 30 Nov 2026).
+Environment safety: https://claude.ai/artifact/TyLhRN6ai3nBoVrFS5CuU5.
+
+## Roles
+- **Owner (Hamid):** orders the backlog, moves PBIs to Ready, merges PRs, accepts the sprint on staging, promotes to live.
+- **Claude (main session):** drafts PBIs, plans sprints, builds on branches, opens PRs, posts the daily status. Never merges, promotes, or moves its own PBI to Ready.
+- **backlog-reviewer / test-designer:** fresh-context agents in `.claude/agents/`.
+- **Specialist reviewers** by risk class: order-execution-reviewer, backtest-auditor, data-reviewer, ui-reviewer, security-reviewer, risk-guard.
+
+## Life of a PBI
+New → Refining (backlog-reviewer; max 2 rounds, then owner) → test cases (test-designer) → **owner** moves to Ready
+→ Sprint → In progress (branch `pbi/<n>-<slug>`) → In review (PR: CI + test environment + specialist review)
+→ owner merges → On staging (release candidate) → accepted in sprint review → Live (owner promotes).
+
+## Definition of Ready
+- [ ] Story names a user, an action and a reason
+- [ ] Every acceptance criterion is Given/When/Then and can fail
+- [ ] Requirement IDs listed (from `docs/requirements-ids.txt`); NN marked
+- [ ] Risk class set, and the reviewers it needs named
+- [ ] Size S or M (at most 3 evenings); larger items split
+- [ ] Dependencies done or in the same sprint
+- [ ] backlog-reviewer verdict READY; test cases written
+- [ ] Owner moved it to Ready
+
+## Definition of Done
+- [ ] Every acceptance criterion has a passing automated test, or a manual test case run and recorded
+- [ ] CI green, including end-to-end tests in the test environment
+- [ ] Reviewer verdicts for the risk class PASS; findings fixed or turned into PBIs
+- [ ] `docs/STATUS.md` updated; owner choices in `docs/DECISIONS.md`
+- [ ] In the release candidate on staging, with no unexplained replay difference
+- [ ] Accepted by the owner in the sprint review
+
+## Risk classes
+| Class | Covers | Needs |
+| --- | --- | --- |
+| r0 | Text, layout | Unit or UI test; ui-reviewer for new screens |
+| r1 | Research, backtests, data, market rules | Golden or unit tests; backtest-auditor or data-reviewer |
+| r2 | Paper, alerts, monitoring | End-to-end test; one staging replay day |
+| r3 | Orders, stops, reconciliation, risk limits, kill switch, broker login | Failure-path tests for every failure named; order-execution-reviewer PASS; one staging market day; live smoke the first time |
+
+## Environments and gates
+| Env | Where | Entered | Exit gate |
+| --- | --- | --- | --- |
+| dev | Mac / cloud session, PBI branch | Work starts | PR opened, test cases automated |
+| test | Built on the CI runner per PR, thrown away | PR opened/updated | All green, reviewer PASS, owner merges |
+| staging | Lightsail, never whitelisted, no Kite key | Release candidate tag (Friday) | No unexplained replay difference; owner accepts |
+| live | Whitelisted server | Owner promotes the accepted version | 2-minute self-check passes, else roll back |
+
+Only `OD_ENV=live` can log in to the broker or send an order (PBI S0-04). The same image runs in test, staging and live.
+
+## Versions
+Trunk-based; `main` protected. Conventional Commits naming the PBI (`fix(rules): ... (#12)`), squash merge.
+Semantic versions; `0.x` until the live gate. Friday: `vX.Y.0-rc.N`; accepted: `vX.Y.0` on the same commit.
+
+## Sprint
+One week, Sunday–Saturday (Qatar time). Sunday planning · daily status · Tue/Thu refinement · Friday release
+candidate · Saturday review on staging + retro (`docs/RETRO.md`) · promote Saturday/Sunday.

@@ -1,0 +1,7 @@
+README.md
+pyproject.toml
+src/optiondesk.egg-info/PKG-INFO
+src/optiondesk.egg-info/SOURCES.txt
+src/optiondesk.egg-info/dependency_links.txt
+src/optiondesk.egg-info/requires.txt
+src/optiondesk.egg-info/top_level.txt

@@ -1,0 +1,54 @@
+name: Product backlog item (story)
+description: A user story with testable acceptance criteria
+title: "<what the user gets>"
+labels: ["type:story", "status:new"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      description: As a <user>, I want <action>, so that <reason>.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: One per line, Given / When / Then, each able to fail. Number them AC1, AC2, ...
+      placeholder: "AC1 Given ..., When ..., Then ..."
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirement IDs
+      description: From docs/requirements-ids.txt, comma separated (for example MKT-01, DATA-08). Write "none (delivery)" for chores.
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk class
+      options:
+        - r0 text, layout
+        - r1 data, rules, backtests
+        - r2 paper, alerts, monitoring
+        - r3 orders, stops, reconciliation, risk limits, kill switch, broker login
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options: ["S (1 evening)", "M (2-3 evenings)"]
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope and dependencies
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test cases
+      description: Added by test-designer. TC-<issue>-<n> | proves ACn | level | expected

@@ -1,0 +1,12 @@
+# Decisions
+
+Newest first. One line per choice the owner makes.
+
+- 2026-11-30 — Repo name `optiondesk`, public (free CI) (Hamid).
+- 2026-11-30 — Backlog in GitHub Issues + a GitHub Project, not Azure Boards (Hamid, proposal 1).
+- 2026-11-30 — Sprints are one week, Sunday to Saturday, Qatar time (Hamid, proposal 3).
+- 2026-11-30 — Seed PBIs for MUST and NN requirements now; SHOULD/MAY when their release comes up (Hamid, proposal 4).
+- 2026-11-30 — Only the owner moves a PBI to Ready, for every risk class (Hamid, proposal 5).
+- 2026-11-30 — Algo Lab keeps trading, fixes only, until optiondesk passes the v1.0 live gate (Hamid, proposal 6).
+- 2026-11-30 — Bootstrap: the first commit (docs, templates, agents, CI checks, seed backlog) goes to `main` directly,
+  because there is no CI to gate it yet. Everything after goes through PRs.
