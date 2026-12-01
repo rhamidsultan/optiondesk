@@ -1,34 +1,210 @@
-# Requirement IDs from "Trading System — Functional Requirements" v1.1 (https://claude.ai/artifact/CKbKH6PgzsrxykP7mHhToq)
-# Sections 4 (Market data) and 5 (Instruments and market rules) only, added in sprint 0.
-# Other sections are added when their release is seeded. Format: ID  LEVEL  short text
-DATA-01  MUST    1-minute OHLC, volume, OI for spot, VIX, futures, near-money options incl. expired; 2 years
-DATA-02  SHOULD  Tick or best bid/ask samples for near-money options on recent days
-DATA-03  MUST    Several sources behind one interface; each bar records its source
-DATA-04  MUST    Record the live feed in market hours; back-fill after the close
-DATA-05  SHOULD  Equity 1-minute bars with corporate actions
-DATA-06  MUST    Bar labelled by start; price known only at bar end; no use before known
-DATA-07  MUST    Times stored in exchange time with explicit zone
-DATA-08  MUST    Data-quality check after every import; market events vs faults
-DATA-09  MUST    Per-day coverage visible; runs report real vs estimated fills
-DATA-10  MUST    Never fill on a holiday, missing day or stale price
-DATA-11  SHOULD  Model prices off by default and labelled
-DATA-12  MUST    Columnar storage readable per instrument and date range
-DATA-13  SHOULD  Data page: coverage calendar, expiry folding, disk use, last import, last check
-DATA-14  MAY     Option-chain snapshot store
-DATA-15  MUST    Save the broker's full instrument master every day
-DATA-16  SHOULD  Record 1-second bars for subscribed options; keep N days, then archive
-DATA-17  MUST    Gap repair after every close; known gaps stay visible
-DATA-18  SHOULD  Report differences between overlapping sources
-DATA-19  MUST    Feed fallback to REST polling for held instruments
-MKT-01   MUST NN No hard-coded market rules; dated tables with value, valid from, valid to, source
-MKT-02   MUST    Instrument master each morning; only listed strikes may be picked
-MKT-03   MUST    Trading calendar: holidays, special sessions, session-time changes
-MKT-04   MUST    Expiry rules by date; holiday moves expiry to previous trading day
-MKT-05   MUST    Full charge model by date and segment; results net
-MKT-06   MUST    Basket margin before entry live, estimated in backtests
-MKT-07   MUST    Order-type rules per segment; circuit limits cap stop triggers
-MKT-08   SHOULD  Event calendar
-MKT-09   SHOULD  Market and broker layer behind an interface
-MKT-10   SHOULD  Weekly rules check against circulars, dated change log
-MKT-11   MUST    Broker auto square-off times and call-auction rules by date
-MKT-12   MUST    Broker order limits as reference data; chaser under the modification limit
+# Requirement IDs from "Trading System — Functional Requirements" v1.1 (https://claude.ai/artifact/CKbKH6PgzsrxykP7mHhToq).
+# All 208 IDs (198 numbered + NFR-01..10). Format: ID  LEVEL (MUST, MUST/NN, SHOULD, MAY)  short text
+BT-01     MUST/NN No lookahead. A decision at time *t* uses only data known at *t*; the order fills at the next tradeable price 
+BT-02     MUST     Intrabar simulation for stops and targets: within a bar, visit open, then high/low in the likelier order, then
+BT-03     MUST     Stop fills model reality: a gap through the stop fills at the gap price, not the trigger; SL-limit orders can 
+BT-04     MUST     Entry/exit fills at bid/ask or with a spread model measured from real tick data (DATA-02), not at last traded 
+BT-05     MUST     Liquidity: flag fills larger than a set share (for example 10%) of the bar's volume; optional skip of thin str
+BT-06     MUST     Same charges, lot sizes, calendar and margin rules as live (section 5), by date.
+BT-07     MUST     Same risk layer as live (section 10): daily loss limit, max lots, max orders per day, framework backstop; with
+BT-08     MUST     Deterministic: same data, spec and engine version give the same result to the paisa. The run records all three
+BT-09     SHOULD   Independent check: a second, simple re-computation (or an independent engine) re-derives a sample of trades fr
+BT-10     MUST     Every result is net of all charges and shows: net P&L, max drawdown, win rate, average win/loss, expectancy, n
+BT-11     MUST     Also: Sortino, Calmar, return on margin, peak and average margin, entries the account couldn't fund, P&L on ev
+BT-12     MUST     Trade list with every leg, fill price, time, reason, charges; tap through to a chart of that trade with entrie
+BT-13     SHOULD   Calendar of P&L by the day the trade closed; equity and drawdown curves; compare 2–3 runs side by side.
+BT-14     MUST     Parameter sweeps choose settings on an in-sample period and report them on a later out-of-sample period, side 
+BT-15     MUST     Walk-forward analysis, Monte Carlo reshuffling of trades, a +50% charges stress, and a slippage stress. Neighb
+BT-16     MUST     Luck warning: when the best of N settings is chosen, show how much of its result could be selection luck, and 
+BT-17     SHOULD   Regime breakdown: results by VIX band, trend vs range days, gap days.
+BT-18     MUST     Long backtests run as resumable background jobs with a queue, progress, "why it stopped", cancel and delete. H
+BT-19     SHOULD   Replay: step or play any past day minute by minute with the chart, the strategy's decisions and positions.
+BT-20     SHOULD   Compute can run on a user's own machine (a helper that pulls jobs) as well as on the server.
+BT-21     MAY      Scanner: run entry conditions across many stocks or strikes live and list matches.
+BT-22     SHOULD   1-second mode: step the whole strategy every second on recorded 1-second bars and fill at that second's bid or
+BT-23     MUST     Daily comparison after the close: per session and day, actual result vs 1-minute backtest vs 1-second backtest
+BT-24     SHOULD   Stress scenarios for a strategy or the open book: index gap of ±2–5%, IV crush and spike, and replay of a past
+BT-25     SHOULD   Transaction-cost analysis of paper and live fills: slippage against arrival price and against the stop trigger
+BT-26     MAY      Portfolio backtest: several specs run together on shared capital with one combined daily limit and margin.
+DATA-01   MUST     Store, per instrument: 1-minute OHLC, volume and open interest for index spot, India VIX, futures, and every o
+DATA-02   SHOULD   Store tick or best bid/ask samples, at least for near-the-money options on recent days, to measure real spread
+DATA-03   MUST     Use more than one source behind one interface: the broker's live feed and history, a paid vendor for gaps (exp
+DATA-04   MUST     Record the live feed continuously during market hours (all instruments any strategy may need), and back-fill g
+DATA-05   SHOULD   Equity: 1-minute bars for the stock universe the user trades, with corporate actions (splits, bonuses, dividen
+DATA-06   MUST     A bar is labelled by its start time; a price is "known" only at the bar's end. Nothing may use a price before 
+DATA-07   MUST     All times are stored in exchange time (IST for India) with the zone explicit; display can follow the user's se
+DATA-08   MUST     A data-quality check runs after every import and before research: missing bars, duplicate bars, zero or negati
+DATA-09   MUST     The check's result is visible per day (calendar: complete / thin / missing) and a strategy run reports how man
+DATA-10   MUST     Never fill an order on a holiday, a missing day or a stale price. A price older than a set age is not tradeabl
+DATA-11   SHOULD   Estimated (model) option prices are off by default and clearly labelled when used.
+DATA-12   MUST     Fast columnar storage that a backtest can read for one instrument and date range without loading everything.
+DATA-13   SHOULD   A data page: coverage calendar, per-expiry folding, disk use, last import, last check.
+DATA-14   MAY      An option-chain snapshot store (all strikes, IV, Greeks, OI) at chosen intervals, for OI and chain-based setup
+DATA-15   MUST     Save the broker's full instrument master every day before it is replaced. Brokers drop expired contracts, so t
+DATA-16   SHOULD   Record 1-second bars (last price plus best bid and ask) for every subscribed option from the live stream. Keep
+DATA-17   MUST     Gap repair after every close: compare recorded minutes with the calendar and back-fill missing ones from the b
+DATA-18   SHOULD   Where two sources cover the same bars (vendor and broker), report differences above a set threshold.
+DATA-19   MUST     Feed fallback: if the stream stalls, poll quotes over REST for every held instrument, so app-held stops and th
+LIVE-01   MUST/NN Real orders only from the server, on a static IP registered with the broker, through the user's own registered
+LIVE-02   MUST     Broker access behind an adapter interface (place, modify, cancel, order book, positions, margins, quotes, inst
+LIVE-03   MUST     Daily broker login per user (as the regulator requires), with a reminder before the open and a clear "not logg
+MKT-01    MUST/NN No hard-coded lot sizes, expiry weekdays, strike steps, freeze quantities, holidays, session times or charges.
+MKT-02    MUST     Instrument master from the broker each morning (symbols, strikes listed, expiries, lot size, tick size, circui
+MKT-03    MUST     Trading calendar per exchange: holidays, special sessions (for example Budget on a Sunday, Muhurat trading), h
+MKT-04    MUST     Expiry rules by date: which weekday and which contracts are weekly or monthly for each index, including change
+MKT-05    MUST     Full charge model by date and segment: brokerage, STT/CTT (including STT on exercised options), exchange trans
+MKT-06    MUST     Margin: the broker's basket-margin call for a planned set of legs (with hedge benefit), used before entry live
+MKT-07    MUST     Order-type rules per segment: for example, the broker may not accept SL-market on index options, so stops are 
+MKT-08    SHOULD   Event calendar: RBI policy, Budget, elections, major data releases, index rebalances. Strategies can skip or f
+MKT-09    SHOULD   Market and broker layer behind an interface, so another exchange (and its calendar, charges, order rules and t
+MKT-10    SHOULD   A rules owner: a weekly check (manual or automated) that the reference tables still match exchange and broker 
+MKT-11    MUST     Broker auto square-off times per segment and date (for example equity 15:25 and F&O 15:26 at Zerodha in Octobe
+MKT-12    MUST     Broker order limits are reference data too: modifications allowed per order, maximum open GTTs, order rate. Th
+MON-01    MUST     Alert channels: app push, plus at least one of email, WhatsApp or Telegram; per user, with test-send.
+MON-02    MUST     Critical alerts (stop not placed, stop gone, reconciliation mismatch, rejection, kill switch, daily limit hit,
+MON-03    SHOULD   Informational alerts (entry, exit, stop moved, daily summary) can be muted per type.
+MON-04    MUST     A health view: data feed fresh, recorder running, strategy runner heartbeat, broker connection and login, disk
+MON-05    MUST     An external watchdog alerts if the server or runner stops sending heartbeats in market hours.
+MON-06    MUST     Every decision, order intent, broker request and response, fill and state change is logged with time, session,
+MON-07    MUST     A trade journal: each cycle with its legs, prices, times, reasons, charges, slippage vs plan, and a link to it
+MON-08    MUST     Reports: daily and weekly P&L net of charges (paper and live apart), the weekly paper-vs-backtest report (PAP-
+MON-09    SHOULD   After the close, show the last trading day's result (dated) until the next open, rather than zeros.
+MON-10    MUST     Daily pre-flight before the open: broker token per user, static IP, feed, clock offset (alert above 100 ms), d
+MON-11    SHOULD   Presence-aware routing: when the user's phone has had no live connection for about a minute, warnings also go 
+MON-12    MUST     Push alone never carries a critical alert. Mobile web push works only once the app is on the home screen and c
+MON-13    SHOULD   Saturday weekly report combining paper-vs-backtest and the risk review, with freshness checks on the data it u
+MON-14    SHOULD   Incident page, opened by any critical alert: a timeline of what happened, what the system did, current exposur
+MON-15    MAY      Ask Claude about a trade or a day: why the strategy entered, exited or stopped, answered from the logs, with n
+NFR-01    MUST     Latency: Decision to order sent within 1 s of the bar or tick that triggers it; stop-fill detection with
+NFR-02    MUST     Availability: Order service and recorder up for the full market session; a restart resumes sessions with no d
+NFR-03    MUST     Isolation: Backtests and research never slow the live path (separate process or machine, lower priority)
+NFR-04    MUST     Correctness: Order code covered by tests against a fake broker, including rejections, partial fills, timeout
+NFR-05    MUST     Reproducibility: Any result reproducible from data version + spec version + engine version
+NFR-06    MUST     Time: Server clock synced; all logic in exchange time
+NFR-07    SHOULD   Backtest speed: Two years of 1-minute options for one strategy in minutes, not hours; sweeps run in parallel
+NFR-08    SHOULD   Scale: Many users and dozens of sessions per user without one user's load affecting another's orders
+NFR-09    SHOULD   Cost: Runs on a small server for a few users; scales out when users grow
+NFR-10    MUST     Reviews: Independent review (a separate agent or person) of every order-path change and every backtest r
+OMS-01    MUST     Write the order intent (with a unique tag) to durable storage **before** sending it, so a crash between send a
+OMS-02    MUST     Entries as limit orders at a sensible price (for example bid/ask), re-priced in small steps for a limited time
+OMS-03    MUST     Hedge order: buy wings before selling shorts; on exit, buy back shorts before selling wings; never hold a nake
+OMS-04    MUST     Partial fills, rejections and timeouts on any leg: square off what was filled and stop the session, or follow 
+OMS-05    MUST     Respect the exchange's freeze quantity (slice larger orders) and the regulator's order-rate limit (for example
+OMS-06    MUST/NN Every short or risk-bearing leg gets a stop order at the broker as soon as it fills.
+OMS-07    MUST     If the stop trigger would be outside the price band (for example above the upper circuit), cap it inside the b
+OMS-08    MUST     Positions held overnight keep their protection: stops are re-placed before the next open (or a good-till-trigg
+OMS-09    MUST     Trailing stops move the broker stop (tighten only), with the order book refreshed first; a crossed trigger bec
+OMS-10    MUST     When a stop fills, the system notices within seconds, updates the position, cancels sibling orders as the rule
+OMS-11    MUST     End-of-day orphan check: no stop or pending order left at the broker for a leg that is closed.
+OMS-12    MUST/NN Before trading each day and after every restart, compare the system's positions and orders with the broker's. 
+OMS-13    MUST     Continuous reconciliation during the day (positions, orders, fills); manual trades in the same account are det
+OMS-14    MUST     If the strategy and the broker disagree (for example the strategy resized a leg the broker still holds), the s
+OMS-15    MUST     From the app, per leg: exit now, change stop (tighten), and per session: exit all, pause new entries. Each nee
+OMS-16    MUST/NN Kill switch per user: cancel all open orders, square off all strategy positions, stop all sessions; works even
+OMS-17    SHOULD   Square-off before the broker's auto square-off time for intraday products, with a margin buffer.
+OMS-18    MUST     Idempotent sending: when a request's outcome is unknown (timeout, network error), look the order up by its tag
+OMS-19    MUST     One writer per broker account: every order action for a user, including manual taps, passes through that user'
+OMS-20    MUST     Exits never double up. A manual exit, target, daily-loss exit or kill switch turns the resting stop into the e
+OMS-21    MUST     Stop triggered but not filled: raise the stop limit toward the ask in steps (for example every 5 s for 6 tries
+OMS-22    MUST     Overnight hand-off for short legs: after the close, once the day stops are confirmed gone, place a good-till-t
+OMS-23    MUST     On a mismatch, first resize each broker stop to the actual position quantity (a stop for 130 on a position of 
+OMS-24    MUST     At most one live session per contract per user. Several live strategies are fine on different contracts, and r
+OMS-25    MUST     A broker token that expires or is invalidated mid-day is treated as a broker outage: entries pause, broker sto
+OMS-26    SHOULD   Orders view: the broker's order book, trades, positions and GTTs for the user's account, each tagged with the 
+PAP-01    MUST     Paper uses the same engine and spec as backtest, fed by the live recording. A backtest re-run over the same da
+PAP-02    MUST     Paper fills are no kinder than backtest fills: same fill model, same stop slippage, bid/ask not last price. St
+PAP-03    MUST     Many paper sessions run side by side (several strategies and several settings of one strategy), each with its 
+PAP-04    MUST     Sessions survive restarts and code updates: state is saved, and the session resumes where it left off without 
+PAP-05    MUST     A session started mid-day follows the strategy's own rules for that time (for example, it does not enter at on
+PAP-06    MUST     No fills on holidays, weekends or stale prices (DATA-10). If bad data got through, the owner can exclude a day
+PAP-07    MUST     Weekly paper-vs-backtest report, automatic: per session, paper P&L, backtest P&L on the same days, the gap, ma
+PAP-08    SHOULD   Paper margin uses the broker's basket margin on live prices, so a strategy that wouldn't have been funded is f
+PAP-09    SHOULD   Shadow mode: the paper session also prices the orders it *would* send live (limit prices, chase steps) without
+PAP-10    SHOULD   Paper fills use 1-second bid and ask when recorded, otherwise 1-minute prices with the stated slippage, and ea
+PROM-01   MUST/NN Paper before live. The pass criteria (minimum cycles and weeks, net result, maximum stop slippage) and the kil
+PROM-02   MUST     Live requires: an audited backtest, paper results against the criteria, a broker order test (a one-lot round t
+PROM-03   MUST     A user may override the paper gate, but only with a written reason, stored and shown on the session and in the
+PROM-04   MUST     Each live session starts at minimum size. Raising size needs a reviewed live period at the current size.
+PROM-05   MUST     A weekly risk review per user once paper or live runs: paper/live vs backtest, limits hit, slippage, exposure,
+PROM-06   SHOULD   Automatic demotion: a live session that breaches its kill criteria is disarmed (after closing safely) and retu
+PROM-07   SHOULD   Every stage keeps the spec version, so a live result can always be traced to the backtest and paper runs of th
+PROM-08   SHOULD   Default unlock rules for live: at least 20 paper trades inside the expected range, the order-safety review pas
+PROM-09   MUST     Arming and resuming live need a fresh passkey confirmation (for example within 12 hours). The kill switch is e
+REG-01    MUST     Orders only from the user's registered API app mapped to a whitelisted static IP ([FYERS notice](https://fyers
+REG-02    MUST     Two-factor broker login every trading day; no long-lived refresh sessions.
+REG-03    MUST     Stay at or below 10 orders per second per user unless the algo is registered with the exchange; tag orders wit
+REG-04    MUST     A platform that offers strategies or automated trading to other people may have to be empanelled with the exch
+REG-05    MUST     Market orders may be converted to price-protected orders by the broker; the order logic must not assume a mark
+REG-06    SHOULD   Keep order and decision logs for audit for the period regulators and brokers require; support data-protection 
+REG-07    SHOULD   Clear terms that the platform is a tool, not investment advice; no performance promises; results shown with th
+RISK-01   MUST/NN Every live path enforces: maximum lots per order and per position, maximum orders per day, daily loss limit, p
+RISK-02   MUST     The framework layer is outside the strategy code: a strategy (no-code or code) cannot raise its own limits, sk
+RISK-03   MUST     Limits at three levels, the strictest wins: per strategy session, per user account (all sessions together), an
+RISK-04   MUST     Daily loss limit counts realised plus open P&L at live prices, including charges. When hit: no new entries, sq
+RISK-05   MUST     Pre-trade checks on every order: limits, margin available (broker basket margin), price within band, instrumen
+RISK-06   MUST     A framework backstop stop exists even if the strategy's own stop is misconfigured (for example a maximum loss 
+RISK-07   MUST     Stale-data guard: if quotes stop updating for a set time, no new entries, and an alert; open positions stay pr
+RISK-08   MUST     Expiry-day rules: exit or roll before settlement where the strategy says so; handle physical settlement of sto
+RISK-09   SHOULD   Exposure view across sessions: net delta, gamma, vega, margin use, worst-case loss at ±x% spot move, concentra
+RISK-10   SHOULD   Event-day guard: optional block or size cut before scheduled events and on gap days beyond a threshold.
+RISK-11   SHOULD   Size can only increase after a reviewed period at the current size (see section 11).
+RISK-12   MUST     One risk calculator serves the builder, the pre-trade checks and every screen. Worst cases are priced at the s
+RISK-13   MUST     App-held stops (index level, ATR, an indicator line) always have a backstop stop at the broker at a set premiu
+RISK-14   MUST     Risk acceptance: if one lot's worst case exceeds the risk per trade, or the app-down worst case exceeds the da
+RISK-15   MUST     The daily-loss lock holds live trading until the next trading day's open, whatever the user does in the app; p
+RISK-16   SHOULD   Gap risk stays visible: a strategy that holds short options overnight without wings shows "gap risk uncapped" 
+SEC-01    MUST/NN Each user's broker keys and tokens are encrypted at rest with per-user keys, decrypted only inside the order s
+SEC-02    MUST     Least privilege: the web app cannot place orders directly; it sends commands to the order service, which check
+SEC-03    MUST     All traffic over HTTPS; request origin checks; rate limits on sign-in and order commands; secrets kept out of 
+SEC-04    MUST     Code updates are deployed from reviewed, merged code only, with a version shown in the app, a one-tap update a
+SEC-05    MUST     Backups of strategies, settings, journals and the market-data store, with a tested restore.
+SEC-06    SHOULD   Independent security review before outside users are onboarded; dependency and vulnerability scanning in the b
+SEC-07    MUST     No production deploys during market hours on trading days (for example 09:00–15:40 IST), except a hotfix the o
+SEC-08    MUST     Staging runs paper only, on a server whose IP is not registered with the broker, so a bug there cannot place a
+SEC-09    MUST     Paper and backtest code cannot construct a live order client; the build fails if they import it.
+SEC-10    SHOULD   Broker secrets use envelope encryption with the master key in a managed key service, so a leaked backup does n
+SEC-11    SHOULD   Disaster recovery: a documented restore to a standby server on the broker-registered secondary IP, practised m
+STR-01    MUST     One strategy format (the "spec") covers instrument selection, entry conditions, legs, sizing, exits, stops, re
+STR-02    MUST     Specs are versioned and immutable once used: a backtest, paper session or live session records the exact spec 
+STR-03    MUST/NN A spec cannot be saved for paper or live without a stop loss (per leg or per position) and a maximum loss per 
+STR-04    MUST     Validation with plain-language errors before save: missing stop, impossible times, strikes that cannot exist, 
+STR-05    MUST     No-code builder usable on a phone: rule blocks, templates, plain-language summary of what the strategy will do
+STR-06    MUST     Code strategies (for example Python) for logic the blocks can't express. Code runs in a sandbox with a fixed c
+STR-07    MUST     The code context gives the price **at the moment being simulated**: open P&L, quotes and indicators must use t
+STR-08    SHOULD   Templates for common setups (short straddle/strangle, iron fly/condor, credit spreads, calendar, butterfly, op
+STR-09    SHOULD   Strategy state that survives restarts (for example a regime filter's daily history), saved with the session.
+STR-10    SHOULD   Import and export of specs and presets as files, so users can share strategies without sharing accounts.
+STR-11    MAY      Natural-language strategy drafting: the user describes a setup and Claude proposes a spec, shown as blocks for
+STR-12    MUST     Every stop and target records its owner and unit: "at the broker, option premium" or "held by the app, index l
+STR-13    SHOULD   Spec lint warns about settings that are allowed but risky: no wings on a short strangle, a stop wider than the
+STR-14    SHOULD   Version diff in plain words: what changed between two spec versions, shown before a new version goes to paper 
+STR-15    MAY      Signed webhook signals (for example from a charting tool) as an entry condition in the spec, rate-limited and 
+USR-01    MUST/NN Every user has their own login, own broker connection and own limits. Orders, positions, keys and logs are iso
+USR-02    MUST     Strong sign-in: passkeys or equivalent phishing-resistant method, plus session expiry. Live-trading actions ne
+USR-03    MUST     Access per area (research, paper, live, settings, users) with none / view / use levels. Refused actions are lo
+USR-04    MUST     Invite-based onboarding with one-time codes that expire. Removing a user stops their sessions at once and keep
+USR-05    MUST     Activity log per user: sign-ins, settings changes, strategy changes, arming live, every manual order action.
+USR-06    SHOULD   Subscription plans and usage limits (backtest compute, live strategies, users per organisation), with billing.
+USR-07    SHOULD   Self-service broker connection with a guided checklist (API app, static IP, daily login), and a status light p
+USR-08    MUST     A user can export and delete their data.
+USR-09    SHOULD   Strategies are private by default. Sharing a strategy as an exported file or template is a deliberate action, 
+USR-10    SHOULD   Device and session management: the user sees every signed-in device, can revoke any one, and is alerted when a
+USR-11    MUST     Each user sets a risk profile at onboarding: capital, risk per trade, maximum daily loss, maximum lots per ord
+UX-01     MUST     Installable on iPhone and Android (for example a progressive web app or native) and usable on desktop; one acc
+UX-02     MUST/NN Paper and live are impossible to confuse: distinct colour, label and confirmation on every live screen and act
+UX-03     MUST     Home answers at a glance: today's P&L (paper and live), open positions with distance to stop, alerts needing a
+UX-04     MUST     Destructive or live actions (arm, exit, kill, change stop) use a deliberate gesture (for example slide to conf
+UX-05     MUST     Money in the market's format (for India: ₹1,25,000, lakh and crore), signed with ▲/▼ and colour, never colour 
+UX-06     MUST     Live screens refresh about once a second while visible, without jumping: scroll position and open sections sta
+UX-07     MUST     Chart for any symbol; tapping a leg, trade or index opens it with entry, stop, target and fills marked. Payoff
+UX-08     SHOULD   Collapsible sections remembered per device; compact session cards; a separate page per closed cycle; a P&L cal
+UX-09     SHOULD   "Hide amounts" for use in public; dark and light themes; readable at arm's length (large numbers, high contras
+UX-10     SHOULD   Every empty, loading, stale, error and logged-out state is designed and says what to do next.
+UX-11     MUST     Margin shown before starting any session (broker basket margin), and on each session card.
+UX-12     SHOULD   Accessibility: screen-reader labels, text scaling, touch targets of at least 44 px.
+UX-13     MUST     Offline phone: show the last snapshot greyed out with "last seen hh:mm". Live commands are disabled, never que
+UX-14     MUST     After a reconnect, show prices and feed age first, then positions, then any pending prompt, so no decision is 
+UX-15     SHOULD   Analyser: payoff, Greeks and what-if (spot, IV, days) for planned or open positions, with margin from the brok
+UX-16     SHOULD   Option chain with OI, OI change, IV and Greeks; tapping a strike adds a planned leg to the analyser.
+UX-17     MUST     The arming sheet shows, before the slide: the broker client ID (masked), lots, margin, worst case at the stop 
+UX-18     MAY      Quiet hours for informational alerts outside market hours; critical alerts are never silenced.

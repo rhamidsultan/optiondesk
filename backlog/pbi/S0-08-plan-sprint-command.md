@@ -8,7 +8,7 @@ risk: r0
 size: S
 requirements: []
 reviewers: [owner]
-review: new (not yet reviewed)
+review: round 1 pending
 depends: [S0-07]
 ---
 ## Story

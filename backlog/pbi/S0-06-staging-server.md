@@ -6,7 +6,7 @@ epic: Delivery setup
 release: sprint-0
 risk: r3
 size: M
-requirements: []
+requirements: [SEC-08]
 reviewers: [order-execution-reviewer, security-reviewer]
 review: READY (round 2)
 depends: [S0-04, S0-05]

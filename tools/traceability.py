@@ -52,7 +52,7 @@ def matrix(trace: dict[str, dict], res: dict[str, str]) -> dict[str, list[tuple[
 def render(rows: dict[str, list[tuple[str, str, str]]], ids: dict[str, str]) -> str:
     lines = ["| Requirement | Level | Test case | Test | Result |", "| --- | --- | --- | --- | --- |"]
     for req in sorted(rows):
-        level = "-" if req == DELIVERY else ids.get(req, "UNKNOWN").split("  ")[0]
+        level = "-" if req == DELIVERY else ids.get(req, "UNKNOWN").split()[0]
         for tc, test, state in sorted(rows[req]):
             lines.append(f"| {req} | {level} | {tc} | `{test}` | {state} |")
     missing = [i for i in ids if i not in rows]

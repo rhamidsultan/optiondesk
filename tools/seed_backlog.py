@@ -21,9 +21,18 @@ LABELS = {
     "type:story": "1d76db", "type:bug": "d73a4a", "type:spike": "c5def5", "type:chore": "bfdadc",
     "status:new": "ededed", "status:refining": "fbca04", "status:ready-for-owner": "0e8a16", "needs-owner": "b60205",
     "r0": "c2e0c6", "r1": "fef2c0", "r2": "f9d0c4", "r3": "b60205", "nn": "5319e7",
-    "epic:delivery-setup": "006b75", "epic:market-rules": "006b75", "epic:data": "006b75",
 }
-MILESTONES = {"sprint-0": "Sprint 0 — delivery setup", "v0.1": "v0.1 Foundations"}
+EPIC_COLOR = "006b75"
+MILESTONES = {
+    "sprint-0": "Sprint 0 — delivery setup",
+    "v0.1": "v0.1 Foundations — price the straddle",
+    "v0.2": "v0.2 Backtest the straddle",
+    "v0.3": "v0.3 Tune the straddle",
+    "v0.4": "v0.4 Paper-trade the straddle",
+    "v1.0": "v1.0 Trade the straddle live",
+    "v1.x": "v1.x Beyond the straddle",
+}
+RENAMED = {"v0.1 Foundations": "v0.1 Foundations — price the straddle"}
 
 
 def load() -> list[dict]:
@@ -85,14 +94,24 @@ def main() -> None:
     for p in items:
         for req in p.get("requirements") or []:
             wanted[f"req:{req}"] = "ededed"
+    for p in items:
+        wanted["epic:" + p["epic"].lower().replace(" ", "-")] = EPIC_COLOR
     for name, color in wanted.items():
         api("POST", f"repos/{r}/labels", ["-f", f"name={name}", "-f", f"color={color}"], dry, ("422",))
+    old = {} if dry else {m["title"]: m["number"] for m in json.loads(
+        api("GET", f"repos/{r}/milestones?state=all&per_page=100", [], False))}
+    for before, after in RENAMED.items():
+        if before in old:
+            api("PATCH", f"repos/{r}/milestones/{old[before]}", ["-f", f"title={after}"], dry)
     for title in MILESTONES.values():
         api("POST", f"repos/{r}/milestones", ["-f", f"title={title}"], dry, ("422",))
     ms = {} if dry else {m["title"]: m["number"] for m in json.loads(
         api("GET", f"repos/{r}/milestones?state=all&per_page=100", [], False))}
-    existing = {} if dry else {i["title"]: i["number"] for i in json.loads(
-        api("GET", f"repos/{r}/issues?state=all&per_page=100", [], False)) if "pull_request" not in i}
+    existing: dict[str, int] = {}
+    for page in ([] if dry else [1, 2, 3]):
+        for i in json.loads(api("GET", f"repos/{r}/issues?state=all&per_page=100&page={page}", [], False)):
+            if "pull_request" not in i:
+                existing[i["title"]] = i["number"]
     issue_of: dict[str, int] = {}
     for p in items:
         if p["title"] in existing:

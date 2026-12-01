@@ -2,6 +2,13 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Backlog (1 Dec 2026)
+- The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).
+- 157 PBIs cover all 208 requirement IDs of v1.1: sprint 0 (8), v0.1 price the straddle (19), v0.2 backtest it (22),
+  v0.3 tune it (15), v0.4 paper-trade it (30), v1.0 trade it live (36), v1.x beyond the straddle (27).
+- The 135 new PBIs (drafts in `backlog/drafts/`, split by `tools/split_drafts.py`) had one backlog-reviewer round per
+  release; every fix was applied. Their second round and test cases come at release refinement (rolling wave).
+
 ## Sprint 0 — delivery setup (started 30 Nov 2026)
 - Repo bootstrapped: delivery docs, issue and PR templates, backlog-reviewer and test-designer agents, CI checks
   (secrets, PR title, lint, tests, traceability), 22 seed PBIs (8 sprint 0, 14 for v0.1 Foundations), refined over two backlog-reviewer rounds.
