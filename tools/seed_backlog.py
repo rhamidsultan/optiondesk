@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import yaml
@@ -56,12 +57,21 @@ def gh(args: list[str], dry: bool) -> str:
 
 def api(method: str, path: str, fields: list[str], dry: bool, ok_codes: tuple[str, ...] = ()) -> str:
     """REST call through `gh api` (GraphQL is not used, so this works where only REST is allowed)."""
-    try:
-        return gh(["api", "-X", method, path, *fields], dry)
-    except subprocess.CalledProcessError as e:
-        if any(c in (e.stderr or "") for c in ok_codes):
-            return ""
-        raise
+    for attempt in range(4):
+        try:
+            out = gh(["api", "-X", method, path, *fields], dry)
+            if method == "POST" and not dry:
+                time.sleep(1)  # stay under GitHub's secondary rate limit for content creation
+            return out
+        except subprocess.CalledProcessError as e:
+            err = e.stderr or ""
+            if any(c in err for c in ok_codes):
+                return ""
+            if attempt < 3 and ("rate limit" in err.lower() or "403" in err or "429" in err):
+                time.sleep(60 * (attempt + 1))
+                continue
+            raise
+    return ""
 
 
 def labels_for(p: dict) -> list[str]:
