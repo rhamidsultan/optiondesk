@@ -33,7 +33,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     environment = environment or _env.current()
     commit = commit or os.environ.get("OD_COMMIT", "unknown")
     version = version or __version__
-    app = FastAPI(title="optiondesk", version=version)
+    app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None)
     label = environment.name.upper()
 
     @app.get("/health")

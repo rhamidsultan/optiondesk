@@ -1,8 +1,10 @@
 """The single gateway to the broker (PBI S0-04, #18).
 
 Every broker login, token exchange, order and GTT call goes through BrokerGateway. Outside the live environment
-each of them raises NotLiveEnvironment before the transport is touched. This is the only module allowed to import
-the broker SDK (`kiteconnect`) or name the broker's hosts; CI enforces that (tools/check_broker_imports.py).
+each of them raises NotLiveEnvironment before the transport is touched. The environment is always the process's
+own (`optiondesk.env.current()`), checked on every call; no caller can hand in a different one.
+This is the only module allowed to import the broker SDK (`kiteconnect`) or name the broker's
+hosts; CI enforces that (tools/check_broker_imports.py).
 """
 from __future__ import annotations
 
@@ -22,13 +24,13 @@ class NotLiveEnvironment(PermissionError):
 
 
 class BrokerGateway:
-    def __init__(self, transport: Any, environment: _env.Environment | None = None) -> None:
+    def __init__(self, transport: Any) -> None:
         self._transport = transport
-        self._env = environment or _env.current()
 
     def _guard(self, action: str) -> None:
-        if not self._env.is_live:
-            raise NotLiveEnvironment(f"{action} refused: this server is {self._env.name}, not live")
+        environment = _env.current()
+        if not environment.is_live:
+            raise NotLiveEnvironment(f"{action} refused: this server is {environment.name}, not live")
 
     def _call(self, action: str, **kwargs: Any) -> Any:
         self._guard(action)
@@ -62,9 +64,9 @@ class BrokerGateway:
         return self._call("delete_gtt", **kw)
 
 
-def kite_transport(environment: _env.Environment | None = None, **kwargs: Any) -> Any:
+def kite_transport(**kwargs: Any) -> Any:
     """Build the real Kite Connect client. Refused outside live; the SDK is imported only here and only then."""
-    environment = environment or _env.current()
+    environment = _env.current()
     if not environment.is_live:
         raise NotLiveEnvironment(f"broker client refused: this server is {environment.name}, not live")
     from kiteconnect import KiteConnect  # noqa: PLC0415  (lazy on purpose)
