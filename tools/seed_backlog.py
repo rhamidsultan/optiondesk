@@ -20,7 +20,8 @@ PBI_DIR = ROOT / "backlog" / "pbi"
 
 LABELS = {
     "type:story": "1d76db", "type:bug": "d73a4a", "type:spike": "c5def5", "type:chore": "bfdadc",
-    "status:new": "ededed", "status:refining": "fbca04", "status:ready-for-owner": "0e8a16", "needs-owner": "b60205",
+    "status:new": "ededed", "status:refining": "fbca04", "status:ready-for-owner": "c2e0c6", "status:ready": "0e8a16",
+    "needs-owner": "b60205", "design": "c5def5",
     "r0": "c2e0c6", "r1": "fef2c0", "r2": "f9d0c4", "r3": "b60205", "nn": "5319e7",
 }
 EPIC_COLOR = "006b75"
