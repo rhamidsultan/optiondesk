@@ -13,3 +13,6 @@ data/
 store/
 runs/
 runtime/
+*.egg-info/
+build/
+dist/

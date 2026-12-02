@@ -2,6 +2,10 @@
 
 Newest first. One line per choice the owner makes.
 
+- 2026-12-02 — GUI screens accepted as drafted (design canvas, 17 screens; map in docs/SCREENS.md) (Hamid).
+- 2026-12-02 — Owner told Claude to merge #23 and #161, move the sprint-0 PBIs to Ready and start building; S0-04 first
+  (Hamid, in chat). Claude still never merges an r3 PR without the required reviewer PASS.
+
 - 2026-12-01 — The product revolves around one strategy, the intraday short NIFTY straddle with re-entries
   (`docs/STRATEGY.md`, from Algo Lab's `intraday_strangle` at offset 0). Releases are its stages: price, backtest,
   tune, paper, live; everything it does not need moves to v1.x "Beyond the straddle". All functions are kept (Hamid).

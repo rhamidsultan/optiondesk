@@ -32,6 +32,9 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
 
+      - name: Only the broker gateway may touch the broker SDK or hosts (S0-04)
+        run: python tools/check_broker_imports.py src
+
       - name: Lint
         run: ruff check .
 
