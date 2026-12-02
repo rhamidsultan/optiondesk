@@ -2,6 +2,15 @@
 
 Newest first. One line per choice the owner makes.
 
+- 2026-12-01 — The product revolves around one strategy, the intraday short NIFTY straddle with re-entries
+  (`docs/STRATEGY.md`, from Algo Lab's `intraday_strangle` at offset 0). Releases are its stages: price, backtest,
+  tune, paper, live; everything it does not need moves to v1.x "Beyond the straddle". All functions are kept (Hamid).
+- 2026-12-01 — PBIs for the whole product are written now (replaces "MUST/NN first", 30 Nov) (Hamid).
+- 2026-12-01 — Rolling wave: PBIs of later releases carry story and acceptance criteria; test-designer writes their
+  test cases when their release is refined, before any reaches Ready (Claude, to confirm).
+- 2026-12-01 — The straddle never holds overnight, so overnight GTT protection (OMS-08, OMS-22) and wings (OMS-03)
+  move to v1.x (X-03, X-04) (Claude, to confirm).
+
 - 2026-12-01 — Branch protection needs a PR and green `checks`, enforced for admins, with 0 required approvals: PRs are
   opened under the owner's own account, and GitHub does not let an author approve their own PR. The owner's merge is
   the approval (Claude, to confirm).

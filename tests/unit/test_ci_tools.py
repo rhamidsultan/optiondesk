@@ -48,8 +48,8 @@ def test_traceability_matrix(tmp_path):
     rows = traceability.matrix(trace, traceability.results(str(junit)))
     assert sorted(rows["MKT-01"]) == [("TC-F-01-1", "tests.unit.test_x::test_a", "pass"),
                                       ("TC-F-01-2", "tests.unit.test_x::test_b", "FAIL")]
-    text = traceability.render(rows, {"MKT-01": "MUST NN  rules", "MKT-02": "MUST  master"})
-    assert "| MKT-01 | MUST NN | TC-F-01-2 |" in text and "no test yet: MKT-02" in text
+    text = traceability.render(rows, {"MKT-01": "MUST/NN  rules", "MKT-02": "MUST  master"})
+    assert "| MKT-01 | MUST/NN | TC-F-01-2 |" in text and "no test yet: MKT-02" in text
 
 
 @pytest.mark.tc("TC-S0-02-3")
@@ -64,4 +64,4 @@ def test_traceability_strict_fails_on_unknown_id(tmp_path, capsys):
 
 def test_requirement_ids_file_parses():
     ids = traceability.known_ids()
-    assert "MKT-01" in ids and ids["MKT-01"].startswith("MUST NN")
+    assert "MKT-01" in ids and ids["MKT-01"].startswith("MUST/NN")

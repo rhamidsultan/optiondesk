@@ -1,0 +1,25 @@
+---
+key: B-04
+title: "A deterministic event loop that steps the straddle minute by minute"
+type: story
+epic: Engine
+release: v0.2
+risk: r1
+size: M
+requirements: [BT-08, NFR-05, STR-07]
+reviewers: [backtest-auditor]
+review: round 1 fixes applied; round 2 with test-designer at release refinement
+depends: [B-01, F-03, F-08, F-18]
+---
+## Story
+As the straddle researcher, I want one event loop that feeds the straddle bars and fills in exchange time, so that results are deterministic and the strategy sees prices at the simulated moment.
+
+## Acceptance criteria
+- AC1 Given a day, When the loop runs, Then it steps every session minute from F-03's calendar and calls the strategy with the clock at that minute's end.
+- AC2 Given the strategy asks for a leg's price or open P&L, When it is answered, Then it uses the price at the clock's simulated moment, never a later bar's price.
+- AC3 Given money values, When they are computed, Then they are integer paise; prices are decimals rounded to tick size; no floats in P&L.
+- AC4 Given two runs with the same inputs, When their outputs are compared, Then they are byte-identical.
+- AC5 Given a day on or after the date F-03 starts the closing auction, When the loop runs after the index freeze, Then option legs still price and fill until F-03's FO close, the frozen index is not counted as stale, and any use of it is labelled "index frozen".
+
+## Test cases
+Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.

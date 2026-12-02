@@ -1,0 +1,43 @@
+# The strategy: intraday short straddle with re-entries
+
+optiondesk is built around one strategy. Every release delivers a stage of its life — define it, backtest it,
+tune it, paper-trade it, trade it live, watch it — and a PBI belongs in a release only if that stage of this
+strategy needs it. Functions the straddle does not need are kept in the last release, "Beyond the straddle".
+
+Source: Algo Lab's `intraday_strangle` with `offset = 0` (live-ready, run in paper as `intraday_strangle-*` and
+`intraday_straddle-*` since Oct 2026). Defaults below are Algo Lab's; every one is a setting.
+
+## Rules
+
+| Stage | Rule | Setting (default) |
+| --- | --- | --- |
+| Day filter | Trade today only if India VIX is inside a band, VIX has not jumped, NIFTY opened near yesterday's exchange close, and no scheduled event is listed for today. A skipped day says why. | VIX band, VIX jump, gap %, event list |
+| Entry | At the entry time, sell the ATM call and the ATM put of the nearest expiry at least `min_dte` days away, both legs together. | `entry_time` 09:20 · `min_dte` 0 · `lots` 1 |
+| Leg stop | Each leg is bought back if its price rises `leg_stop_pct` above its sold price. A stop is a stop-limit order at the broker in live. | `leg_stop_pct` 30% |
+| Trail to cost | After one leg stops out, the other leg's stop moves to its own sold price, so the day can then lose only the first stop. | `trail_to_cost` on |
+| Re-entry | A stopped leg is sold again, same strike, when its price falls back to the price it was first sold at, before the last-entry time, up to `reentries` times per leg per day. Its new stop is `leg_stop_pct` above the new sold price. | `reentries` 1 · `last_entry_time` 14:00 |
+| Day limits | Close everything for the day at a net loss of `day_stop` or a net profit of `day_target` (rupees, after charges). | `day_stop` 0 = off · `day_target` 0 = off |
+| Exit | Square off whatever is open at the exit time. Nothing is held overnight. | `exit_time` 15:15 |
+| Manual close | A leg closed by the trader or the session's own stop does not re-enter in that cycle. A Resume starts a fresh cycle before the last-entry time. | — |
+
+Underlying: NIFTY first. BANKNIFTY and SENSEX follow once NIFTY is live ("Beyond the straddle").
+
+## What each release proves for the straddle
+
+| Release | The straddle can… | Gate |
+| --- | --- | --- |
+| v0.1 Foundations | be priced: NIFTY options minutes, lots by expiry, expiries, holidays, charges | 2 years of data checked; no rule in code |
+| v0.2 Backtest | be backtested honestly: entries, leg stops, trail to cost, re-entries, day limits, square-off, net of charges | Audit: no lookahead; trades re-derived by hand |
+| v0.3 Tune | be tuned without fooling ourselves: sweeps, walk-forward, luck warning, settings edited on the phone | Chosen settings hold out of sample |
+| v0.4 Paper | run on live prices, side by side in several settings, matching a backtest of the same days | Weeks of paper inside tolerance |
+| v1.0 Live | trade real money safely: every leg stopped at the broker, re-entries and trail-to-cost as order modifications, reconciliation, kill switch | Failure tests; order review; 1-lot round trip |
+| v1.x Beyond the straddle | run for more people, more indices and other strategies | Security review; isolation tested |
+
+## Edge cases the backlog must cover
+- Both legs stop in the same minute; a stop and a re-entry in the same minute.
+- Re-entry price touched inside a minute but not at a close (1-minute vs 1-second data).
+- A leg's stop above the upper circuit limit (Algo Lab, 19 Nov 2026: 3 × 157.10 above the circuit).
+- Session started after 09:20, or restarted mid-day: no instant entry; the cycle's state is restored.
+- Holiday-shifted expiry (Mon 9 Nov and Mon 23 Nov 2026); expiry-day settlement.
+- Day limit hit while a re-entry order is working.
+- Index frozen after 15:15 since 3 Aug 2026 (closing auction) while F&O trades to 15:40.
