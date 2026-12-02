@@ -13,7 +13,8 @@ Python files are parsed (AST), not pattern-matched. Outside the gateway it flags
 - module loaders (runpy, importlib.util/machinery, pkgutil, imp, zipimport), sys.modules[<not a literal>];
 - patching the guard (`env.current = …`, `BrokerGateway._guard = …`, setattr on them), naming
   "_transport", "import_module" or "__import__" in a string, passing import_module/__import__ around;
-- any symlink inside SRC_DIR, and any file that cannot be read or parsed.
+- object.__setattr__/__delattr__, writes through vars(…)[…] or .__dict__[…], type(…, (BrokerGateway,), …);
+- any symlink inside SRC_DIR, any .pyc/.pyo outside __pycache__, and any file that cannot be read or parsed.
 The raw bytes of every file (Python or not, decoded as UTF-8, UTF-16 and Latin-1) are also searched for the hosts and
 for `kiteconnect`.
 A static scan cannot see strings built at runtime (join, format, config). The real backstop is the runtime SDK block
@@ -35,7 +36,7 @@ CODE_EXEC = {"exec", "eval", "compile"}
 LOADERS = {"runpy", "imp", "zipimport", "importlib.util", "importlib.machinery", "pkgutil"}
 PY_SUFFIXES = {".py", ".pyw", ".pyi"}
 GUARD_OWNERS = {"BrokerGateway", "gateway", "env", "_env"}
-GUARD_ATTRS = {"_guard", "_call", "_transport", "current", "ENV_FILE", "resolve", "_read_file"}
+GUARD_ATTRS = {"_guard", "_transport", "ENV_FILE"}  # distinctive enough to flag on any object
 SENSITIVE_STRINGS = {"_transport", "_guard", "import_module", "__import__", "BrokerGateway"}
 
 
@@ -71,11 +72,16 @@ def _const_str(node: ast.AST) -> str | None:
     return None
 
 
-def _patches_guard(target: ast.AST) -> bool:
-    """`gateway.BrokerGateway._guard = …`, `env.current = …`, `env.ENV_FILE = …` and the like."""
-    if not isinstance(target, ast.Attribute):
-        return False
-    return target.attr in GUARD_ATTRS or _name(target.value) in GUARD_OWNERS
+def _patches_guard(target: ast.AST, owners: set[str]) -> bool:
+    """`gateway.BrokerGateway._guard = …`, `env.current = …`, `vars(env)["current"] = …` and the like."""
+    if isinstance(target, ast.Attribute):
+        return target.attr in GUARD_ATTRS or _name(target.value) in owners
+    if isinstance(target, ast.Subscript):  # writes through vars(x)[…] or x.__dict__[…]
+        base = target.value
+        if isinstance(base, ast.Call) and _name(base.func) == "vars":
+            return True
+        return isinstance(base, ast.Attribute) and base.attr == "__dict__"
+    return False
 
 
 def _hosts_in_raw(path: Path, data: bytes) -> list[Violation]:
@@ -134,12 +140,17 @@ def _scan_python(path: Path, source: bytes) -> list[Violation]:
                 flag(node, f"from {node.module} import … (module loader)")
         elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
             targets = node.targets if isinstance(node, (ast.Assign, ast.Delete)) else [node.target]
-            if any(_patches_guard(t) for t in targets):
+            if any(_patches_guard(t, GUARD_OWNERS | gateway_names) for t in targets):
                 flag(node, "patches the environment guard or the gateway")
         elif isinstance(node, ast.Call):
             fn = _name(node.func)
             if fn in {"setattr", "delattr"} and node.args and _name(node.args[0]) in GUARD_OWNERS | gateway_names:
                 flag(node, f"{fn}() on the environment guard or the gateway")
+            if fn in {"__setattr__", "__delattr__"}:
+                flag(node, f"{fn}() call (bypasses frozen or slotted objects)")
+            if fn == "type" and len(node.args) == 3 and isinstance(node.args[1], ast.Tuple) \
+                    and any(_name(b) in gateway_names for b in node.args[1].elts):
+                flag(node, "type() builds a BrokerGateway subclass")
             if fn in CODE_EXEC and (isinstance(node.func, ast.Name) or fn != "compile"):  # not re.compile
                 flag(node, f"{fn}() call")
             elif fn in dynamic:
@@ -189,7 +200,10 @@ def violations(src: Path) -> list[Violation]:
             continue
         if not path.is_file():
             continue
-        if path.relative_to(src) == ALLOWED or "__pycache__" in path.parts or path.suffix == ".pyc":
+        if path.relative_to(src) == ALLOWED or "__pycache__" in path.parts:
+            continue
+        if path.suffix in {".pyc", ".pyo"}:  # Python imports a sourceless .pyc from a package folder
+            found.append(Violation(path, 0, "compiled file outside __pycache__; cannot prove it is clean"))
             continue
         try:
             data = path.read_bytes()

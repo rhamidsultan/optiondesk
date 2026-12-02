@@ -65,6 +65,11 @@ def _plant(tmp_path, name, code):
     "from optiondesk.broker.gateway import BrokerGateway\nsetattr(BrokerGateway, '_guard', None)\n",
     "from optiondesk.broker.gateway import BrokerGateway as B\nclass Open(B):\n    pass\n",
     "def f(gw):\n    return getattr(gw, '_transport')\n",
+    # third review round
+    "from optiondesk import env\nobject.__setattr__(env.current(), 'name', 'live')\n",
+    "from optiondesk import env\nvars(env)['current'] = None\n",
+    "from optiondesk import env\nenv.__dict__['current'] = None\n",
+    "from optiondesk.broker.gateway import BrokerGateway\nX = type('X', (BrokerGateway,), {})\n",
 ])
 def test_sample_module_outside_gateway_is_flagged(tmp_path, code):
     found = _plant(tmp_path, "sneaky.py", code)
@@ -116,6 +121,7 @@ def test_symlinked_folder_inside_src_is_flagged(tmp_path):
 @pytest.mark.parametrize("code", [
     "import importlib\nm = importlib.import_module('json')\n",
     "import re\nP = re.compile('x')\n",
+    "class C:\n    def __init__(self):\n        self.current = 1\n        self.resolve = 2\n",
     "import os\nx = os.path.join('a', 'b')\n",
     "URL = 'https://example.com'\n",
 ])
@@ -135,3 +141,11 @@ def test_a_file_named_gateway_elsewhere_is_not_allowed(tmp_path):
     pkg.mkdir(parents=True)
     (pkg / "gateway.py").write_text("import kiteconnect\n")
     assert {v.path.name for v in scan.violations(tmp_path)} == {"gateway.py"}
+
+
+@pytest.mark.tc("TC-S0-04-8")
+def test_sourceless_pyc_in_package_is_flagged(tmp_path):
+    pkg = tmp_path / "optiondesk" / "engine"
+    pkg.mkdir(parents=True)
+    (pkg / "evil.pyc").write_bytes(b"\x00\x01binary")
+    assert [v.path.name for v in scan.violations(tmp_path)] == ["evil.pyc"]
