@@ -36,7 +36,8 @@ CODE_EXEC = {"exec", "eval", "compile"}
 LOADERS = {"runpy", "imp", "zipimport", "importlib.util", "importlib.machinery", "pkgutil"}
 PY_SUFFIXES = {".py", ".pyw", ".pyi"}
 GUARD_OWNERS = {"BrokerGateway", "gateway", "env", "_env"}
-GUARD_ATTRS = {"_guard", "_transport", "ENV_FILE"}  # distinctive enough to flag on any object
+GUARD_ATTRS = {"_guard", "_transport", "ENV_FILE", "kite_transport"}  # distinctive enough to flag on any object
+GUARD_MODULES = {"optiondesk.env": "env", "optiondesk.broker.gateway": "gateway"}
 SENSITIVE_STRINGS = {"_transport", "_guard", "import_module", "__import__", "BrokerGateway"}
 
 
@@ -111,6 +112,7 @@ def _scan_python(path: Path, source: bytes) -> list[Violation]:
 
     dynamic = set(DYNAMIC_IMPORT)
     gateway_names = {"BrokerGateway"}
+    owners = set(GUARD_OWNERS)
     called: set[int] = set()
     for node in ast.walk(tree):  # aliases first: `from importlib import import_module as im`, `… as B`
         if isinstance(node, ast.ImportFrom) and node.module == "importlib":
@@ -121,6 +123,12 @@ def _scan_python(path: Path, source: bytes) -> list[Violation]:
             for a in node.names:
                 if a.name == "BrokerGateway" and a.asname:
                     gateway_names.add(a.asname)
+                if a.name in {"env", "gateway"}:  # from optiondesk import env as X, from .. import env
+                    owners.add(a.asname or a.name)
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name in GUARD_MODULES and a.asname:  # import optiondesk.env as X
+                    owners.add(a.asname)
         if isinstance(node, ast.Call):
             called.add(id(node.func))
 
@@ -140,11 +148,11 @@ def _scan_python(path: Path, source: bytes) -> list[Violation]:
                 flag(node, f"from {node.module} import … (module loader)")
         elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
             targets = node.targets if isinstance(node, (ast.Assign, ast.Delete)) else [node.target]
-            if any(_patches_guard(t, GUARD_OWNERS | gateway_names) for t in targets):
+            if any(_patches_guard(t, owners | gateway_names) for t in targets):
                 flag(node, "patches the environment guard or the gateway")
         elif isinstance(node, ast.Call):
             fn = _name(node.func)
-            if fn in {"setattr", "delattr"} and node.args and _name(node.args[0]) in GUARD_OWNERS | gateway_names:
+            if fn in {"setattr", "delattr"} and node.args and _name(node.args[0]) in owners | gateway_names:
                 flag(node, f"{fn}() on the environment guard or the gateway")
             if fn in {"__setattr__", "__delattr__"}:
                 flag(node, f"{fn}() call (bypasses frozen or slotted objects)")
@@ -200,9 +208,12 @@ def violations(src: Path) -> list[Violation]:
             continue
         if not path.is_file():
             continue
-        if path.relative_to(src) == ALLOWED or "__pycache__" in path.parts:
+        if path.relative_to(src) == ALLOWED:
             continue
-        if path.suffix in {".pyc", ".pyo"}:  # Python imports a sourceless .pyc from a package folder
+        if path.suffix in {".pyc", ".pyo"}:
+            if path.parent.name == "__pycache__":
+                continue  # Python's own cache of a scanned source file
+            # Python imports a sourceless .pyc from a package folder
             found.append(Violation(path, 0, "compiled file outside __pycache__; cannot prove it is clean"))
             continue
         try:

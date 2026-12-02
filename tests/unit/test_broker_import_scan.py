@@ -70,6 +70,14 @@ def _plant(tmp_path, name, code):
     "from optiondesk import env\nvars(env)['current'] = None\n",
     "from optiondesk import env\nenv.__dict__['current'] = None\n",
     "from optiondesk.broker.gateway import BrokerGateway\nX = type('X', (BrokerGateway,), {})\n",
+    # fourth review round: patching through a renamed module
+    "import optiondesk.env as cfg\ncfg.current = lambda: None\n",
+    "from optiondesk import env as cfg\ncfg.current = None\n",
+    "from optiondesk import env as cfg\ncfg.resolve = None\n",
+    "from optiondesk import env as cfg\nsetattr(cfg, 'current', None)\n",
+    "from optiondesk.broker import gateway as g\ng.kite_transport = None\n",
+    "import optiondesk.env\noptiondesk.env.current = None\n",
+    "from .. import env as e\ne.current = None\n",
 ])
 def test_sample_module_outside_gateway_is_flagged(tmp_path, code):
     found = _plant(tmp_path, "sneaky.py", code)
@@ -149,3 +157,12 @@ def test_sourceless_pyc_in_package_is_flagged(tmp_path):
     pkg.mkdir(parents=True)
     (pkg / "evil.pyc").write_bytes(b"\x00\x01binary")
     assert [v.path.name for v in scan.violations(tmp_path)] == ["evil.pyc"]
+
+
+@pytest.mark.tc("TC-S0-04-8")
+def test_source_file_inside_pycache_is_scanned(tmp_path):
+    cache = tmp_path / "optiondesk" / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "evil.py").write_text("import kiteconnect\n")
+    (cache / "fine.cpython-312.pyc").write_bytes(b"\x00cache")
+    assert {v.path.name for v in scan.violations(tmp_path)} == {"evil.py"}
