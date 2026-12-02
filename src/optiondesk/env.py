@@ -55,7 +55,10 @@ def _unsafe_mode(mode: int) -> bool:
 
 def _check_folders(path: Path, root_uid: int) -> None:
     for folder in (path.parent, path.parent.parent):
-        st = os.lstat(folder)
+        try:
+            st = os.lstat(folder)
+        except OSError as e:
+            raise EnvironmentError_(f"env folder {folder} cannot be checked: {e.strerror}") from e
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != root_uid or _unsafe_mode(st.st_mode):
             raise EnvironmentError_(
                 f"env folder {folder} must be a real folder owned by root and not group- or world-writable")
@@ -100,7 +103,11 @@ def _read_file(path: Path, root_uid: int) -> str | None:
         os.close(fd)
     if len(data) > _MAX_BYTES:
         raise EnvironmentError_("env file is too large")
-    return _parse(data.decode("utf-8", errors="strict"))
+    try:
+        text = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as e:
+        raise EnvironmentError_("env file is not UTF-8 text") from e
+    return _parse(text)
 
 
 def resolve(env_file: Path | None = None, environ: Mapping[str, str] | None = None,
@@ -116,7 +123,8 @@ def resolve(env_file: Path | None = None, environ: Mapping[str, str] | None = No
             if process_value.strip().lower() == "live":
                 raise EnvironmentError_("environment mismatch: live needs the root-owned env file")
         elif process_value != file_value:
-            raise EnvironmentError_(f"environment mismatch: file says {file_value!r}, process says {process_value!r}")
+            known = process_value if process_value in NAMES else "an unknown value"
+            raise EnvironmentError_(f"environment mismatch: file says {file_value!r}, process says {known}")
 
     value = file_value if file_value is not None else process_value
     if value in NAMES:

@@ -10,8 +10,14 @@ Python files are parsed (AST), not pattern-matched. Outside the gateway it flags
   or implicit concatenation;
 - reaching into the gateway: `._transport`, or a class that subclasses BrokerGateway;
 - a file that does not parse.
-Every other text file under SRC_DIR (yaml, json, html, …) is scanned for the hosts.
-A static scan cannot see every trick; blocking the SDK at runtime belongs to the broker adapter PBI (v1.0).
+- module loaders (runpy, importlib.util/machinery, pkgutil, imp, zipimport), sys.modules[<not a literal>];
+- patching the guard (`env.current = …`, `BrokerGateway._guard = …`, setattr on them), naming
+  "_transport", "import_module" or "__import__" in a string, passing import_module/__import__ around;
+- any symlink inside SRC_DIR, and any file that cannot be read or parsed.
+The raw bytes of every file (Python or not, decoded as UTF-8, UTF-16 and Latin-1) are also searched for the hosts and
+for `kiteconnect`.
+A static scan cannot see strings built at runtime (join, format, config). The real backstop is the runtime SDK block
+and keeping `kiteconnect` and Kite credentials off non-live hosts, both in the broker adapter PBI (v1.0).
 """
 from __future__ import annotations
 
@@ -26,6 +32,11 @@ SDK = "kiteconnect"
 HOSTS = re.compile(r"kite\.trade|zerodha\.com", re.I)
 DYNAMIC_IMPORT = {"import_module", "__import__"}
 CODE_EXEC = {"exec", "eval", "compile"}
+LOADERS = {"runpy", "imp", "zipimport", "importlib.util", "importlib.machinery", "pkgutil"}
+PY_SUFFIXES = {".py", ".pyw", ".pyi"}
+GUARD_OWNERS = {"BrokerGateway", "gateway", "env", "_env"}
+GUARD_ATTRS = {"_guard", "_call", "_transport", "current", "ENV_FILE", "resolve", "_read_file"}
+SENSITIVE_STRINGS = {"_transport", "_guard", "import_module", "__import__", "BrokerGateway"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,8 @@ def _const_str(node: ast.AST) -> str | None:
         left, right = _const_str(node.left), _const_str(node.right)
         if left is not None and right is not None:
             return left + right
+    if isinstance(node, ast.FormattedValue) and node.format_spec is None:
+        return _const_str(node.value)
     if isinstance(node, ast.JoinedStr):
         parts = [_const_str(v) for v in node.values]
         if all(p is not None for p in parts):
@@ -58,33 +71,75 @@ def _const_str(node: ast.AST) -> str | None:
     return None
 
 
-def _scan_python(path: Path, text: str) -> list[Violation]:
+def _patches_guard(target: ast.AST) -> bool:
+    """`gateway.BrokerGateway._guard = …`, `env.current = …`, `env.ENV_FILE = …` and the like."""
+    if not isinstance(target, ast.Attribute):
+        return False
+    return target.attr in GUARD_ATTRS or _name(target.value) in GUARD_OWNERS
+
+
+def _hosts_in_raw(path: Path, data: bytes) -> list[Violation]:
+    """Search the raw bytes too: catches any spelling or encoding the AST pass does not see as one string."""
+    found = []
+    for enc in ("utf-8", "utf-16", "latin-1"):
+        try:
+            text = data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+        for m in HOSTS.finditer(text):
+            found.append(Violation(path, text.count("\n", 0, m.start()) + 1, f"names a broker host: {m.group(0)}"))
+        for m in re.finditer(SDK, text, re.I):
+            found.append(Violation(path, text.count("\n", 0, m.start()) + 1, f"mentions {SDK}"))
+    return found
+
+
+def _scan_python(path: Path, source: bytes) -> list[Violation]:
     try:
-        tree = ast.parse(text, filename=str(path))
-    except SyntaxError as e:
-        return [Violation(path, e.lineno or 0, "file does not parse; cannot prove it is clean")]
+        tree = ast.parse(source, filename=str(path))  # bytes: Python honours any coding line
+    except (SyntaxError, ValueError) as e:
+        return [Violation(path, getattr(e, "lineno", 0) or 0, "file does not parse; cannot prove it is clean")]
     found: list[Violation] = []
 
     def flag(node: ast.AST, why: str) -> None:
         found.append(Violation(path, getattr(node, "lineno", 0), why))
 
     dynamic = set(DYNAMIC_IMPORT)
-    for node in ast.walk(tree):  # aliases first: `from importlib import import_module as im`
+    gateway_names = {"BrokerGateway"}
+    called: set[int] = set()
+    for node in ast.walk(tree):  # aliases first: `from importlib import import_module as im`, `… as B`
         if isinstance(node, ast.ImportFrom) and node.module == "importlib":
             for a in node.names:
                 if a.name == "import_module" and a.asname:
                     dynamic.add(a.asname)
+        if isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                if a.name == "BrokerGateway" and a.asname:
+                    gateway_names.add(a.asname)
+        if isinstance(node, ast.Call):
+            called.add(id(node.func))
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[0] == SDK:
                     flag(node, f"import {a.name}")
+                elif a.name in LOADERS or a.name.split(".")[0] in LOADERS:
+                    flag(node, f"import {a.name} (module loader)")
         elif isinstance(node, ast.ImportFrom):
-            if (node.module or "").split(".")[0] == SDK:
+            root = (node.module or "").split(".")[0]
+            if root == SDK:
                 flag(node, f"from {node.module} import …")
+            elif root in LOADERS or (node.module or "") in LOADERS or (
+                    node.module == "importlib" and any(a.name in {"util", "machinery"} for a in node.names)):
+                flag(node, f"from {node.module} import … (module loader)")
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+            targets = node.targets if isinstance(node, (ast.Assign, ast.Delete)) else [node.target]
+            if any(_patches_guard(t) for t in targets):
+                flag(node, "patches the environment guard or the gateway")
         elif isinstance(node, ast.Call):
             fn = _name(node.func)
+            if fn in {"setattr", "delattr"} and node.args and _name(node.args[0]) in GUARD_OWNERS | gateway_names:
+                flag(node, f"{fn}() on the environment guard or the gateway")
             if fn in CODE_EXEC and (isinstance(node.func, ast.Name) or fn != "compile"):  # not re.compile
                 flag(node, f"{fn}() call")
             elif fn in dynamic:
@@ -94,16 +149,32 @@ def _scan_python(path: Path, text: str) -> list[Violation]:
                     flag(node, f"{fn}() with a module name that is not a string literal")
                 elif mod.split(".")[0] == SDK:
                     flag(node, f"{fn}({mod!r})")
+        elif isinstance(node, ast.Attribute) and node.attr in {"util", "machinery"} \
+                and _name(node.value) == "importlib":
+            flag(node, f"importlib.{node.attr} (module loader)")
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) \
+                and node.value.attr == "modules" and _name(node.value.value) == "sys" \
+                and _const_str(node.slice) is None:
+            flag(node, "sys.modules[...] with a name that is not a string literal")
         elif isinstance(node, ast.Attribute) and node.attr == "_transport":
             flag(node, "reaches into the gateway's ._transport")
         elif isinstance(node, ast.ClassDef):
-            if any(_name(b) == "BrokerGateway" for b in node.bases):
+            if any(_name(b) in gateway_names for b in node.bases):
                 flag(node, f"class {node.name} subclasses BrokerGateway")
 
+        if isinstance(node, (ast.Name, ast.Attribute)) and _name(node) in dynamic and id(node) not in called:
+            flag(node, f"{_name(node)} passed around instead of called with a literal")
+
+        if isinstance(node, ast.Constant) and isinstance(node.value, bytes):
+            raw = node.value.decode("latin-1")
+            if SDK in raw.lower() or HOSTS.search(raw):
+                flag(node, "bytes literal names the broker SDK or a host")
         s = _const_str(node) if isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr)) else None
         if s is not None:
             if SDK in s.lower():
                 flag(node, f"string mentions {SDK}")
+            if s in SENSITIVE_STRINGS:
+                flag(node, f"string names {s} (getattr/vars/__dict__ access)")
             if HOSTS.search(s):
                 flag(node, "string names a broker host")
     # de-duplicate (a joined string is seen as a BinOp and as its parts)
@@ -112,19 +183,23 @@ def _scan_python(path: Path, text: str) -> list[Violation]:
 
 def violations(src: Path) -> list[Violation]:
     found: list[Violation] = []
-    for path in sorted(p for p in src.rglob("*") if p.is_file()):
+    for path in sorted(src.rglob("*")):
+        if path.is_symlink():  # rglob does not follow linked folders; Python does
+            found.append(Violation(path, 0, "symlink inside src; cannot prove what it points to is clean"))
+            continue
+        if not path.is_file():
+            continue
         if path.relative_to(src) == ALLOWED or "__pycache__" in path.parts or path.suffix == ".pyc":
             continue
         try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue  # binary; data files are not allowed in src anyway
-        if path.suffix == ".py":
-            found.extend(_scan_python(path, text))
-        else:
-            for m in HOSTS.finditer(text):
-                found.append(Violation(path, text.count("\n", 0, m.start()) + 1, f"names a broker host: {m.group(0)}"))
-    return found
+            data = path.read_bytes()
+        except OSError as e:
+            found.append(Violation(path, 0, f"cannot be read ({e.strerror}); cannot prove it is clean"))
+            continue
+        if path.suffix in PY_SUFFIXES:
+            found.extend(_scan_python(path, data))
+        found.extend(_hosts_in_raw(path, data))
+    return sorted(set(found), key=lambda v: (str(v.path), v.line, v.text))
 
 
 def main(argv: list[str]) -> int:

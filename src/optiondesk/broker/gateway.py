@@ -24,6 +24,8 @@ class NotLiveEnvironment(PermissionError):
 
 
 class BrokerGateway:
+    __slots__ = ("_transport",)
+
     def __init__(self, transport: Any) -> None:
         self._transport = transport
 

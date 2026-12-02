@@ -34,3 +34,8 @@ def test_live_page_has_no_not_live_bar():
 
 def test_health():
     assert TestClient(create_app(environment=env.Environment("test"))).get("/health").json() == {"ok": True}
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_docs_are_not_served(path):
+    assert TestClient(create_app(environment=env.Environment("staging"))).get(path).status_code == 404

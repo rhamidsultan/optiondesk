@@ -7,6 +7,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - S0-04 (#18) in review: `optiondesk.env` (dev/test/staging/live; live only from a root-owned /etc/optiondesk/env),
   `optiondesk.broker.gateway` (every login, token, order and GTT call refused outside live), CI scan that only the
   gateway may touch `kiteconnect` or broker hosts, and a minimal web app with /health, /version and the not-live bar.
+- Known limit: the CI scan is static and cannot see strings built at runtime (join, format, config). The backstop is
+  the runtime SDK block and keeping `kiteconnect` and Kite credentials off non-live hosts (broker adapter PBI, v1.0).
 
 ## Backlog (1 Dec 2026)
 - The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).

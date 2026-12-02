@@ -268,3 +268,30 @@ def test_file_live_process_unset_is_live(tmp_path):
 
 def test_mode_bits_helper_matches_stat():
     assert env._unsafe_mode(stat.S_IFREG | 0o664) and not env._unsafe_mode(stat.S_IFREG | 0o644)
+
+
+def test_cache_keeps_the_first_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(env, "ENV_FILE", tmp_path / "missing")
+    monkeypatch.setenv("OD_ENV", "staging")
+    env.current.cache_clear()
+    assert env.current().name == "staging"
+    monkeypatch.setenv("OD_ENV", "test")
+    assert env.current().name == "staging"
+
+
+@pytest.mark.tc("TC-S0-04-4")
+def test_non_utf8_env_file_refuses_cleanly(tmp_path):
+    path = write_env(tmp_path / "etc-optiondesk", "")
+    path.write_bytes(b"OD_ENV=live\n# \xff\n")
+    with pytest.raises(env.EnvironmentError_, match="not UTF-8"):
+        env.resolve(env_file=path, environ={}, root_uid=os.getuid())
+
+
+def test_mismatch_message_does_not_echo_unknown_values(tmp_path):
+    with pytest.raises(env.EnvironmentError_) as e:
+        resolve(tmp_path, file_value="staging", process="sk-SECRET")
+    assert "sk-SECRET" not in str(e.value)
+
+
+def test_gateway_has_no_instance_dict():
+    assert not hasattr(BrokerGateway(RecordingTransport()), "__dict__")
