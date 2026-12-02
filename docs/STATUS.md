@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Sprint 0 progress (2 Dec 2026)
+- PRs #23 and #161 merged. Sprint-0 PBIs #15–#21 in Ready; #22 (/plan-sprint) being fixed after review.
+- S0-04 (#18) in review: `optiondesk.env` (dev/test/staging/live; live only from a root-owned /etc/optiondesk/env),
+  `optiondesk.broker.gateway` (every login, token, order and GTT call refused outside live), CI scan that only the
+  gateway may touch `kiteconnect` or broker hosts, and a minimal web app with /health, /version and the not-live bar.
+
 ## Backlog (1 Dec 2026)
 - The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).
 - 157 PBIs cover all 208 requirement IDs of v1.1: sprint 0 (8), v0.1 price the straddle (19), v0.2 backtest it (22),
