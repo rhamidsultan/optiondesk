@@ -2,6 +2,12 @@
 
 Newest first. One line per choice the owner makes.
 
+- 2026-12-01 — Branch protection needs a PR and green `checks`, enforced for admins, with 0 required approvals: PRs are
+  opened under the owner's own account, and GitHub does not let an author approve their own PR. The owner's merge is
+  the approval (Claude, to confirm).
+- 2026-12-01 — The board's columns are the `status:` labels until the owner creates the GitHub Project (Projects can
+  only be made through GitHub's GraphQL API or the website, and this session can use neither).
+
 - 2026-11-30 — Repo name `optiondesk`, public (free CI) (Hamid).
 - 2026-11-30 — Backlog in GitHub Issues + a GitHub Project, not Azure Boards (Hamid, proposal 1).
 - 2026-11-30 — Sprints are one week, Sunday to Saturday, Qatar time (Hamid, proposal 3).

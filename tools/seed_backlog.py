@@ -45,6 +45,16 @@ def gh(args: list[str], dry: bool) -> str:
     return subprocess.run(["gh", *args], capture_output=True, text=True, check=True).stdout
 
 
+def api(method: str, path: str, fields: list[str], dry: bool, ok_codes: tuple[str, ...] = ()) -> str:
+    """REST call through `gh api` (GraphQL is not used, so this works where only REST is allowed)."""
+    try:
+        return gh(["api", "-X", method, path, *fields], dry)
+    except subprocess.CalledProcessError as e:
+        if any(c in (e.stderr or "") for c in ok_codes):
+            return ""
+        raise
+
+
 def labels_for(p: dict) -> list[str]:
     status = "status:ready-for-owner" if str(p.get("review", "")).startswith("READY") else "status:refining"
     out = [f"type:{p['type']}", status, p["risk"], "epic:" + p["epic"].lower().replace(" ", "-")]
@@ -70,33 +80,34 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     items = load()
-    for name, color in LABELS.items():
-        gh(["label", "create", name, "--color", color, "--force", "--repo", a.repo], a.dry_run)
+    r, dry = a.repo, a.dry_run
+    wanted = dict(LABELS)
     for p in items:
-        for r in p.get("requirements") or []:
-            gh(["label", "create", f"req:{r}", "--color", "ededed", "--force", "--repo", a.repo], a.dry_run)
+        for req in p.get("requirements") or []:
+            wanted[f"req:{req}"] = "ededed"
+    for name, color in wanted.items():
+        api("POST", f"repos/{r}/labels", ["-f", f"name={name}", "-f", f"color={color}"], dry, ("422",))
     for title in MILESTONES.values():
-        try:
-            gh(["api", f"repos/{a.repo}/milestones", "-f", f"title={title}"], a.dry_run)
-        except subprocess.CalledProcessError:
-            pass  # exists
-    existing = {} if a.dry_run else {
-        i["title"]: i["number"] for i in json.loads(gh(["issue", "list", "--repo", a.repo, "--state", "all",
-                                                         "--limit", "500", "--json", "title,number"], False))}
+        api("POST", f"repos/{r}/milestones", ["-f", f"title={title}"], dry, ("422",))
+    ms = {} if dry else {m["title"]: m["number"] for m in json.loads(
+        api("GET", f"repos/{r}/milestones?state=all&per_page=100", [], False))}
+    existing = {} if dry else {i["title"]: i["number"] for i in json.loads(
+        api("GET", f"repos/{r}/issues?state=all&per_page=100", [], False)) if "pull_request" not in i}
     issue_of: dict[str, int] = {}
     for p in items:
         if p["title"] in existing:
             issue_of[p["key"]] = existing[p["title"]]
             continue
-        args = ["issue", "create", "--repo", a.repo, "--title", p["title"], "--body", body_for(p, issue_of),
-                "--milestone", MILESTONES[p["release"]]]
+        fields = ["-f", f"title={p['title']}", "-f", f"body={body_for(p, issue_of)}"]
+        if ms:
+            fields += ["-F", f"milestone={ms[MILESTONES[p['release']]]}"]
         for label in labels_for(p):
-            args += ["--label", label]
-        url = gh(args, a.dry_run).strip()
-        if url:
-            issue_of[p["key"]] = int(url.rsplit("/", 1)[-1])
-    if not a.dry_run:
-        (ROOT / "backlog" / "issue-map.json").write_text(json.dumps(issue_of, indent=1))
+            fields += ["-f", f"labels[]={label}"]
+        out = api("POST", f"repos/{r}/issues", fields, dry)
+        if out:
+            issue_of[p["key"]] = json.loads(out)["number"]
+    if not dry:
+        (ROOT / "backlog" / "issue-map.json").write_text(json.dumps(issue_of, indent=1) + "\n")
     print(f"{len(items)} PBIs; {len(issue_of)} issues mapped")
 
 
