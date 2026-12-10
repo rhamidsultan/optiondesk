@@ -18,3 +18,5 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   script now uses GitHub's REST API.
 - Nothing runs on any server yet. No staging server yet (PBI S0-06). No product code yet.
 - Next: owner moves sprint-0 PBIs to Ready; S0-04 (environment guard) first.
+- 10 Dec: S0-07 (#21): `/refine` moved to GitHub REST, takes issue numbers, posts exactly one verdict comment per
+  issue and never touches `status:ready`; structural tests for the two agents and the command.
