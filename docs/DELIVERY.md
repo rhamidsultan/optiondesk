@@ -54,6 +54,25 @@ Only `OD_ENV=live` can log in to the broker or send an order (PBI S0-04). The sa
 Trunk-based; `main` protected. Conventional Commits naming the PBI (`fix(rules): ... (#12)`), squash merge.
 Semantic versions; `0.x` until the live gate. Friday: `vX.Y.0-rc.N`; accepted: `vX.Y.0` on the same commit.
 
+### Protecting main (owner, once; PBI S0-01 AC4)
+Claude sessions cannot change repo settings, so the owner runs this on the Mac:
+
+```sh
+gh api -X PUT repos/rhamidsultan/optiondesk/branches/main/protection --input - <<'EOF'
+{"required_status_checks": {"strict": true, "contexts": ["checks"]},
+ "enforce_admins": true,
+ "required_pull_request_reviews": {"required_approving_review_count": 0},
+ "required_linear_history": true, "allow_force_pushes": false, "allow_deletions": false,
+ "restrictions": null}
+EOF
+gh api -X PATCH repos/rhamidsultan/optiondesk -F allow_squash_merge=true -F allow_merge_commit=false \
+  -F allow_rebase_merge=false -F delete_branch_on_merge=true
+```
+
+Manual checks: TC-S0-01-2 `git push origin main` from a clone is refused; TC-S0-01-5
+`gh api repos/rhamidsultan/optiondesk/branches/main/protection --jq .enforce_admins.enabled` prints `true`.
+Record both in the PR.
+
 ## Sprint
 One week, Sunday–Saturday (Qatar time). Sunday planning · daily status · Tue/Thu refinement · Friday release
 candidate · Saturday review on staging + retro (`docs/RETRO.md`) · promote Saturday/Sunday.
