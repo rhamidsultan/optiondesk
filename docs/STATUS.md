@@ -10,11 +10,14 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Known limit: the CI scan is static and cannot see strings built at runtime (join, format, config). The backstop is
   the runtime SDK block and keeping `kiteconnect` and Kite credentials off non-live hosts (broker adapter PBI, v1.0).
 
-## Release images (10 Dec 2026)
+## Release images and test environment (10 Dec 2026)
 - S0-05 (#19): `Dockerfile` (non-root, no broker SDK), `.github/workflows/release.yml` and `tools/release.py`.
   An rc tag on a green `main` commit builds once, checks `/version`, pushes `:X.Y.Z-rc.N` and `:sha-<commit>`; the
   final tag re-labels that image (same digest). Every PR now builds the image and checks `/version` (CI job `image`).
 - Not run yet: no tag has been pushed. The first real run is the v0.1 release candidate.
+- S0-03 (#17): every PR now runs a throwaway test environment (`deploy/compose.yaml`: the PR's image + Postgres,
+  `OD_ENV=test`), waits at most 120 s for `/health`, runs `tests/e2e`, keeps the logs as an artifact and removes the
+  containers and volumes. A `KITE_*` variable in the job or the container fails the check.
 
 ## Backlog (1 Dec 2026)
 - The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).
