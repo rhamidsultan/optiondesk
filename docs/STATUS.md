@@ -18,3 +18,5 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   script now uses GitHub's REST API.
 - Nothing runs on any server yet. No staging server yet (PBI S0-06). No product code yet.
 - Next: owner moves sprint-0 PBIs to Ready; S0-04 (environment guard) first.
+- 10 Dec: S0-01 (#15) tests the house rules (CLAUDE.md, DELIVERY.md headings, the six 30 Nov decisions). `main`
+  is not protected yet: the owner runs the commands in DELIVERY.md "Protecting main".
