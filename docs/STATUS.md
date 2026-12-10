@@ -10,6 +10,12 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Known limit: the CI scan is static and cannot see strings built at runtime (join, format, config). The backstop is
   the runtime SDK block and keeping `kiteconnect` and Kite credentials off non-live hosts (broker adapter PBI, v1.0).
 
+## Release images (10 Dec 2026)
+- S0-05 (#19): `Dockerfile` (non-root, no broker SDK), `.github/workflows/release.yml` and `tools/release.py`.
+  An rc tag on a green `main` commit builds once, checks `/version`, pushes `:X.Y.Z-rc.N` and `:sha-<commit>`; the
+  final tag re-labels that image (same digest). Every PR now builds the image and checks `/version` (CI job `image`).
+- Not run yet: no tag has been pushed. The first real run is the v0.1 release candidate.
+
 ## Backlog (1 Dec 2026)
 - The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).
 - 157 PBIs cover all 208 requirement IDs of v1.1: sprint 0 (8), v0.1 price the straddle (19), v0.2 backtest it (22),

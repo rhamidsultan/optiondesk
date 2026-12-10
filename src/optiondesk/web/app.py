@@ -1,7 +1,8 @@
 """Minimal web app: /health, /version and the base page that shows which environment this is (PBI S0-04 AC7)."""
 from __future__ import annotations
 
-import os
+import html
+import importlib
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
@@ -28,11 +29,21 @@ LIVE_BAR = (
 )
 
 
+def build_info() -> tuple[str, str]:
+    """(version, commit) written into the image at build time (S0-05); never read from the process environment."""
+    try:
+        build = importlib.import_module("optiondesk._build")
+    except ModuleNotFoundError:
+        return __version__, "unknown"
+    return str(build.VERSION), str(build.COMMIT)
+
+
 def create_app(environment: _env.Environment | None = None, commit: str | None = None,
                version: str | None = None) -> FastAPI:
     environment = environment or _env.current()
-    commit = commit or os.environ.get("OD_COMMIT", "unknown")
-    version = version or __version__
+    built_version, built_commit = build_info()
+    commit = commit or built_commit
+    version = version or built_version
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None)
     label = environment.name.upper()
 
@@ -47,6 +58,6 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     @app.get("/", response_class=HTMLResponse)
     def home() -> str:
         bar = LIVE_BAR if environment.is_live else NOT_LIVE_BAR.format(label=label)
-        return BASE.format(label=label, bar=bar, version=version)
+        return BASE.format(label=label, bar=bar, version=html.escape(version))
 
     return app
