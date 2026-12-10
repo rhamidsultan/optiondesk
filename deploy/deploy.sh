@@ -57,7 +57,7 @@ BUILT_COMMIT=$(label revision)
 PREVIOUS=""
 [ -f "$STATE" ] && PREVIOUS=$(cat "$STATE")
 
-start() { OD_IMAGE="$1" compose up -d --remove-orphans; }
+start() { export OD_IMAGE="$1"; compose up -d --remove-orphans; }  # every later compose call needs OD_IMAGE
 
 smoke() {  # smoke <ref> <version> <commit>
   local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs
@@ -96,12 +96,12 @@ fi
 compose logs --no-color --tail 200 app >&2 || true
 if [ -n "$PREVIOUS" ]; then
   echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
-  OD_IMAGE="$PREVIOUS" compose up -d --remove-orphans
+  start "$PREVIOUS"
   prev_version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PREVIOUS")
   prev_commit=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PREVIOUS")
   smoke "$PREVIOUS" "$prev_version" "$prev_commit" >&2 || echo "deploy: WARNING the previous version also fails its smoke check" >&2
 else
   echo "deploy: smoke check failed on a first deploy; stopping everything (data kept)" >&2
-  OD_IMAGE="$REF" compose down --remove-orphans
+  compose down --remove-orphans
 fi
 exit 1
