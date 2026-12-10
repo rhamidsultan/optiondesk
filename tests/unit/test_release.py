@@ -286,3 +286,33 @@ def test_require_revision(registry):
     (registry.reg / "REVISION").write_text(SHA + "\n")
     assert registry.run(f"require_revision $IMAGE@{D1} {SHA}").returncode == 0
     assert registry.run(f"require_revision $IMAGE@{D1} {'b' * 40}").returncode == 1
+
+
+def test_registry_errors_that_mention_not_found_are_not_absent(registry, tmp_path):
+    fake = registry.reg.parent / "bin" / "docker"
+    fake.write_text("#!/usr/bin/env bash\n"
+                    "echo 'ERROR: failed to authorize: fetching token: 404 Not Found' >&2; exit 1\n")
+    r = registry.run("digest_or_absent $IMAGE:sha-x")
+    assert r.returncode != 0 and "cannot read" in r.stderr
+
+
+@pytest.mark.tc("TC-S0-05-2")
+def test_gate_step_refuses_a_tag_that_is_not_the_pushed_commit(tmp_path):
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=main"]
+    subprocess.run([*git, "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run([*git, "clone", "-q", str(origin), str(work)], check=True, capture_output=True)
+    for msg in ("a", "b"):
+        subprocess.run([*git, "-C", str(work), "commit", "-q", "--allow-empty", "-m", msg], check=True)
+    subprocess.run([*git, "-C", str(work), "push", "-q", "origin", "HEAD:main"], check=True)
+    a = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD~1"], capture_output=True, text=True).stdout.strip()
+    subprocess.run([*git, "-C", str(work), "tag", "v0.1.0-rc.1"], check=True)  # tag on b
+    subprocess.run([*git, "-C", str(work), "checkout", "-q", a], check=True)  # but the build context is a
+    step = next(st for st in workflow()["jobs"]["image"]["steps"] if st.get("id") == "plan")
+    out = tmp_path / "out"
+    env = {"PATH": "/usr/bin:/bin", "TAG": "v0.1.0-rc.1", "GITHUB_SHA": a, "GITHUB_OUTPUT": str(out),
+           "GITHUB_REPOSITORY": "o/r", "HOME": str(tmp_path)}
+    r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=work, env=env,
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "is not the pushed commit" in r.stdout
+    assert "kind=" not in (out.read_text() if out.exists() else "")
