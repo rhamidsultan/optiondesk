@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Deploy one release candidate to STAGING by its exact digest (PBI S0-06, #20). Run as root on the staging server:
+#     sudo deploy/deploy.sh 0.1.0-rc.1 [--image ghcr.io/rhamidsultan/optiondesk]
+# Pulls <image>:<version>, starts the digest it resolves to, and runs the smoke check: /health 200, /version says
+# staging with the image's version and commit, the broker guard refuses every login and order, no KITE_* in any
+# container, and the broker cannot be reached from the host or the app container. If the smoke check fails, the
+# previous version is started again (on a first deploy nothing is left running) and the script exits non-zero.
+# Never deletes data: no `down -v`.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IMAGE=ghcr.io/rhamidsultan/optiondesk
+ETC=/etc/optiondesk
+STATE=/var/lib/optiondesk/deployed
+PORT=8000
+HEALTH_SECONDS=${OD_HEALTH_SECONDS:-60}
+BROKER_URL=https://api.kite.trade
+
+die() { echo "deploy: $*" >&2; exit 1; }
+
+VERSION=${1:-}
+shift || true
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --image) IMAGE=${2:-}; shift 2 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: deploy.sh X.Y.Z[-rc.N] [--image REPO]"
+[[ "$IMAGE" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] || die "bad --image $IMAGE"
+if compgen -e | grep -q '^KITE_'; then die "a KITE_* variable is set in this shell"; fi
+[ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
+
+# The server must be staging, provisioned by provision.sh, with the broker blocked.
+[ -f "$ETC/env" ] && [ ! -L "$ETC/env" ] || die "$ETC/env missing: run deploy/provision.sh --env staging first"
+[ "$(stat -c '%U:%a' "$ETC/env")" = "root:644" ] || die "$ETC/env must be root:root 0644"
+grep -qx 'OD_ENV=staging' "$ETC/env" || die "$ETC/env does not say OD_ENV=staging; deploy.sh only deploys staging"
+if grep -q 'KITE_' "$ETC/env"; then die "$ETC/env mentions KITE_"; fi
+nft list table inet optiondesk_egress >/dev/null 2>&1 || die "broker egress block missing: run provision.sh"
+
+export OD_ENV=staging OD_PORT=$PORT
+OD_DB_PASSWORD=$(cat "$ETC/db_password")
+export OD_DB_PASSWORD
+compose() { docker compose -f "$HERE/compose.yaml" -f "$HERE/compose.server.yaml" -p optiondesk "$@"; }
+
+# Resolve the tag to its exact digest once; everything below uses the digest.
+docker pull -q "$IMAGE:$VERSION" >/dev/null
+REF=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$VERSION" | grep -m1 "^$IMAGE@sha256:" || true)
+[[ "$REF" =~ @sha256:[0-9a-f]{64}$ ]] || die "cannot resolve $IMAGE:$VERSION to a digest"
+label() { docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$REF"; }
+BUILT_VERSION=$(label version)
+BUILT_COMMIT=$(label revision)
+[[ "$BUILT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "$REF has no commit label"
+# A final tag re-labels its rc image, so the image reports the rc it was built as.
+[ "$BUILT_VERSION" = "$VERSION" ] || [[ "$BUILT_VERSION" == "$VERSION"-rc.* ]] || die "$REF was built as $BUILT_VERSION"
+
+PREVIOUS=""
+[ -f "$STATE" ] && PREVIOUS=$(cat "$STATE")
+
+start() { export OD_IMAGE="$1"; compose up -d --remove-orphans; }  # every later compose call needs OD_IMAGE
+
+smoke() {  # smoke <ref> <version> <commit>
+  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs
+  until [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)" = 200 ]; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: /health not 200 within ${HEALTH_SECONDS}s"; return 1; }
+    sleep 1
+  done
+  body=$(curl -s --max-time 5 "http://127.0.0.1:$PORT/version")
+  code=$(python3 -c 'import json,sys; b=json.loads(sys.argv[1]); print(b["env"], b["version"], b["commit"])' "$body") || return 1
+  [ "$code" = "staging $2 $3" ] || { echo "smoke: /version says '$code', want 'staging $2 $3'"; return 1; }
+  app=$(compose ps -q app)
+  [ "$(docker inspect -f '{{.Image}}' "$app")" = "$(docker image inspect -f '{{.Id}}' "$1")" ] \
+    || { echo "smoke: the app is not running $1"; return 1; }
+  for id in $(compose ps -q); do
+    envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
+    [ -n "$envs" ] || { echo "smoke: cannot read the environment of $id"; return 1; }
+    if grep -q '^KITE_' <<<"$envs"; then echo "smoke: KITE_* in container $id"; return 1; fi
+  done
+  compose exec -T app python -m optiondesk.broker.guard_check || { echo "smoke: broker guard check failed"; return 1; }
+  if curl -s --max-time 5 -o /dev/null "$BROKER_URL"; then echo "smoke: the host can reach the broker"; return 1; fi
+  if compose exec -T app python -c "import urllib.request as u; u.urlopen('$BROKER_URL', timeout=5)" 2>/dev/null; then
+    echo "smoke: the app container can reach the broker"; return 1
+  fi
+  echo "smoke: ok ($2, ${3:0:12}, staging, broker unreachable, 9 broker calls refused)"
+}
+
+echo "deploy: $REF ($BUILT_VERSION, ${BUILT_COMMIT:0:12})"
+start "$REF"
+if smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
+  install -d -m 0755 "$(dirname "$STATE")"
+  printf '%s\n' "$REF" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+  echo "deploy: staging now runs $VERSION"
+  exit 0
+fi
+
+compose logs --no-color --tail 200 app >&2 || true
+if [ -n "$PREVIOUS" ]; then
+  echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
+  start "$PREVIOUS"
+  prev_version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PREVIOUS")
+  prev_commit=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PREVIOUS")
+  smoke "$PREVIOUS" "$prev_version" "$prev_commit" >&2 || echo "deploy: WARNING the previous version also fails its smoke check" >&2
+else
+  echo "deploy: smoke check failed on a first deploy; stopping everything (data kept)" >&2
+  compose down --remove-orphans
+fi
+exit 1

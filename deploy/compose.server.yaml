@@ -1,0 +1,9 @@
+# Server overlay for deploy/compose.yaml (PBI S0-06, #20): staging reads its environment the way live will,
+# from the root-owned /etc/optiondesk/env, mounted read-only. The process OD_ENV must match it (S0-04).
+services:
+  app:
+    volumes:
+      - /etc/optiondesk/env:/etc/optiondesk/env:ro
+    restart: unless-stopped
+  db:
+    restart: unless-stopped

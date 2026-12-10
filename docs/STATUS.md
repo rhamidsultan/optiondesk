@@ -10,6 +10,14 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Known limit: the CI scan is static and cannot see strings built at runtime (join, format, config). The backstop is
   the runtime SDK block and keeping `kiteconnect` and Kite credentials off non-live hosts (broker adapter PBI, v1.0).
 
+## Staging (10 Dec 2026)
+- S0-06 (#20): `deploy/provision.sh` (staging only; root-owned env file; refuses any KITE_*; broker egress block on
+  the host and for containers, refreshed every 10 min) and `deploy/deploy.sh` (deploy by digest; smoke: health,
+  version, broker guard, no KITE_*, broker unreachable; rollback, or nothing left on a first deploy). CI job
+  `staging-sim` provisions the runner as staging and proves deploy, rollback and first-deploy cleanup.
+- No staging server exists yet: the owner creates it (docs/STAGING.md). AC5 (static IP not whitelisted at Kite)
+  is a manual check, to be recorded here.
+
 ## Release images and test environment (10 Dec 2026)
 - S0-05 (#19): `Dockerfile` (non-root, no broker SDK), `.github/workflows/release.yml` and `tools/release.py`.
   An rc tag on a green `main` commit builds once, checks `/version`, pushes `:X.Y.Z-rc.N` and `:sha-<commit>`; the
