@@ -64,7 +64,6 @@ jobs:
     timeout-minutes: 20
     env:
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      COMPOSE: docker compose -f deploy/compose.yaml -p od-ci
       OD_IMAGE: optiondesk:ci
       OD_ENV: test
       OD_PORT: "8000"
@@ -88,22 +87,35 @@ jobs:
           fi
 
       - name: Start the test environment (app + Postgres), wait for /health (max 120 s)
+        timeout-minutes: 5
         run: |
-          OD_DB_PASSWORD=$(openssl rand -hex 24)
-          echo "::add-mask::$OD_DB_PASSWORD"
-          echo "OD_DB_PASSWORD=$OD_DB_PASSWORD" >> "$GITHUB_ENV"
-          export OD_DB_PASSWORD
-          $COMPOSE up -d
-          for i in $(seq 1 120); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$OD_PORT/health" || true)
-            [ "$code" = "200" ] && { echo "healthy after ${i}s"; exit 0; }
+          # the DB password lives only in a 0600 file for compose; it never enters GITHUB_ENV or other steps
+          umask 077
+          printf 'OD_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$RUNNER_TEMP/od.env"
+          echo "::add-mask::$(cut -d= -f2 "$RUNNER_TEMP/od.env")"
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          SECONDS=0
+          compose up -d
+          while [ "$SECONDS" -lt 120 ]; do
+            code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$OD_PORT/health" || true)
+            [ "$code" = "200" ] && { echo "healthy after ${SECONDS}s"; exit 0; }
             sleep 1
           done
           echo "::error::/health did not answer 200 within 120 s"; exit 1
 
-      - name: No broker variables in the container
+      - name: No broker variables in any container
         run: |
-          if $COMPOSE exec -T app env | grep -q '^KITE_'; then echo "::error::KITE_* in the app container"; exit 1; fi
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          ids=$(compose ps -aq)
+          [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "::error::expected 2 containers, got: $ids"; exit 1; }
+          for id in $ids; do
+            envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
+            [ -n "$envs" ] || { echo "::error::cannot read the environment of $id"; exit 1; }
+            if grep -q '^KITE_' <<<"$envs"; then echo "::error::KITE_* in container $id"; exit 1; fi
+          done
+          app=$(compose ps -q app)
+          grep -qx 'OD_ENV=test' <<<"$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app")" \
+            || { echo "::error::the app container does not say OD_ENV=test"; exit 1; }
 
       - uses: actions/setup-python@v5
         with:
@@ -113,6 +125,7 @@ jobs:
         env:
           OD_E2E_URL: http://127.0.0.1:${{ env.OD_PORT }}
           OD_E2E_COMMIT: ${{ env.SHA }}
+          OD_E2E_VERSION: 0.0.0-ci
         run: |
           pip install -q "pytest>=8"
           python -m pytest tests/e2e -o addopts="-q -p tools.trace_plugin" --junitxml=junit-e2e.xml
@@ -120,16 +133,25 @@ jobs:
       - name: Keep the app logs, remove containers and volumes
         if: always()
         run: |
+          [ -f "$RUNNER_TEMP/od.env" ] || { umask 077; printf 'OD_DB_PASSWORD=unused\n' > "$RUNNER_TEMP/od.env"; }
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
           mkdir -p e2e-logs
-          $COMPOSE logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
-          $COMPOSE down -v --remove-orphans || true
+          compose logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
+          compose down -v --remove-orphans || true
           [ -z "$(docker ps -aq --filter label=com.docker.compose.project=od-ci)" ]
           [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=od-ci)" ]
+          pw=$(cut -d= -f2 "$RUNNER_TEMP/od.env")
+          if grep -rqF -- "$pw" e2e-logs junit-e2e.xml trace.json 2>/dev/null; then
+            rm -rf e2e-logs junit-e2e.xml trace.json
+            echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
+          fi
+          rm -f "$RUNNER_TEMP/od.env"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-env
+          retention-days: 7
           path: |
             e2e-logs/
             junit-e2e.xml

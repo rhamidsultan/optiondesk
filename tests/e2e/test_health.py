@@ -18,12 +18,12 @@ def test_health_answers_200(base_url):
 
 
 @pytest.mark.tc("TC-S0-03-1")
-def test_version_reports_test_env_and_full_commit(base_url, expected_commit):
+def test_version_reports_test_env_full_commit_and_version(base_url, expected_commit, expected_version):
     _, body = get(f"{base_url}/version")
     assert body["env"] == "test"
     assert re.fullmatch(r"[0-9a-f]{40}", body["commit"])
-    if expected_commit:
-        assert body["commit"] == expected_commit
+    assert body["commit"] == expected_commit
+    assert body["version"] == expected_version
 
 
 @pytest.mark.tc("TC-S0-03-1")
