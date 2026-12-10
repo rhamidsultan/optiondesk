@@ -56,30 +56,104 @@ jobs:
             traceability.md
             junit.xml
 
-  image:
-    # S0-05 (#19): the image builds and its /version reports what it was built from. Nothing is pushed here.
+  test-env:
+    # S0-05 (#19) and S0-03 (#17): build the PR's image once, run it with Postgres as a throwaway test environment
+    # (OD_ENV=test), run tests/e2e against it, keep the logs, remove everything. Nothing is pushed.
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      OD_IMAGE: optiondesk:ci
+      OD_ENV: test
+      OD_PORT: "8000"
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build
-        run: docker build --pull --build-arg OD_VERSION=0.0.0-ci --build-arg OD_COMMIT="$SHA" -t optiondesk:ci .
-      - name: /version reports the build
+
+      - name: No broker variables in the job
         run: |
-          docker run -d --name od -p 127.0.0.1:8000:8000 -e OD_ENV=test optiondesk:ci
-          python3 tools/release.py smoke --url http://127.0.0.1:8000 --version 0.0.0-ci --commit "$SHA" \
-            || { docker logs od; exit 1; }
-      - name: Runs as a non-root user, without the broker SDK
+          if env | grep -q '^KITE_'; then echo "::error::KITE_* variables must never reach a PR job"; exit 1; fi
+
+      - name: Build the image
+        run: docker build --pull --build-arg OD_VERSION=0.0.0-ci --build-arg OD_COMMIT="$SHA" -t "$OD_IMAGE" .
+
+      - name: Image runs as a non-root user, without the broker SDK
         run: |
-          [ "$(docker run --rm optiondesk:ci id -u)" = "10001" ]
-          if docker run --rm optiondesk:ci python -c "import kiteconnect" 2>/dev/null; then
+          [ "$(docker run --rm "$OD_IMAGE" id -u)" = "10001" ]
+          if docker run --rm "$OD_IMAGE" python -c "import kiteconnect" 2>/dev/null; then
             echo "::error::the broker SDK must not be in the image before the v1.0 broker adapter"; exit 1
           fi
 
-  # The per-PR test environment (PBI S0-03) builds on this job: start deploy/compose.yaml with OD_ENV=test, run
-  # tests/e2e against it, tear down.
+      - name: Start the test environment (app + Postgres), wait for /health (max 120 s)
+        timeout-minutes: 5
+        run: |
+          # the DB password lives only in a 0600 file for compose; it never enters GITHUB_ENV or other steps
+          umask 077
+          printf 'OD_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$RUNNER_TEMP/od.env"
+          echo "::add-mask::$(cut -d= -f2 "$RUNNER_TEMP/od.env")"
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          SECONDS=0
+          compose up -d
+          while [ "$SECONDS" -lt 120 ]; do
+            code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$OD_PORT/health" || true)
+            [ "$code" = "200" ] && { echo "healthy after ${SECONDS}s"; exit 0; }
+            sleep 1
+          done
+          echo "::error::/health did not answer 200 within 120 s"; exit 1
+
+      - name: No broker variables in any container
+        run: |
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          ids=$(compose ps -aq)
+          [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "::error::expected 2 containers, got: $ids"; exit 1; }
+          for id in $ids; do
+            envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
+            [ -n "$envs" ] || { echo "::error::cannot read the environment of $id"; exit 1; }
+            if grep -q '^KITE_' <<<"$envs"; then echo "::error::KITE_* in container $id"; exit 1; fi
+          done
+          app=$(compose ps -q app)
+          grep -qx 'OD_ENV=test' <<<"$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app")" \
+            || { echo "::error::the app container does not say OD_ENV=test"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: End-to-end tests
+        env:
+          OD_E2E_URL: http://127.0.0.1:${{ env.OD_PORT }}
+          OD_E2E_COMMIT: ${{ env.SHA }}
+          OD_E2E_VERSION: 0.0.0-ci
+        run: |
+          pip install -q "pytest>=8"
+          python -m pytest tests/e2e -o addopts="-q -p tools.trace_plugin" --junitxml=junit-e2e.xml
+
+      - name: Keep the app logs, remove containers and volumes
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/od.env" ] || { umask 077; printf 'OD_DB_PASSWORD=unused\n' > "$RUNNER_TEMP/od.env"; }
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          mkdir -p e2e-logs
+          compose logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
+          compose down -v --remove-orphans || true
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=od-ci)" ]
+          [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=od-ci)" ]
+          pw=$(cut -d= -f2 "$RUNNER_TEMP/od.env")
+          if grep -rqF -- "$pw" e2e-logs junit-e2e.xml trace.json 2>/dev/null; then
+            rm -rf e2e-logs junit-e2e.xml trace.json
+            echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
+          fi
+          rm -f "$RUNNER_TEMP/od.env"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-env
+          retention-days: 7
+          path: |
+            e2e-logs/
+            junit-e2e.xml
+            trace.json
+          if-no-files-found: warn
