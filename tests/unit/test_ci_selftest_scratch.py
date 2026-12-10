@@ -1,2 +1,2 @@
-def test_ok():
-    assert True
+def test_deliberately_fails():
+    assert 1 + 1 == 3
