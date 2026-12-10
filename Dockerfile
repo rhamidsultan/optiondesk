@@ -2,15 +2,25 @@
 # One image per version (PBI S0-05, #19): built once by .github/workflows/release.yml, run unchanged in test,
 # staging and live. The broker SDK is not installed here; it arrives with the v1.0 broker adapter, live only.
 FROM python:3.12-slim AS build
+ARG OD_VERSION=0.0.0-dev
+ARG OD_COMMIT=unknown
 WORKDIR /src
 COPY pyproject.toml ./
 COPY src ./src
+# The version and commit go into the package itself; /version never reads them from the environment.
+RUN python - <<'EOF'
+import os, re, pathlib
+v, c = os.environ["OD_VERSION"], os.environ["OD_COMMIT"]
+assert re.fullmatch(r"\d+\.\d+\.\d+(-(rc\.[1-9]\d*|ci|dev))?", v), f"bad OD_VERSION {v!r}"
+assert re.fullmatch(r"[0-9a-f]{40}|unknown", c), f"bad OD_COMMIT {c!r}"
+pathlib.Path("src/optiondesk/_build.py").write_text(f"VERSION = {v!r}\nCOMMIT = {c!r}\n")
+EOF
 RUN pip install --no-cache-dir build==1.2.2 && python -m build --wheel --outdir /dist
 
 FROM python:3.12-slim
 ARG OD_VERSION=0.0.0-dev
 ARG OD_COMMIT=unknown
-ENV OD_VERSION=${OD_VERSION} OD_COMMIT=${OD_COMMIT} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 LABEL org.opencontainers.image.source="https://github.com/rhamidsultan/optiondesk" \
       org.opencontainers.image.version="${OD_VERSION}" \
       org.opencontainers.image.revision="${OD_COMMIT}"
