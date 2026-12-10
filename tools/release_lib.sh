@@ -13,7 +13,8 @@ digest_or_absent() {  # like digest, but prints "absent" when the registry says 
   if out=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$1" 2>&1); then
     [[ "$out" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $1" >&2; return 1; }
     printf '%s\n' "$out"
-  elif grep -qiE 'not found|manifest unknown|name unknown' <<<"$out"; then
+  elif grep -qxF "ERROR: $1: not found" <<<"$out" || grep -qiE '\bMANIFEST_UNKNOWN\b|manifest unknown' <<<"$out"; then
+    # only "this tag does not exist"; any other error (auth, network, a 404 from the token service) is an error
     echo absent
   else
     echo "::error::cannot read $1 from the registry: $out" >&2

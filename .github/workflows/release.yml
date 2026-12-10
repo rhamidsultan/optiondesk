@@ -20,7 +20,7 @@ defaults:
     shell: bash  # GitHub runs this as bash --noprofile --norc -eo pipefail
 
 concurrency:
-  group: release
+  group: release  # one release at a time; a third tag pushed while one runs and one waits is cancelled: re-run it
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,9 @@ jobs:
           git fetch --quiet --tags origin main
           SHA=$(git rev-parse "refs/tags/${TAG}^{commit}")
           # the build context must be the commit the gate checks (a force-moved tag is refused)
-          [ "$SHA" = "$(git rev-parse "${GITHUB_SHA}^{commit}")" ] && [ "$SHA" = "$(git rev-parse HEAD)" ]
+          # (separate statements: under bash -e a failed test inside an && list would not stop the step)
+          [ "$SHA" = "$(git rev-parse "${GITHUB_SHA}^{commit}")" ] || { echo "::error::$TAG is not the pushed commit"; exit 1; }
+          [ "$SHA" = "$(git rev-parse HEAD)" ] || { echo "::error::checkout is not $TAG"; exit 1; }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           python3 tools/release.py plan --tag "$TAG" --sha "$SHA" --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
 
@@ -75,6 +77,7 @@ jobs:
           python3 tools/release.py smoke --url http://127.0.0.1:8000 --version "$VERSION" --commit "$SHA" \
             || { docker logs od; exit 1; }
           docker rm -f od
+          [ "$(digest_or_absent "$IMAGE:sha-$SHA")" = absent ] || { echo "::error::$IMAGE:sha-$SHA appeared meanwhile"; exit 1; }
           docker push "$IMAGE:sha-$SHA"
           sha_digest=$(digest "$IMAGE:sha-$SHA")
           tag_digest "$sha_digest" "$VERSION"
@@ -87,6 +90,7 @@ jobs:
           SHA: ${{ steps.plan.outputs.sha }}
         run: |
           source tools/release_lib.sh
+          [ -n "$RC_VERSIONS" ] || { echo "::error::no rc tag to promote"; exit 1; }
           want=$(digest "$IMAGE:sha-$SHA")
           require_revision "$IMAGE@$want" "$SHA"
           for rc in $RC_VERSIONS; do
