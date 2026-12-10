@@ -56,5 +56,30 @@ jobs:
             traceability.md
             junit.xml
 
-  # The per-PR test environment (PBI S0-03) is added here once the product has an image (S0-05):
-  # build the PR's image, start deploy/compose.yaml with OD_ENV=test, run tests/e2e against it, tear down.
+  image:
+    # S0-05 (#19): the image builds and its /version reports what it was built from. Nothing is pushed here.
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --pull --build-arg OD_VERSION=0.0.0-ci --build-arg OD_COMMIT="$SHA" -t optiondesk:ci .
+      - name: /version reports the build
+        run: |
+          docker run -d --name od -p 127.0.0.1:8000:8000 -e OD_ENV=test optiondesk:ci
+          python3 tools/release.py smoke --url http://127.0.0.1:8000 --version 0.0.0-ci --commit "$SHA" \
+            || { docker logs od; exit 1; }
+      - name: Runs as a non-root user, without the broker SDK
+        run: |
+          [ "$(docker run --rm optiondesk:ci id -u)" = "10001" ]
+          if docker run --rm optiondesk:ci python -c "import kiteconnect" 2>/dev/null; then
+            echo "::error::the broker SDK must not be in the image before the v1.0 broker adapter"; exit 1
+          fi
+
+  # The per-PR test environment (PBI S0-03) builds on this job: start deploy/compose.yaml with OD_ENV=test, run
+  # tests/e2e against it, tear down.

@@ -32,7 +32,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
                version: str | None = None) -> FastAPI:
     environment = environment or _env.current()
     commit = commit or os.environ.get("OD_COMMIT", "unknown")
-    version = version or __version__
+    version = version or os.environ.get("OD_VERSION") or __version__  # the image sets OD_VERSION (S0-05)
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None)
     label = environment.name.upper()
 
