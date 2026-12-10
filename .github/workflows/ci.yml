@@ -137,15 +137,16 @@ jobs:
           compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
           mkdir -p e2e-logs
           compose logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
-          compose down -v --remove-orphans || true
-          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=od-ci)" ]
-          [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=od-ci)" ]
+          # scan before anything else can stop this step, so an unscanned artifact is never uploaded
           pw=$(cut -d= -f2 "$RUNNER_TEMP/od.env")
-          if grep -rqF -- "$pw" e2e-logs junit-e2e.xml trace.json 2>/dev/null; then
+          if [ "$pw" != unused ] && grep -rqF -- "$pw" e2e-logs junit-e2e.xml trace.json 2>/dev/null; then
             rm -rf e2e-logs junit-e2e.xml trace.json
             echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
           fi
+          compose down -v --remove-orphans || true
           rm -f "$RUNNER_TEMP/od.env"
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=od-ci)" ]
+          [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=od-ci)" ]
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -156,4 +157,90 @@ jobs:
             e2e-logs/
             junit-e2e.xml
             trace.json
+          if-no-files-found: warn
+
+  staging-sim:
+    # S0-06 (#20): provision this throwaway runner as a staging server for real (env file, egress block), deploy
+    # from a local registry by digest, and prove the smoke check, the rollback and the first-deploy cleanup.
+    # Nothing leaves the runner.
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      REPO: localhost:5000/optiondesk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: No broker variables in the job
+        run: |
+          if env | grep -q '^KITE_'; then echo "::error::KITE_* variables must never reach a PR job"; exit 1; fi
+
+      - name: Provision this runner as staging (AC1, AC6)
+        run: |
+          sudo deploy/provision.sh --env staging
+          [ "$(stat -c '%U:%G:%a' /etc/optiondesk/env)" = "root:root:644" ]
+          sudo grep -qx 'OD_ENV=staging' /etc/optiondesk/env
+          if curl -s --max-time 5 -o /dev/null https://api.kite.trade; then echo "::error::broker reachable"; exit 1; fi
+
+      - name: Local registry with a good rc and a broken rc
+        run: |
+          docker run -d --name reg -p 127.0.0.1:5000:5000 registry:2
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
+          docker build --pull --build-arg OD_VERSION=0.0.1-rc.1 --build-arg OD_COMMIT="$SHA" -t "$REPO:0.0.1-rc.1" .
+          docker push -q "$REPO:0.0.1-rc.1"
+          printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.2\nCMD ["python", "-c", "import time; time.sleep(3600)"]\n' \
+            "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.2" -
+          docker push -q "$REPO:0.0.1-rc.2"
+          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" >/dev/null  # deploy.sh must pull them itself
+
+      - name: A broken rc on a first deploy leaves nothing running (AC3)
+        run: |
+          if sudo deploy/deploy.sh 0.0.1-rc.2 --image "$REPO"; then echo "::error::the broken rc was accepted"; exit 1; fi
+          [ -z "$(docker ps -q --filter label=com.docker.compose.project=optiondesk)" ]
+          sudo test ! -e /var/lib/optiondesk/deployed
+
+      - name: The good rc runs by its exact digest; smoke passes (AC2, AC4, AC6)
+        run: |
+          sudo deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          want=$(curl -sfI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+                   -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+                   -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+                   -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+                   "http://127.0.0.1:5000/v2/optiondesk/manifests/0.0.1-rc.1" \
+                 | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')
+          [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "GOOD=$REPO@$want" >> "$GITHUB_ENV"
+          [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$REPO@$want" ]
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$REPO@$want" ]
+
+      - name: A broken rc after a good one rolls back to the good one (AC3)
+        run: |
+          if sudo deploy/deploy.sh 0.0.1-rc.2 --image "$REPO"; then echo "::error::the broken rc was accepted"; exit 1; fi
+          [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$GOOD" ]
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$GOOD" ]
+          [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200 ]
+
+      - name: Keep the logs
+        if: always()
+        run: |
+          mkdir -p staging-logs
+          for id in $(docker ps -aq --filter label=com.docker.compose.project=optiondesk); do
+            docker logs --timestamps "$id" > "staging-logs/$(docker inspect -f '{{.Name}}' "$id" | tr -d /).log" 2>&1 || true
+          done
+          pw=$(sudo cat /etc/optiondesk/db_password 2>/dev/null || true)
+          if [ -n "$pw" ] && grep -rqF -- "$pw" staging-logs; then
+            rm -rf staging-logs; echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-sim
+          retention-days: 7
+          path: staging-logs/
           if-no-files-found: warn
