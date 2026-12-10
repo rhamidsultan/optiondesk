@@ -3,8 +3,8 @@
     pytest --junitxml=junit.xml -p tools.trace_plugin      # writes trace.json (markers per test)
     python tools/traceability.py trace.json junit.xml [--strict] > traceability.md
 
---strict fails on a requirement ID that is not in docs/requirements-ids.txt, and on a test case ID that does not
-match TC_ID (for example TC-S0-02-3, TC-F-01-1, TC-B-10a-2).
+--strict fails on a requirement ID that is not in docs/requirements-ids.txt, on a test case ID that does not
+match TC_ID (for example TC-S0-02-3, TC-F-01-1, TC-B-10a-2), and on a marked test with no result in the junit report.
 """
 from __future__ import annotations
 
@@ -81,11 +81,14 @@ def main(argv: list[str]) -> int:
     print(render(rows, ids))
     bad = unknown(rows, ids)
     odd = malformed_tcs(rows)
+    missing = sorted({test for entries in rows.values() for _, test, state in entries if state == "not run"})
+    if missing:
+        print(f"\nMarked tests with no result in junit: {', '.join(missing)}", file=sys.stderr)
     if bad:
         print(f"\nUnknown requirement IDs: {', '.join(bad)}", file=sys.stderr)
     if odd:
         print(f"\nTest case IDs not in the form TC-<PBI>-<n>: {', '.join(odd)}", file=sys.stderr)
-    return 1 if strict and (bad or odd) else 0
+    return 1 if strict and (bad or odd or missing) else 0
 
 
 if __name__ == "__main__":
