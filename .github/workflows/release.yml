@@ -1,9 +1,10 @@
 name: release
 
 # PBI S0-05 (#19). One image per version, built once, promoted unchanged.
-#   vX.Y.Z-rc.N on a green main commit -> build, smoke /version, push :X.Y.Z-rc.N and :sha-<commit>
-#   vX.Y.Z on the same commit          -> re-tag that image as :X.Y.Z (same digest, no rebuild)
-# The gate (tools/release.py plan) runs first; if it fails, nothing is pushed.
+#   vX.Y.Z-rc.N on a green main commit -> build, smoke /version, push :sha-<commit> and :X.Y.Z-rc.N
+#   vX.Y.Z on the same commit          -> re-tag that exact image as :X.Y.Z (same digest, no rebuild)
+# The gate (tools/release.py plan) runs first; if it fails the job stops and nothing is pushed.
+# A tag that already exists is never moved to a different image.
 
 on:
   push:
@@ -12,10 +13,14 @@ on:
 permissions:
   contents: read
   packages: write
-  checks: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash  # GitHub runs this as bash --noprofile --norc -eo pipefail
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +43,8 @@ jobs:
         run: |
           git fetch --quiet --tags origin main
           SHA=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          # the build context must be the commit the gate checks (a force-moved tag is refused)
+          [ "$SHA" = "$(git rev-parse "${GITHUB_SHA}^{commit}")" ] && [ "$SHA" = "$(git rev-parse HEAD)" ]
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           python3 tools/release.py plan --tag "$TAG" --sha "$SHA" --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
 
@@ -47,54 +54,43 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      - name: Build once and smoke /version (rc)
+      - name: Build once, smoke /version, push (rc)
         if: steps.plan.outputs.kind == 'rc'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           SHA: ${{ steps.plan.outputs.sha }}
         run: |
-          if docker buildx imagetools inspect "$IMAGE:sha-$SHA" >/dev/null 2>&1; then
-            echo "An image for $SHA already exists; tagging it, not rebuilding."
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$VERSION" "$IMAGE:sha-$SHA"
-            echo "REUSED=1" >> "$GITHUB_ENV"
+          source tools/release_lib.sh
+          sha_digest=$(digest_or_absent "$IMAGE:sha-$SHA")
+          if [ "$sha_digest" != absent ]; then
+            echo "An image for $SHA already exists ($sha_digest); tagging it, not rebuilding."
+            require_revision "$IMAGE@$sha_digest" "$SHA"
+            tag_digest "$sha_digest" "$VERSION"
             exit 0
           fi
+          [ "$(digest_or_absent "$IMAGE:$VERSION")" = absent ] || { echo "::error::$IMAGE:$VERSION exists for another commit"; exit 1; }
           docker build --pull --build-arg OD_VERSION="$VERSION" --build-arg OD_COMMIT="$SHA" \
             -t "$IMAGE:$VERSION" -t "$IMAGE:sha-$SHA" .
           docker run -d --name od -p 127.0.0.1:8000:8000 -e OD_ENV=test "$IMAGE:$VERSION"
           python3 tools/release.py smoke --url http://127.0.0.1:8000 --version "$VERSION" --commit "$SHA" \
             || { docker logs od; exit 1; }
           docker rm -f od
-
-      - name: Push rc and sha tags
-        if: steps.plan.outputs.kind == 'rc' && env.REUSED != '1'
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-          SHA: ${{ steps.plan.outputs.sha }}
-        run: |
           docker push "$IMAGE:sha-$SHA"
-          docker push "$IMAGE:$VERSION"
+          sha_digest=$(digest "$IMAGE:sha-$SHA")
+          tag_digest "$sha_digest" "$VERSION"
 
-      - name: Promote rc to final without rebuilding
+      - name: Promote the rc image to the final tag without rebuilding
         if: steps.plan.outputs.kind == 'final'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-          RC_VERSION: ${{ steps.plan.outputs.rc_version }}
+          RC_VERSIONS: ${{ steps.plan.outputs.rc_versions }}
           SHA: ${{ steps.plan.outputs.sha }}
         run: |
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$VERSION" "$IMAGE:sha-$SHA"
-
-      - name: Same digest for every tag of this commit
-        if: steps.plan.outputs.kind != ''
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-          RC_VERSION: ${{ steps.plan.outputs.rc_version }}
-          SHA: ${{ steps.plan.outputs.sha }}
-        run: |
-          digest() { docker buildx imagetools inspect --raw "$1" | sha256sum | cut -d' ' -f1; }
+          source tools/release_lib.sh
           want=$(digest "$IMAGE:sha-$SHA")
-          for t in "$VERSION" ${RC_VERSION:+"$RC_VERSION"}; do
-            got=$(digest "$IMAGE:$t")
-            echo "$t sha256:$got"
-            [ "$got" = "$want" ] || { echo "::error::$IMAGE:$t differs from $IMAGE:sha-$SHA"; exit 1; }
+          require_revision "$IMAGE@$want" "$SHA"
+          for rc in $RC_VERSIONS; do
+            got=$(digest "$IMAGE:$rc")
+            [ "$got" = "$want" ] || { echo "::error::$IMAGE:$rc ($got) is not $IMAGE:sha-$SHA ($want)"; exit 1; }
           done
+          tag_digest "$want" "$VERSION"
