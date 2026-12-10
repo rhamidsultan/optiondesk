@@ -13,7 +13,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Repo bootstrapped: delivery docs, issue and PR templates, backlog-reviewer and test-designer agents, CI checks
   (secrets, PR title, lint, tests, traceability), 22 seed PBIs (8 sprint 0, 14 for v0.1 Foundations), refined over two backlog-reviewer rounds.
 - Bootstrapped ahead of its PBI: the CI checks of S0-02 (file-name secret scan, PR title, lint, types, tests,
-  traceability). The S0-02 PR adds the content scan and the self-tests.
+  traceability). 10 Dec, S0-02 (#16): content scan from `tools/secret_patterns.txt` (broker secrets and tokens, PEM
+  headers, GitHub and AWS keys) and real server addresses, each named by file and line without the value; `--strict`
+  traceability also refuses malformed test case IDs.
 - 1 Dec: bootstrap pushed (c5d726f, CI green); 157 PBIs filed as issues (#1–#22 on 1 Dec morning, the rest in PR for #21; `backlog/issue-map.json`); the seeding
   script now uses GitHub's REST API.
 - Nothing runs on any server yet. No staging server yet (PBI S0-06). No product code yet.
