@@ -52,3 +52,18 @@ def test_refine_never_moves_a_pbi_to_ready():
     assert "Never add or remove `status:ready`" in text
     adds = re.findall(r"`status:[a-z-]+`", text.split("Never add or remove")[0])
     assert "`status:ready`" not in adds
+
+
+def test_only_the_tester_may_write_and_only_in_tests():
+    agents = {p.stem: p for p in (ROOT / ".claude/agents").glob("*.md")}
+    writers = {n for n, p in agents.items() if re.search(r"\b(Write|Edit)\b", front_matter(p)["tools"])}
+    assert writers == {"tester"}
+    assert "Write only under `tests/`" in agents["tester"].read_text(encoding="utf-8")
+
+
+def test_check_pr_uses_agents_and_conditions_that_exist():
+    text = (ROOT / ".claude/commands/check-pr.md").read_text(encoding="utf-8")
+    for name in ("test-designer", "functional-reviewer", "tester"):
+        agent = ROOT / ".claude/agents" / f"{name}.md"
+        assert f"`{name}`" in text and "docs/TEST_CONDITIONS.md" in agent.read_text(encoding="utf-8")
+    assert (ROOT / "docs/TEST_CONDITIONS.md").exists()
