@@ -3,6 +3,8 @@
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
 ## Phone access and sign-in (27 Dec 2026)
+- After the first ui-reviewer round (PASS, nine smaller findings): waiting and time-out texts, clearer messages, larger
+  links, contrast, page titles, side margins on a turned phone, and a proper page while the app is down.
 - B-19 (#42), the first product function: `src/optiondesk/auth` (passkeys, sessions, links, limits, in Postgres) and the
   sign-in, add-device and first pages. Everything is closed unless listed in `OPEN` (`web/app.py`).
 - Server: a Caddy container is the only public door (443). `deploy/passkey.sh` adds, lists and removes devices.

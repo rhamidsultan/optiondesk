@@ -1,18 +1,20 @@
 "use strict";
 // Passkey sign-in (PBI B-19). Binary fields travel as base64url text.
 const page = document.body.dataset.page;
-const say = (text) => { document.getElementById("message").textContent = text; };
+const message = document.getElementById("message");
+const say = (text, waiting = false) => { message.textContent = text; message.classList.toggle("wait", waiting); };
 const toBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const toText = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 async function post(path, body) {
   let r;
   try {
-    r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000) });
   } catch {
     throw new Error("The server did not answer. Check your connection and try again.");
   }
-  if (r.status === 401) { location.replace("/signin"); throw new Error("Sign in again."); }
+  if (r.status === 401) { location.replace("/signin#ended"); throw new Error("Sign in again."); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "The server could not do that. Try again.");
   return data;
@@ -52,29 +54,34 @@ async function signOut() {
   location.replace("/signin");
 }
 
-function onTap(id, action) {
+function onTap(id, action, waiting) {
   const button = document.getElementById(id);
   button.addEventListener("click", async () => {
     button.disabled = true;
-    say("");
+    say(waiting, true);
     try {
       if (id !== "sign-out" && !window.PublicKeyCredential) throw new Error("This browser has no passkeys. Use Safari or Chrome.");
       await action();
     } catch (e) {
       if (e.name === "InvalidStateError") say("This device is added already. Sign in instead.");
-      else if (e.name === "NotAllowedError") say("Cancelled, or no passkey for this address on this device.");
+      else if (e.name === "NotAllowedError") say(id === "enrol"
+        ? "Nothing was saved. Try again, and approve with Face ID or Touch ID."
+        : "No passkey was used. Try again, or add this device with a new link, as described below.");
       else say(e.message);
       button.disabled = false;
     }
   });
 }
 
-if (page === "sign-in") onTap("sign-in", signIn);
-if (page === "enrol") onTap("enrol", enrol);
+if (page === "sign-in") {
+  if (location.hash === "#ended") say("Your sign-in has ended. Sign in again.", true);
+  onTap("sign-in", signIn, "Signing in…");
+}
+if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
 if (page === "home") {
-  onTap("sign-out", signOut);
+  onTap("sign-out", signOut, "Signing out…");
   // leave when the session ends, also if the phone slept in between
-  const check = () => { if (Date.now() / 1000 >= Number(document.body.dataset.expires)) location.replace("/signin"); };
+  const check = () => { if (Date.now() / 1000 >= Number(document.body.dataset.expires)) location.replace("/signin#ended"); };
   setInterval(check, 15000);
   document.addEventListener("visibilitychange", check);
   window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

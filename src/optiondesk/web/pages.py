@@ -10,7 +10,7 @@ from optiondesk.env import Environment
 BASE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="light dark"><title>optiondesk · {label}</title>
+<meta name="color-scheme" content="light dark"><title>{title} · optiondesk · {label}</title>
 <link rel="stylesheet" href="/static/app.css"></head>
 <body{attrs}>
 {bar}
@@ -22,14 +22,15 @@ LIVE_BAR = '<div class="bar live" data-env-bar="live" role="status">LIVE: real m
 _SCRIPT = '<script src="/static/app.js" defer></script>'
 
 
-def page(environment: Environment, body: str, attrs: str = "", script: bool = False) -> str:
+def page(environment: Environment, title: str, body: str, attrs: str = "", script: bool = False) -> str:
     label = environment.name.upper()
     bar = LIVE_BAR if environment.is_live else NOT_LIVE_BAR.format(label=label)
-    return BASE.format(label=label, bar=bar, body=body, attrs=attrs, script=_SCRIPT if script else "")
+    return BASE.format(title=html.escape(title), label=label, bar=bar, body=body, attrs=attrs,
+                       script=_SCRIPT if script else "")
 
 
 def sign_in(environment: Environment) -> str:
-    return page(environment, '''<h1>optiondesk</h1>
+    return page(environment, "Sign in", '''<h1>optiondesk</h1>
 <p>Sign in with Face ID, Touch ID or your device's passkey.</p>
 <button id="sign-in" type="button">Sign in</button>
 <p id="message" role="alert"></p>
@@ -39,7 +40,7 @@ def sign_in(environment: Environment) -> str:
 
 
 def enrol(environment: Environment) -> str:
-    return page(environment, '''<h1>Add this device</h1>
+    return page(environment, "Add this device", '''<h1>Add this device</h1>
 <p>This saves a passkey on it. After that, Face ID or Touch ID signs you in.</p>
 <button id="enrol" type="button">Add this device</button>
 <p id="message" role="alert"></p>
@@ -48,7 +49,7 @@ def enrol(environment: Environment) -> str:
 
 def home(environment: Environment, version: str, device: str, expires_at: datetime) -> str:
     until = expires_at.astimezone(ZoneInfo("Asia/Kolkata"))
-    return page(environment, f'''<h1>optiondesk</h1>
+    return page(environment, "Start", f'''<h1>optiondesk</h1>
 <dl><dt>Environment</dt><dd>{environment.name.upper()}</dd><dt>Version</dt><dd>{html.escape(version)}</dd>
 <dt>Signed in on</dt><dd>{html.escape(device)}</dd><dt>Until</dt><dd>{until:%d %b %Y, %H:%M} IST</dd></dl>
 <button id="sign-out" type="button" class="quiet">Sign out</button>
@@ -56,5 +57,5 @@ def home(environment: Environment, version: str, device: str, expires_at: dateti
 
 
 def message(environment: Environment, title: str, text: str) -> str:
-    return page(environment, f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>"
+    return page(environment, title, f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>"
                              "<p><a href='/'>Go to the start</a></p>")
