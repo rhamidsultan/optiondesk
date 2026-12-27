@@ -20,7 +20,12 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   monthly contracts) and freeze quantity (units in one order) from 2023. Every row cites an NSE circular; the golden file
   holds the circulars' values. The 30 Jan 2025 monthly kept lot 25 to its expiry (NSE/FAOP/64625); issue #2 first said it
   changed. The strike step before 23 June 2023 rests on that day's circular. Not compared with NSE's daily contract files, which this workspace cannot reach.
-- Next, NIFTY only: charges (#5), then a page to look all of this up.
+- F-05 (#5): `optiondesk.charges` works out what a NIFTY option order, or a position held to expiry, costs at Zerodha from
+  2023, in paise per order. Not checked against a contract note yet (AC4: the owner's notes are needed), so #5 stays open.
+  A note rounds STT and stamp duty to whole rupees; when and per what is to be learnt from the notes. Assumed for all of
+  2023-2026 because the page gives no start date: brokerage of Rs 20 per order and per expired, exercised or assigned
+  contract, GST, SEBI fee and stamp duty at today's rates. Sensex (BFO) has no rates yet and raises.
+- Next, NIFTY only: a page to look all of this up.
 
 ## Phone access and sign-in (27 Dec 2026)
 - 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).
