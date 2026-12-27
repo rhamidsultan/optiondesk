@@ -16,8 +16,10 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
   3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
   Bank Nifty and Sensex have no rows yet, so they raise; #4 stays open for them.
-- Next, NIFTY only: lots, strike step and freeze quantity (#2), charges (#5), then a page to
-  look them up.
+- F-02a (#2): `optiondesk.contracts` gives NIFTY's lot size (by contract and trade date), strike step (50, weekly and
+  monthly contracts) and freeze quantity (units in one order) from 2023. Every row cites an NSE circular; the golden file
+  holds the circulars' values. Not compared with NSE's daily contract files, which this workspace cannot reach.
+- Next, NIFTY only: charges (#5), then a page to look all of this up.
 
 ## Phone access and sign-in (27 Dec 2026)
 - 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).
