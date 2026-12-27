@@ -232,6 +232,7 @@ jobs:
 
       - name: This runner's web address, and a software phone
         run: |
+          echo "port 443 before the first deploy:"; sudo ss -Htanp '( sport = :443 )'
           echo "$WEB" | sudo tee /etc/optiondesk/host
           python3 -m venv /tmp/phone && /tmp/phone/bin/pip install -q "webauthn>=2.5" "httpx>=0.27"
 

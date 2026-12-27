@@ -89,7 +89,11 @@ publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachabl
     compose up -d --no-deps proxy && { code=0; break; }
     sleep 5
   done
-  [ "$code" -eq 0 ] || { echo "deploy: the web server did not start; run this again" >&2; return 4; }
+  if [ "$code" -ne 0 ]; then
+    echo "deploy: the web server did not start; run this again. Using port 443 now:" >&2
+    ss -Htanp '( sport = :443 )' >&2 || true
+    return 4
+  fi
   [ "$OD_TLS" = internal ] && tls=(-k)
   deadline=$((SECONDS + ${OD_CERT_SECONDS:-120}))
   until [ "$(curl -s "${tls[@]}" --max-time 5 --resolve "$OD_HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
