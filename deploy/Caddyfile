@@ -21,4 +21,14 @@
 https://{$OD_HOST} {
 	import tls_{$OD_TLS}
 	reverse_proxy app:8000
+	# while the app is down or restarting; the app's own error pages are not touched
+	handle_errors {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control no-store
+		respond <<HTML
+			<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+			<title>optiondesk</title><p><b>{$OD_BAR}</b></p>
+			<p>optiondesk is starting or not running. Try again in a minute.</p></html>
+			HTML 503
+	}
 }

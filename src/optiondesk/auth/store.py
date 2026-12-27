@@ -93,7 +93,7 @@ class Passkey:
 
 
 def _hash(value: str) -> bytes:
-    return hashlib.sha256(value.encode()).digest()
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).digest()
 
 
 class Store:
@@ -125,17 +125,18 @@ class Store:
         now = self.now()
         with self._tx() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(42020, hashtext(%s))", (address,))
-            cur.execute("SELECT 1 FROM auth_blocks WHERE address = %s AND until > %s", (address, now))
-            if cur.fetchone():
-                return None
-            cur.execute("DELETE FROM auth_attempts WHERE at <= %s", (now - FAILURE_WINDOW,))
-            cur.execute("SELECT count(*) AS n, max(at) AS last FROM auth_attempts WHERE address = %s", (address,))
-            row = cur.fetchone()
-            if row and row["n"] >= MAX_FAILURES:  # 15 minutes from the 10th failure
+            cur.execute("DELETE FROM auth_attempts WHERE at <= %s", (now - FAILURE_WINDOW - BLOCK_LIFE,))
+            cur.execute("SELECT at FROM auth_attempts WHERE address = %s ORDER BY at DESC, id DESC LIMIT %s",
+                        (address, MAX_FAILURES))
+            at = [r["at"] for r in cur.fetchall()]
+            # worked out from the failures themselves, so a pause before the next try does not avoid it
+            if len(at) == MAX_FAILURES and at[0] - at[-1] < FAILURE_WINDOW and now < at[0] + BLOCK_LIFE:
                 cur.execute("INSERT INTO auth_blocks (address, until) VALUES (%s, %s) "
-                            "ON CONFLICT (address) DO UPDATE SET until = excluded.until",
-                            (address, row["last"] + BLOCK_LIFE))
-                self._log(cur, "blocked", address, f"{MAX_FAILURES} failures in 5 minutes; refused for 15 minutes")
+                            "ON CONFLICT (address) DO UPDATE SET until = excluded.until "
+                            "WHERE auth_blocks.until <> excluded.until RETURNING 1 AS new",
+                            (address, at[0] + BLOCK_LIFE))
+                if cur.fetchone():
+                    self._log(cur, "blocked", address, f"{MAX_FAILURES} failures in 5 minutes; refused for 15 minutes")
                 return None
             cur.execute("INSERT INTO auth_attempts (address, at) VALUES (%s, %s) RETURNING id", (address, now))
             row = cur.fetchone()
@@ -174,6 +175,7 @@ class Store:
             cur.execute("INSERT INTO users (name, handle, created_at) VALUES (%s, %s, %s) "
                         "ON CONFLICT (name) DO NOTHING",
                         (user, secrets.token_bytes(32), now))
+            cur.execute("SELECT 1 FROM users WHERE name = %s FOR UPDATE", (user,))  # one new link at a time
             cur.execute("DELETE FROM passkey_links WHERE user_id = (SELECT id FROM users WHERE name = %s)", (user,))
             cur.execute("INSERT INTO passkey_links (code_hash, user_id, expires_at) "
                         "SELECT %s, id, %s FROM users WHERE name = %s", (_hash(code), now + LINK_LIFE, user))

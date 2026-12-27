@@ -12,6 +12,7 @@ async function post(path, body) {
   } catch {
     throw new Error("The server did not answer. Check your connection and try again.");
   }
+  if (r.status === 401) { location.replace("/signin"); throw new Error("Sign in again."); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "The server could not do that. Try again.");
   return data;
@@ -60,7 +61,7 @@ function onTap(id, action) {
       if (id !== "sign-out" && !window.PublicKeyCredential) throw new Error("This browser has no passkeys. Use Safari or Chrome.");
       await action();
     } catch (e) {
-      if (e.name === "InvalidStateError") say("This device is added already. Go to the sign-in page.");
+      if (e.name === "InvalidStateError") say("This device is added already. Sign in instead.");
       else if (e.name === "NotAllowedError") say("Cancelled, or no passkey for this address on this device.");
       else say(e.message);
       button.disabled = false;

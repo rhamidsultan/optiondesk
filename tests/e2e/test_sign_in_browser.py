@@ -111,7 +111,11 @@ def test_an_open_page_loses_access(device):
     assert page.url.endswith("/signin")
     add(page)                                                # and when its time is over it leaves by itself
     page.evaluate("document.body.dataset.expires = '1'; document.dispatchEvent(new Event('visibilitychange'))")
-    page.wait_for_url(re.compile(r"/(signin)?$"))
+    page.wait_for_url("**/signin")
+    page.goto("/")                                           # "Sign out" on a page whose passkey is gone leaves it too
+    admin("remove", admin("list").strip().splitlines()[-1].split()[0])
+    page.click("#sign-out")
+    page.wait_for_url("**/signin")
 
 
 @tc("TC-B-19-29")

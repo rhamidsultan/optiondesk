@@ -90,12 +90,12 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
                   lifespan=lifespan)
 
     def refuse(request: Request, status: int, title: str, text: str) -> Response:
-        if request.url.path.startswith("/api/"):
+        if request.scope["path"].startswith("/api/"):
             return JSONResponse({"error": text}, status)
         return HTMLResponse(pages.message(environ, title, text), status)
 
     async def gate(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        path = request.url.path
+        path = request.scope["path"]
         if path in CHECKS and request.method in ("GET", "HEAD"):
             return await call_next(request)
         if auth is None:
@@ -111,7 +111,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         request.state.address = client_address(request, cfg.https)
         if path not in OPEN:
             token = request.cookies.get(cfg.cookie, "")
-            session = await run_in_threadpool(auth.store.session, token) if token else None
+            session = await run_in_threadpool(auth.store.session, token)  # also without a cookie: no database, no page
             if session is None:
                 if path.startswith("/api/"):
                     return JSONResponse({"error": "Sign in first."}, 401)

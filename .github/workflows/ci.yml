@@ -304,6 +304,12 @@ jobs:
           docker restart $(docker ps -q --filter label=com.docker.compose.project=optiondesk) >/dev/null
           for i in $(seq 1 60); do phone signed-in 2>/dev/null && break; sleep 1; done
           phone signed-in
+          # while the app is down the page still says where you are and what to do (AC10)
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          docker stop "$app" >/dev/null
+          curl -sk --resolve "$WEB:443:127.0.0.1" "https://$WEB/" -w '%{http_code}' | tee down.txt
+          grep -q "STAGING: not live" down.txt && grep -q 503 down.txt; rm -f down.txt
+          docker start "$app" >/dev/null
           # a certificate that does not come: the version runs, the deploy says so (this runner's address is not real)
           rc=0; sudo OD_TLS=acme OD_CERT_SECONDS=10 deploy/deploy.sh 0.0.1-rc.1 --image "$REPO" || rc=$?
           [ "$rc" -eq 3 ]

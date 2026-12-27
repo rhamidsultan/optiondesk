@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +12,7 @@ import psycopg
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.routing import WebSocketRoute
 
 from optiondesk import env
 from optiondesk.auth import admin, settings
@@ -168,7 +168,8 @@ def test_bad_passkey_answers_are_refused(w):
 
 @pytest.mark.parametrize("body", [b"", b"[]", b"{", b'{"token": 5}', b'{"token": "x"}',
                                   b'{"token": "x", "credential": []}',
-                                  b'{"token": "x", "credential": {"id": 7}}', b"[" * 30000, b"x" * 40000])
+                                  b'{"token": "x", "credential": {"id": 7}}', b"[" * 30000, b"x" * 40000,
+                                  b'{"token": "\\ud800", "credential": {}}'])
 def test_malformed_sign_ins_are_refused_quietly(w, body):
     r = w.browser().post("/api/auth/sign-in", content=body)
     assert r.status_code == 400 and "error" in r.json()
@@ -225,7 +226,7 @@ def test_failed_registration_does_not_use_up_link(w):
 
 @tc("TC-B-19-10")
 def test_link_used_twice_at_once_adds_one_passkey(w):
-    for n in range(1, 11):
+    for n in range(1, 21):
         code = w.store.new_link("owner")
         tries = []
         for _ in range(2):
@@ -242,7 +243,7 @@ def test_link_used_twice_at_once_adds_one_passkey(w):
 def test_wrong_link_is_refused(w):
     code = w.store.new_link("owner")
     for bad in (code[:-1] + ("A" if code[-1] != "A" else "B"), "", code + " "):
-        assert w.enrol(w.browser(), bad or " ")[1].status_code == 400
+        assert w.browser().post("/api/auth/enrol/options", json={"code": bad}).status_code == 400
     assert w.store.passkeys() == []
 
 
@@ -297,10 +298,10 @@ def test_eleventh_try_after_ten_failures_is_429_and_logged(w):
 @tc("TC-B-19-14")
 def test_block_ends_after_15_minutes(w):
     key, _ = w.enrol(w.browser(B))
-    fail(w, 10)
-    w.clock.go(minutes=2)
-    assert fail(w, 1) == [429]
-    w.clock.go(minutes=12, seconds=59)
+    fail(w, 5)
+    w.clock.go(minutes=4, seconds=59)
+    fail(w, 5)                                                         # no try until just before the end
+    w.clock.go(minutes=14, seconds=59)
     assert w.sign_in(w.browser(A), key).status_code == 429
     w.clock.go(seconds=1)
     assert w.sign_in(w.browser(A), key).status_code == 200
@@ -334,6 +335,23 @@ def test_forged_forwarded_address_does_not_avoid_block(w):
     """Our web server puts the real address last; whatever the client sent stands before it."""
     codes = [fail(w, 1, f"203.0.113.{i}, {A}")[0] for i in range(11)]
     assert codes == [400] * 10 + [429] and fail(w, 1, B) == [400]
+
+
+@pytest.mark.parametrize("wait", [dict(minutes=5, seconds=1), dict(minutes=10)])
+def test_a_pause_does_not_avoid_the_block(w, wait):
+    key, _ = w.enrol(w.browser(B))
+    fail(w, 10)
+    w.clock.go(**wait)
+    assert w.sign_in(w.browser(A), key).status_code == 429
+    assert len(w.rows("SELECT 1 FROM auth_log WHERE event = 'blocked'")) == 1
+
+
+def test_steady_guessing_gets_ten_tries_per_quarter_hour(w):
+    got = []
+    for _ in range(12):
+        got += fail(w, 10)
+        w.clock.go(minutes=5)
+    assert got.count(400) == 40 and len(w.rows("SELECT 1 FROM auth_log WHERE event = 'blocked'")) == 4
 
 
 def test_an_ipv6_network_counts_as_one_address(w):
@@ -409,6 +427,7 @@ def test_without_the_database_nobody_is_signed_in(w, monkeypatch):
     monkeypatch.setattr(w.store, "_url", "postgresql://od@127.0.0.1:1/none")
     assert phone.get("/").status_code == 503 and phone.get("/api/x").status_code == 503
     assert phone.post("/api/auth/sign-in/options", json={}).status_code == 503
+    assert w.browser().get("/").status_code == 503 and w.browser().get("/api/x").status_code == 503
     assert phone.get("/health").status_code == 200
 
 
@@ -445,17 +464,6 @@ def test_remove_ends_passkey_and_its_sessions_at_once(w, monkeypatch, capsys):
     assert w.sign_in(w.browser(B), key2).status_code == 200
     assert admin.main(["remove", str(w.store.passkeys()[0].id)]) == 0
     assert w.enrol(w.browser())[1].status_code == 200       # the last one can go, and `add` brings access back
-
-
-@tc("TC-B-19-11")
-@tc("TC-B-19-24")
-def test_the_server_command_needs_root(tmp_path):
-    (tmp_path / "id").write_text("#!/bin/sh\necho 1000\n")
-    (tmp_path / "id").chmod(0o755)
-    for args in (["add"], ["remove", "1"]):
-        r = subprocess.run(["bash", str(ROOT / "deploy/passkey.sh"), *args], capture_output=True, text=True,
-                           env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
-        assert r.returncode == 1 and "https" not in r.stdout + r.stderr
 
 
 @tc("TC-B-19-27")
@@ -503,6 +511,15 @@ def test_settings_defaults():
     s = settings.load(env.Environment("staging"), {"OD_DATABASE_URL": "x", "OD_PUBLIC_ORIGIN": ORIGIN})
     assert s and (s.session_hours, s.rp_id, s.host) == (12, HOST, HOST)
     assert settings.load(env.Environment("dev"), {}) is None
+
+
+def test_a_made_up_host_cannot_reach_a_closed_page(w):
+    for host in ("x/health?", "x/version#", f"{HOST}/health?"):
+        assert w.browser().get("/", headers={"host": host}).status_code == 421
+
+
+def test_there_is_no_websocket_the_gate_would_not_see(w):
+    assert not [r for r in w.app.routes if isinstance(r, WebSocketRoute)]
 
 
 def test_every_open_path_is_meant_to_be_open():

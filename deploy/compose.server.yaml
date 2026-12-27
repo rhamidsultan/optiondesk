@@ -18,6 +18,7 @@ services:
     environment:
       OD_HOST: ${OD_HOST:?set OD_HOST}
       OD_TLS: ${OD_TLS:-acme}
+      OD_BAR: "STAGING: not live, no real orders"  # deploy.sh deploys nothing else
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data

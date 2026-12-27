@@ -33,8 +33,8 @@ def sign_in(environment: Environment) -> str:
 <p>Sign in with Face ID, Touch ID or your device's passkey.</p>
 <button id="sign-in" type="button">Sign in</button>
 <p id="message" role="alert"></p>
-<p class="small">New device? Make a link on the server with <code>sudo deploy/passkey.sh add</code>
-and open it here.</p>''',
+<p class="small">New device? Make a link on the server with
+<code>cd ~/optiondesk &amp;&amp; sudo deploy/passkey.sh add</code> and open it here.</p>''',
                 ' data-page="sign-in"', script=True)
 
 
@@ -42,7 +42,8 @@ def enrol(environment: Environment) -> str:
     return page(environment, '''<h1>Add this device</h1>
 <p>This saves a passkey on it. After that, Face ID or Touch ID signs you in.</p>
 <button id="enrol" type="button">Add this device</button>
-<p id="message" role="alert"></p>''', ' data-page="enrol"', script=True)
+<p id="message" role="alert"></p>
+<p><a href="/signin">Sign in instead</a></p>''', ' data-page="enrol"', script=True)
 
 
 def home(environment: Environment, version: str, device: str, expires_at: datetime) -> str:
@@ -55,4 +56,5 @@ def home(environment: Environment, version: str, device: str, expires_at: dateti
 
 
 def message(environment: Environment, title: str, text: str) -> str:
-    return page(environment, f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>")
+    return page(environment, f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>"
+                             "<p><a href='/'>Go to the start</a></p>")

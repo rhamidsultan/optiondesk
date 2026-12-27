@@ -71,11 +71,18 @@ start() {  # the public door is shut first, and opened again only by publish
 
 publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachable, 3 = running but no certificate yet
   local code tls=() deadline
-  code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" || true)
+  for _ in 1 2 3 4 5; do
+    code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" || true)
+    [[ "$code" =~ ^(000|5..)$ ]] || break
+    sleep 2
+  done
+  if [[ "$code" =~ ^(000|5..)$ ]]; then
+    echo "deploy: the app stopped answering ($code), so it stays closed to the outside" >&2; return 4
+  fi
   if [ "$code" != 421 ]; then
     echo "deploy: this version has no sign-in, so it stays closed to the outside"; return 0
   fi
-  compose up -d --no-deps proxy || return 3
+  compose up -d --no-deps --pull always proxy || return 3
   [ "$OD_TLS" = internal ] && tls=(-k)
   deadline=$((SECONDS + ${OD_CERT_SECONDS:-120}))
   until [ "$(curl -s "${tls[@]}" --max-time 5 --resolve "$OD_HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
@@ -117,7 +124,9 @@ if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   install -d -m 0755 "$(dirname "$STATE")"
   printf '%s\n' "$REF" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
   echo "deploy: staging now runs $VERSION"
-  publish && exit 0
+  rc=0
+  publish || rc=$?
+  [ "$rc" -eq 3 ] || exit "$rc"
   echo "deploy: there is no certificate yet, so the phone cannot open it." >&2
   echo "deploy: in Lightsail > Networking > IPv4 Firewall add HTTPS (443), wait 5 minutes, then run this again." >&2
   exit 3

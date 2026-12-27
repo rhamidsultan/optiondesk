@@ -16,6 +16,7 @@ button:disabled { opacity: .55; cursor: default; }
 button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 #message { margin-top: 14px; color: var(--bad); min-height: 1.45em; }
 .small { font-size: 14px; color: var(--soft); }
+a { color: inherit; }
 code { font-size: 13px; overflow-wrap: anywhere; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; margin: 18px 0 28px; }
 dt { color: var(--soft); }
