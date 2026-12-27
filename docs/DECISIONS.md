@@ -2,6 +2,8 @@
 
 Newest first. One line per choice the owner makes.
 
+- 2026-12-27 — A UI reviewer checks the screens against GUI best practice before each update (Hamid): `ui-reviewer`, required
+  for every pull request that changes a screen and checked again before a version is cut.
 - 2026-12-27 — First functions, in this order: phone access and sign-in, market rules, price history, straddle price chart,
   straddle backtest, paper trading (Hamid). Work on #42 started on his word in chat.
 - 2026-12-27 — A device is added with a one-time link made on the server, not by email; sign-in lasts 12 hours

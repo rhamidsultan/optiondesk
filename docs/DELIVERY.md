@@ -30,6 +30,7 @@ New → Refining (backlog-reviewer; max 2 rounds, then owner) → test cases (te
 - [ ] Every acceptance criterion has a passing automated test, or a manual test case run and recorded
 - [ ] CI green, including end-to-end tests in the test environment
 - [ ] functional-reviewer COMPLETE and tester PASS
+- [ ] ui-reviewer PASS if anything the user sees changed, in every risk class
 - [ ] Reviewer verdicts for the risk class PASS; findings fixed or turned into PBIs
 - [ ] `docs/STATUS.md` updated; owner choices in `docs/DECISIONS.md`
 - [ ] In the release candidate on staging, with no unexplained replay difference
@@ -38,7 +39,7 @@ New → Refining (backlog-reviewer; max 2 rounds, then owner) → test cases (te
 ## Risk classes
 | Class | Covers | Needs |
 | --- | --- | --- |
-| r0 | Text, layout | Unit or UI test; ui-reviewer for new screens |
+| r0 | Text, layout | Unit or UI test |
 | r1 | Research, backtests, data, market rules | Golden or unit tests; backtest-auditor or data-reviewer |
 | r2 | Paper, alerts, monitoring | End-to-end test; one staging replay day |
 | r3 | Orders, stops, reconciliation, risk limits, kill switch, broker login | Failure-path tests for every failure named; order-execution-reviewer PASS; one staging market day; live smoke the first time |

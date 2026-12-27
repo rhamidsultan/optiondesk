@@ -67,3 +67,10 @@ def test_check_pr_uses_agents_and_conditions_that_exist():
         agent = ROOT / ".claude/agents" / f"{name}.md"
         assert f"`{name}`" in text and "docs/TEST_CONDITIONS.md" in agent.read_text(encoding="utf-8")
     assert (ROOT / "docs/TEST_CONDITIONS.md").exists()
+
+
+def test_the_ui_reviewer_is_part_of_every_update_with_a_screen():
+    text = (ROOT / ".claude/agents/ui-reviewer.md").read_text(encoding="utf-8")
+    assert "**PASS**" in text and "**BLOCK**" in text and "390×844" in text
+    for f in (".claude/commands/check-pr.md", ".claude/commands/release-candidate.md", "docs/DELIVERY.md"):
+        assert "ui-reviewer" in (ROOT / f).read_text(encoding="utf-8"), f
