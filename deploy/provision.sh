@@ -27,7 +27,7 @@ done
 if [ "$ETC" != /etc/optiondesk ] && [ "$DRY" -ne 1 ]; then die "--etc-dir is only allowed with --dry-run"; fi
 
 # 1. No broker credentials anywhere this server can see them.
-if compgen -e | grep -q '^KITE_'; then die "a KITE_* variable is set in this shell; staging must never hold broker credentials"; fi
+if grep -q '^KITE_' <<<"$(compgen -e)"; then die "a KITE_* variable is set in this shell; staging must never hold broker credentials"; fi
 if [ -e "$ETC/env" ]; then
   [ -f "$ETC/env" ] && [ ! -L "$ETC/env" ] || die "$ETC/env is not a regular file"
   if grep -qE '^[[:space:]]*(export[[:space:]]+)?KITE_' "$ETC/env"; then die "$ETC/env contains a KITE_* line"; fi

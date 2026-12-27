@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: deploy.sh X.Y.Z[-rc.N] [--image REPO]"
 [[ "$IMAGE" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] || die "bad --image $IMAGE"
-if compgen -e | grep -q '^KITE_'; then die "a KITE_* variable is set in this shell"; fi
+if grep -q '^KITE_' <<<"$(compgen -e)"; then die "a KITE_* variable is set in this shell"; fi
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
 
 # The server must be staging, provisioned by provision.sh, with the broker blocked.
@@ -45,7 +45,8 @@ compose() { docker compose -f "$HERE/compose.yaml" -f "$HERE/compose.server.yaml
 
 # Resolve the tag to its exact digest once; everything below uses the digest.
 docker pull -q "$IMAGE:$VERSION" >/dev/null
-REF=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$VERSION" | grep -m1 "^$IMAGE@sha256:" || true)
+DIGESTS=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$VERSION")
+REF=$(grep -m1 "^$IMAGE@sha256:" <<<"$DIGESTS" || true)
 [[ "$REF" =~ @sha256:[0-9a-f]{64}$ ]] || die "cannot resolve $IMAGE:$VERSION to a digest"
 label() { docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$REF"; }
 BUILT_VERSION=$(label version)
