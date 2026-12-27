@@ -1,0 +1,24 @@
+# The only way in from outside (PBI B-19, #42): HTTPS on port 443, certificate from Let's Encrypt, renewed by itself.
+# Port 80 is not used: the certificate check runs over 443. Caddy replaces any X-Forwarded-* a client sends.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+(tls_acme) {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+}
+
+(tls_internal) {
+	# CI only: a certificate this server signs itself
+	tls internal
+}
+
+https://{$OD_HOST} {
+	import tls_{$OD_TLS}
+	reverse_proxy app:8000
+}

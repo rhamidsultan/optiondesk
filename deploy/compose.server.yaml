@@ -1,9 +1,38 @@
 # Server overlay for deploy/compose.yaml (PBI S0-06, #20): staging reads its environment the way live will,
 # from the root-owned /etc/optiondesk/env, mounted read-only. The process OD_ENV must match it (S0-04).
+# B-19 (#42): `proxy` is the only container with a public port. deploy.sh starts it last, and only for a version that
+# asks for a sign-in.
+#   OD_HOST   the server's web address, from /etc/optiondesk/host
+#   OD_TLS    acme (default) or internal (CI)
 services:
   app:
+    environment:
+      OD_PUBLIC_ORIGIN: https://${OD_HOST:?set OD_HOST}
     volumes:
       - /etc/optiondesk/env:/etc/optiondesk/env:ro
     restart: unless-stopped
   db:
     restart: unless-stopped
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      OD_HOST: ${OD_HOST:?set OD_HOST}
+      OD_TLS: ${OD_TLS:-acme}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    tmpfs:
+      - /config
+      - /tmp
+    networks: [front]
+    ports:
+      - "443:443"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    restart: unless-stopped
+
+volumes:
+  caddydata:  # the certificate and its key; kept across deploys

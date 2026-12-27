@@ -1,32 +1,48 @@
-"""Minimal web app: /health, /version and the base page that shows which environment this is (PBI S0-04 AC7)."""
+"""The web app: /health, /version, sign-in with a passkey, and the first page (PBI S0-04 AC7, B-19).
+
+Everything is closed unless it is listed in OPEN: a new page or API needs a session without anyone remembering to ask.
+"""
 from __future__ import annotations
 
-import html
 import importlib
+import ipaddress
+import json
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+import psycopg
+from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 
 from optiondesk import __version__
 from optiondesk import env as _env
+from optiondesk.auth import settings as _settings
+from optiondesk.auth.passkeys import Passkeys, Refused, device_name
+from optiondesk.auth.store import Store
+from optiondesk.web import pages
 
-BASE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>optiondesk · {label}</title></head>
-<body style="margin:0;font-family:Inter,system-ui,sans-serif;background:#F6F7F8;color:#14171A">
-{bar}
-<main style="padding:20px"><h1 style="font-size:22px;margin:0 0 6px">optiondesk</h1>
-<p style="margin:0;color:#5B6470">Environment: <b>{label}</b> · version {version}</p></main>
-</body></html>"""
+log = logging.getLogger("optiondesk.web")
+STATIC = Path(__file__).parent / "static"
+MAX_BODY = 32_768
 
-NOT_LIVE_BAR = (
-    '<div data-env-bar="not-live" role="status" style="background:#1D4ED8;color:#fff;font-weight:600;'
-    'font-size:13px;padding:8px 20px">{label}: not live, no real orders</div>'
-)
-LIVE_BAR = (
-    '<div data-env-bar="live" role="status" style="background:#B4400A;color:#fff;font-weight:600;'
-    'font-size:13px;padding:8px 20px">LIVE: real money</div>'
-)
+CHECKS = frozenset({"/health", "/version"})  # for the server's own checks: no HTTPS, no sign-in, no data
+OPEN = CHECKS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
+                 "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol"}
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                               "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex",
+}
+TOO_MANY = "Too many failed tries. Wait 15 minutes, then try again."
 
 
 def build_info() -> tuple[str, str]:
@@ -38,14 +54,92 @@ def build_info() -> tuple[str, str]:
     return str(build.VERSION), str(build.COMMIT)
 
 
-def create_app(environment: _env.Environment | None = None, commit: str | None = None,
-               version: str | None = None) -> FastAPI:
-    environment = environment or _env.current()
+def client_address(request: Request, behind_proxy: bool) -> str:
+    """Who is asking. Behind our own web server (the only way in from outside) it is the last address that server added.
+    An IPv6 device can change its address freely inside its /64, so that is counted as one."""
+    raw = request.client.host if request.client else ""
+    if behind_proxy:
+        raw = request.headers.get("x-forwarded-for", raw).rsplit(",", 1)[-1].strip()
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return "unknown"
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
+
+
+def create_app(environment: _env.Environment | None = None, commit: str | None = None, version: str | None = None,
+               settings: _settings.AuthSettings | None = None, store: Store | None = None) -> FastAPI:
+    if environment is None:
+        environment = _env.current()
+        settings = settings or _settings.load(environment)
+    environ = environment
     built_version, built_commit = build_info()
     commit = commit or built_commit
     version = version or built_version
-    app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None)
-    label = environment.name.upper()
+    if settings and store is None:
+        store = Store(settings.database_url)
+    auth = Passkeys(settings, store) if settings and store else None
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if auth:
+            await run_in_threadpool(auth.store.create_schema)
+        yield
+
+    app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
+
+    def refuse(request: Request, status: int, title: str, text: str) -> Response:
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": text}, status)
+        return HTMLResponse(pages.message(environ, title, text), status)
+
+    async def gate(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        path = request.url.path
+        if path in CHECKS and request.method in ("GET", "HEAD"):
+            return await call_next(request)
+        if auth is None:
+            return refuse(request, 503, "Not set up", "Sign-in is not set up here: there is no database.")
+        cfg = auth.settings
+        # AC4: only over HTTPS, only at our own address, and changes only from our own pages
+        if request.headers.getlist("host") != [cfg.host]:
+            return refuse(request, 421, "Wrong address", "This is not the address of this app.")
+        if cfg.https and request.headers.getlist("x-forwarded-proto") != ["https"]:
+            return refuse(request, 403, "HTTPS only", "Open this app with https://.")
+        if request.method not in ("GET", "HEAD") and request.headers.getlist("origin") != [cfg.origin]:
+            return refuse(request, 403, "Refused", "This request did not come from the app's own page.")
+        request.state.address = client_address(request, cfg.https)
+        if path not in OPEN:
+            token = request.cookies.get(cfg.cookie, "")
+            session = await run_in_threadpool(auth.store.session, token) if token else None
+            if session is None:
+                if path.startswith("/api/"):
+                    return JSONResponse({"error": "Sign in first."}, 401)
+                return RedirectResponse("/signin", 303)
+            request.state.session = session
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        try:
+            response = await gate(request, call_next)
+        except psycopg.OperationalError as e:  # fail closed: without the database nobody is signed in
+            log.error("database not available: %s", type(e).__name__)
+            response = refuse(request, 503, "Not available", "The database does not answer. Try again in a minute.")
+        except Exception:
+            log.exception("request failed")  # the path and trace; never the body, a link or a cookie
+            response = refuse(request, 500, "Something went wrong", "The server had a problem. Try again in a minute.")
+        for name, value in HEADERS.items():
+            response.headers[name] = value
+        if auth and auth.settings.https:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, e: HTTPException) -> Response:
+        title = "Not found" if e.status_code == 404 else "Refused"
+        return refuse(request, e.status_code, title, "There is nothing at this address." if e.status_code == 404
+                      else "The app cannot do that.")
 
     @app.get("/health")
     def health() -> dict[str, bool]:
@@ -53,11 +147,103 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/version")
     def version_info() -> dict[str, str]:
-        return {"env": environment.name, "commit": commit, "version": version}
+        return {"env": environ.name, "commit": commit, "version": version}
+
+    if auth is None:
+        return app
+    passkeys = auth
+
+    async def body(request: Request, *texts: str) -> dict[str, Any]:
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > MAX_BODY:
+                raise Refused("That request is too large.", "body too large")
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError) as e:
+            raise Refused("That request is not complete.", "body not JSON") from e
+        if not isinstance(data, dict) or not all(isinstance(data.get(t), str) and len(data[t]) <= 200 for t in texts):
+            raise Refused("That request is not complete.", "body incomplete")
+        if "credential" in data and not isinstance(data["credential"], dict):
+            raise Refused("That request is not complete.", "credential not an object")
+        return data
+
+    async def attempt(request: Request, check: Callable[[], Awaitable[Response]]) -> Response:
+        """Run one sign-in or link try; it counts as failed unless `check` returns."""
+        address = request.state.address
+        number = await run_in_threadpool(passkeys.store.begin_attempt, address)
+        if number is None:
+            return JSONResponse({"error": TOO_MANY}, 429, {"Retry-After": "900"})
+        try:
+            response = await check()
+        except Refused as e:
+            await run_in_threadpool(passkeys.store.log, "refused", address, e.reason)
+            return JSONResponse({"error": str(e)}, 400)
+        await run_in_threadpool(passkeys.store.attempt_succeeded, number)
+        return response
+
+    def challenge(token: str | None, options: dict[str, Any]) -> Response:
+        if token is None:
+            return JSONResponse({"error": "Too many tries were started. Wait 5 minutes."}, 429, {"Retry-After": "300"})
+        return JSONResponse({"token": token, "options": options})
+
+    def signed_in(session: str) -> Response:
+        cfg = passkeys.settings
+        response = JSONResponse({"ok": True})
+        response.set_cookie(cfg.cookie, session, max_age=int(cfg.session_hours * 3600), path="/", secure=cfg.https,
+                            httponly=True, samesite="strict")
+        return response
+
+    app.mount("/static", StaticFiles(directory=STATIC))
+
+    @app.get("/signin", response_class=HTMLResponse)
+    def signin_page() -> str:
+        return pages.sign_in(environ)
+
+    @app.get("/enrol", response_class=HTMLResponse)
+    def enrol_page() -> str:
+        return pages.enrol(environ)
+
+    @app.post("/api/auth/sign-in/options")
+    async def sign_in_options(request: Request) -> Response:
+        return challenge(*await run_in_threadpool(passkeys.sign_in_options, request.state.address))
+
+    @app.post("/api/auth/sign-in")
+    async def sign_in(request: Request) -> Response:
+        async def check() -> Response:
+            data = await body(request, "token")
+            return signed_in(await run_in_threadpool(passkeys.sign_in, data["token"], data.get("credential") or {},
+                                                     request.state.address))
+        return await attempt(request, check)
+
+    @app.post("/api/auth/enrol/options")
+    async def enrol_options(request: Request) -> Response:
+        async def check() -> Response:
+            data = await body(request, "code")
+            return challenge(*await run_in_threadpool(passkeys.enrol_options, data["code"], request.state.address))
+        return await attempt(request, check)
+
+    @app.post("/api/auth/enrol")
+    async def enrol(request: Request) -> Response:
+        async def check() -> Response:
+            data = await body(request, "code", "token")
+            device = device_name(request.headers.get("user-agent", ""))
+            return signed_in(await run_in_threadpool(passkeys.enrol, data["code"], data["token"],
+                                                     data.get("credential") or {}, device, request.state.address))
+        return await attempt(request, check)
+
+    @app.post("/api/auth/sign-out")
+    def sign_out(request: Request) -> Response:
+        cfg = passkeys.settings
+        passkeys.store.end_session(request.cookies.get(cfg.cookie, ""), request.state.address)
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(cfg.cookie, path="/", secure=cfg.https, httponly=True, samesite="strict")
+        return response
 
     @app.get("/", response_class=HTMLResponse)
-    def home() -> str:
-        bar = LIVE_BAR if environment.is_live else NOT_LIVE_BAR.format(label=label)
-        return BASE.format(label=label, bar=bar, version=html.escape(version))
+    def home(request: Request) -> str:
+        session = request.state.session
+        return pages.home(environ, version, session.device, session.expires_at)
 
     return app
