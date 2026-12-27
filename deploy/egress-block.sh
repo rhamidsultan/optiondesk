@@ -7,9 +7,12 @@
 set -euo pipefail
 
 HOSTS=(api.kite.trade kite.zerodha.com ws.kite.trade kite.trade zerodha.com)
-STATE=/var/lib/optiondesk/broker-addresses
+STATE=${OD_EGRESS_STATE:-/var/lib/optiondesk/broker-addresses}  # the override is for tests
 install -d -m 0755 "$(dirname "$STATE")"
 touch "$STATE"
+# one at a time: the timer and provision.sh can start this at the same moment on a new server
+exec 9>"$STATE.lock"
+flock -w 60 9
 
 for h in "${HOSTS[@]}"; do
   getent ahosts "$h" | awk '{print $1}' >> "$STATE" || true

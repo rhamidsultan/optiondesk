@@ -126,3 +126,19 @@ def test_guard_check_fails_if_the_guard_lets_a_call_through(monkeypatch):
     monkeypatch.setattr(gateway.BrokerGateway, "_guard", lambda self, action: None)
     code, lines = guard_check.run()
     assert code == 1 and "FAILED" in lines[-1]
+
+
+def test_egress_block_survives_several_runs_at_once(tmp_path):
+    """The timer and provision.sh can start it together on a new server (seen in CI on 27 Dec 2026)."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {"getent": "echo '203.0.113.7 STREAM x'", "nft": "cat >/dev/null"}.items():
+        (stubs / name).write_text(f"#!/bin/bash\n{body}\n")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "OD_EGRESS_STATE": str(tmp_path / "state" / "addresses")}
+    runs = [subprocess.Popen(["bash", str(ROOT / "deploy" / "egress-block.sh")], env=env, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(12)]
+    for r in runs:
+        out, _ = r.communicate(timeout=60)
+        assert r.returncode == 0, out
+    assert (tmp_path / "state" / "addresses").read_text() == "203.0.113.7\n"
