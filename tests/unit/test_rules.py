@@ -133,6 +133,16 @@ def test_broken_files_are_refused(make, tmp_path):
         Rules(tmp_path / "elsewhere")
 
 
+@pytest.mark.parametrize("name", ["b.CSV", "b.csv.txt", "more/b.csv"])
+def test_a_file_that_would_be_skipped_is_refused(make, tmp_path, name):
+    make(*STT)
+    path = tmp_path / "rules" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("x")
+    with pytest.raises(TableError, match="only .csv files belong"):
+        Rules(tmp_path / "rules")
+
+
 def test_a_time_of_day_is_not_a_date(make):
     with pytest.raises(TypeError):
         make(*STT).get("stt_sell", "TESTSEG", on=datetime(2026, 4, 1, 9, 15))

@@ -126,7 +126,11 @@ class Rules:
     """Every `*.csv` of one folder, checked as a whole before the first lookup."""
 
     def __init__(self, folder: Path) -> None:
-        files = sorted(folder.glob("*.csv"))
+        found = sorted(folder.iterdir()) if folder.is_dir() else []
+        for path in found:  # a skipped file would leave an old value in force without a word
+            if path.suffix != ".csv" or not path.is_file():
+                raise TableError(f"{path.name}: only .csv files belong in {folder}")
+        files = found
         if not files:
             raise TableError(f"there are no rule tables in {folder}")
         self._rules: dict[tuple[str, str], list[Rule]] = defaultdict(list)

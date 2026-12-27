@@ -35,12 +35,14 @@ def read_rows(path: Path) -> Iterator[tuple[int, dict[str, str]]]:
             if not header or "" in header or len(set(header)) != len(header):
                 raise TableError(f"{path.name}:1: the header is empty, has an unnamed column or names one twice")
             yield 1, dict.fromkeys(header, "")
+            line = reader.line_num + 1  # where the row starts: a quoted cell can run over several lines
             for cells in reader:
+                start, line = line, reader.line_num + 1
                 if not any(c.strip() for c in cells):
                     continue
                 if len(cells) != len(header):
-                    raise TableError(f"{path.name}:{reader.line_num}: {len(cells)} cells, the header has {len(header)}")
-                yield reader.line_num, {h: c.strip() for h, c in zip(header, cells, strict=True)}
+                    raise TableError(f"{path.name}:{start}: {len(cells)} cells, the header has {len(header)}")
+                yield start, {h: c.strip() for h, c in zip(header, cells, strict=True)}
         except (csv.Error, UnicodeDecodeError) as e:
             raise TableError(f"{path.name}:{reader.line_num}: not readable as CSV: {e}") from e
 
