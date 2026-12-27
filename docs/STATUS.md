@@ -47,3 +47,5 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Next: owner moves sprint-0 PBIs to Ready; S0-04 (environment guard) first.
 - 10 Dec: S0-01 (#15) tests the house rules (CLAUDE.md, DELIVERY.md headings, the six 30 Nov decisions). `main`
   is not protected yet: the owner runs the commands in DELIVERY.md "Protecting main".
+- 10 Dec: S0-07 (#21): `/refine` moved to GitHub REST, takes issue numbers, posts exactly one verdict comment per
+  issue and never touches `status:ready`; structural tests for the two agents and the command.
