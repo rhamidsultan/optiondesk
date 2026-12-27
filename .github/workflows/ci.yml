@@ -15,9 +15,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: No secrets, account data, market data or server addresses
         run: python3 tools/check_no_secrets.py
+
+      - name: Main's secret scan too (a PR cannot weaken its own scanner)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --depth=1 origin main
+          mkdir -p /tmp/main-scan
+          for f in tools/check_no_secrets.py tools/secret_patterns.txt; do
+            git show "FETCH_HEAD:$f" > "/tmp/main-scan/${f##*/}" 2>/dev/null || rm -f "/tmp/main-scan/${f##*/}"
+          done
+          if [ -f /tmp/main-scan/check_no_secrets.py ]; then python3 /tmp/main-scan/check_no_secrets.py; fi
 
       - name: PR title names its PBI
         if: github.event_name == 'pull_request'
@@ -31,6 +43,9 @@ jobs:
 
       - name: Install
         run: pip install -e ".[dev]"
+
+      - name: Only the broker gateway may touch the broker SDK or hosts (S0-04)
+        run: python tools/check_broker_imports.py src
 
       - name: Lint
         run: ruff check .
@@ -53,5 +68,214 @@ jobs:
             traceability.md
             junit.xml
 
-  # The per-PR test environment (PBI S0-03) is added here once the product has an image (S0-05):
-  # build the PR's image, start deploy/compose.yaml with OD_ENV=test, run tests/e2e against it, tear down.
+  test-env:
+    # S0-05 (#19) and S0-03 (#17): build the PR's image once, run it with Postgres as a throwaway test environment
+    # (OD_ENV=test), run tests/e2e against it, keep the logs, remove everything. Nothing is pushed.
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      OD_IMAGE: optiondesk:ci
+      OD_ENV: test
+      OD_PORT: "8000"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: No broker variables in the job
+        run: |
+          if env | grep -q '^KITE_'; then echo "::error::KITE_* variables must never reach a PR job"; exit 1; fi
+
+      - name: Build the image
+        run: docker build --pull --build-arg OD_VERSION=0.0.0-ci --build-arg OD_COMMIT="$SHA" -t "$OD_IMAGE" .
+
+      - name: Image runs as a non-root user, without the broker SDK
+        run: |
+          [ "$(docker run --rm "$OD_IMAGE" id -u)" = "10001" ]
+          if docker run --rm "$OD_IMAGE" python -c "import kiteconnect" 2>/dev/null; then
+            echo "::error::the broker SDK must not be in the image before the v1.0 broker adapter"; exit 1
+          fi
+
+      - name: Start the test environment (app + Postgres), wait for /health (max 120 s)
+        timeout-minutes: 5
+        run: |
+          # the DB password lives only in a 0600 file for compose; it never enters GITHUB_ENV or other steps
+          umask 077
+          printf 'OD_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$RUNNER_TEMP/od.env"
+          echo "::add-mask::$(cut -d= -f2 "$RUNNER_TEMP/od.env")"
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          SECONDS=0
+          compose up -d
+          while [ "$SECONDS" -lt 120 ]; do
+            code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$OD_PORT/health" || true)
+            [ "$code" = "200" ] && { echo "healthy after ${SECONDS}s"; exit 0; }
+            sleep 1
+          done
+          echo "::error::/health did not answer 200 within 120 s"; exit 1
+
+      - name: No broker variables in any container
+        run: |
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          ids=$(compose ps -aq)
+          [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "::error::expected 2 containers, got: $ids"; exit 1; }
+          for id in $ids; do
+            envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
+            [ -n "$envs" ] || { echo "::error::cannot read the environment of $id"; exit 1; }
+            if grep -q '^KITE_' <<<"$envs"; then echo "::error::KITE_* in container $id"; exit 1; fi
+          done
+          app=$(compose ps -q app)
+          grep -qx 'OD_ENV=test' <<<"$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app")" \
+            || { echo "::error::the app container does not say OD_ENV=test"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: End-to-end tests
+        env:
+          OD_E2E_URL: http://127.0.0.1:${{ env.OD_PORT }}
+          OD_E2E_COMMIT: ${{ env.SHA }}
+          OD_E2E_VERSION: 0.0.0-ci
+        run: |
+          pip install -q "pytest>=8"
+          python -m pytest tests/e2e -o addopts="-q -p tools.trace_plugin" --junitxml=junit-e2e.xml
+
+      - name: Keep the app logs, remove containers and volumes
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/od.env" ] || { umask 077; printf 'OD_DB_PASSWORD=unused\n' > "$RUNNER_TEMP/od.env"; }
+          compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
+          mkdir -p e2e-logs
+          compose logs --no-color --timestamps > e2e-logs/compose.log 2>&1 || true
+          # scan before anything else can stop this step, so an unscanned artifact is never uploaded
+          pw=$(cut -d= -f2 "$RUNNER_TEMP/od.env")
+          if [ "$pw" != unused ] && grep -rqF -- "$pw" e2e-logs junit-e2e.xml trace.json 2>/dev/null; then
+            rm -rf e2e-logs junit-e2e.xml trace.json
+            echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
+          fi
+          compose down -v --remove-orphans || true
+          rm -f "$RUNNER_TEMP/od.env"
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=od-ci)" ]
+          [ -z "$(docker volume ls -q --filter label=com.docker.compose.project=od-ci)" ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-env
+          retention-days: 7
+          path: |
+            e2e-logs/
+            junit-e2e.xml
+            trace.json
+          if-no-files-found: warn
+
+  staging-sim:
+    # S0-06 (#20): provision this throwaway runner as a staging server for real (env file, egress block), deploy
+    # from a local registry by digest, and prove the smoke check, the rollback and the first-deploy cleanup.
+    # Nothing leaves the runner.
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      REPO: localhost:5000/optiondesk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: No broker variables in the job
+        run: |
+          if env | grep -q '^KITE_'; then echo "::error::KITE_* variables must never reach a PR job"; exit 1; fi
+
+      - name: Provision this runner as staging (AC1, AC6)
+        run: |
+          # a Kite key in the caller's shell is refused although sudo hides it from the script (AC1)
+          if KITE_API_KEY=not-a-key sudo deploy/provision.sh --env staging; then echo "::error::KITE_* accepted"; exit 1; fi
+          [ ! -e /etc/optiondesk/env ]
+          sudo deploy/provision.sh --env staging
+          [ "$(stat -c '%U:%G:%a' /etc/optiondesk/env)" = "root:root:644" ]
+          sudo grep -qx 'OD_ENV=staging' /etc/optiondesk/env
+          if curl -s --max-time 5 -o /dev/null https://api.kite.trade; then echo "::error::broker reachable"; exit 1; fi
+
+      - name: The block loads with IPv4 addresses only, and again at boot before Docker (AC6)
+        run: |
+          mkdir -p /tmp/v4 && printf '#!/bin/bash\necho "203.0.113.7 STREAM x"\n' > /tmp/v4/getent && chmod +x /tmp/v4/getent
+          sudo env PATH="/tmp/v4:$PATH" OD_EGRESS_STATE=/tmp/v4/state/a deploy/egress-block.sh
+          sudo nft list table inet optiondesk_egress | grep 203.0.113.7
+          # as after a reboot: the table is gone and the boot service brings it back
+          sudo nft delete table inet optiondesk_egress
+          systemctl is-enabled optiondesk-egress-block.service
+          systemctl show -p Before optiondesk-egress-block.service | grep docker.service
+          sudo systemctl start optiondesk-egress-block.service
+          sudo nft list table inet optiondesk_egress >/dev/null
+
+      - name: Local registry with a good rc and a broken rc
+        run: |
+          docker run -d --name reg -p 127.0.0.1:5000:5000 registry:2
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
+          docker build --pull --build-arg OD_VERSION=0.0.1-rc.1 --build-arg OD_COMMIT="$SHA" -t "$REPO:0.0.1-rc.1" .
+          docker push -q "$REPO:0.0.1-rc.1"
+          printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.2\nCMD ["python", "-c", "import time; time.sleep(3600)"]\n' \
+            "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.2" -
+          docker push -q "$REPO:0.0.1-rc.2"
+          printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.3\nCMD ["/no-such-program"]\n' \
+            "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.3" -
+          docker push -q "$REPO:0.0.1-rc.3"
+          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" "$REPO:0.0.1-rc.3" >/dev/null  # deploy.sh must pull them itself
+
+      - name: A broken rc on a first deploy leaves nothing running (AC3)
+        run: |
+          for v in 0.0.1-rc.2 0.0.1-rc.3; do   # one never answers, one cannot start at all
+            if sudo deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+            [ -z "$(docker ps -q --filter label=com.docker.compose.project=optiondesk)" ]
+          done
+          [ -z "$(docker ps -q --filter label=com.docker.compose.project=optiondesk)" ]
+          sudo test ! -e /var/lib/optiondesk/deployed
+
+      - name: The good rc runs by its exact digest; smoke passes (AC2, AC4, AC6)
+        run: |
+          sudo deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          want=$(curl -sfI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+                   -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+                   -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+                   -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+                   "http://127.0.0.1:5000/v2/optiondesk/manifests/0.0.1-rc.1" \
+                 | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')
+          [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "GOOD=$REPO@$want" >> "$GITHUB_ENV"
+          [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$REPO@$want" ]
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$REPO@$want" ]
+
+      - name: A broken rc after a good one rolls back to the good one (AC3)
+        run: |
+          for v in 0.0.1-rc.2 0.0.1-rc.3; do
+            if sudo deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+          done
+          [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$GOOD" ]
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$GOOD" ]
+          [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200 ]
+
+      - name: Keep the logs
+        if: always()
+        run: |
+          mkdir -p staging-logs
+          for id in $(docker ps -aq --filter label=com.docker.compose.project=optiondesk); do
+            docker logs --timestamps "$id" > "staging-logs/$(docker inspect -f '{{.Name}}' "$id" | tr -d /).log" 2>&1 || true
+          done
+          pw=$(sudo cat /etc/optiondesk/db_password 2>/dev/null || true)
+          if [ -n "$pw" ] && grep -rqF -- "$pw" staging-logs; then
+            rm -rf staging-logs; echo "::error::the DB password appeared in the logs; artifact withheld"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-sim
+          retention-days: 7
+          path: staging-logs/
+          if-no-files-found: warn

@@ -1,0 +1,55 @@
+# The product with Postgres (PBI S0-03, #17). Used by CI for the throwaway test environment of every pull request;
+# staging (S0-06) reuses it. No secret lives here: the caller supplies every value below.
+#   OD_IMAGE        image to run (CI: optiondesk:ci; staging: ghcr.io/rhamidsultan/optiondesk:<version>)
+#   OD_ENV          test or staging. Never live: live comes only from /etc/optiondesk/env on the live server.
+#                   (A process OD_ENV=live with no root-owned env file stops the app: S0-04.)
+#   OD_DB_PASSWORD  generated per run by CI
+#   OD_PORT         host port on 127.0.0.1 (default 8000)
+name: optiondesk
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: optiondesk
+      POSTGRES_USER: optiondesk
+      POSTGRES_PASSWORD: ${OD_DB_PASSWORD:?set OD_DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U optiondesk -d optiondesk"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    image: ${OD_IMAGE:?set OD_IMAGE}
+    environment:
+      OD_ENV: ${OD_ENV:?set OD_ENV}
+      OD_DATABASE_URL: postgresql://optiondesk:${OD_DB_PASSWORD}@db:5432/optiondesk
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend, front]
+    ports:
+      - "127.0.0.1:${OD_PORT:-8000}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  backend:
+    internal: true  # the database has no route out
+  front: {}
+
+volumes:
+  dbdata:

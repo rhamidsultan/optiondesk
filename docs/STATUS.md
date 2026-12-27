@@ -2,6 +2,32 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Sprint 0 progress (2 Dec 2026)
+- PRs #23 and #161 merged. Sprint-0 PBIs #15–#21 in Ready; #22 (/plan-sprint) being fixed after review.
+- S0-04 (#18) in review: `optiondesk.env` (dev/test/staging/live; live only from a root-owned /etc/optiondesk/env),
+  `optiondesk.broker.gateway` (every login, token, order and GTT call refused outside live), CI scan that only the
+  gateway may touch `kiteconnect` or broker hosts, and a minimal web app with /health, /version and the not-live bar.
+- Known limit: the CI scan is static and cannot see strings built at runtime (join, format, config). The backstop is
+  the runtime SDK block and keeping `kiteconnect` and Kite credentials off non-live hosts (broker adapter PBI, v1.0).
+
+## Staging (10 Dec 2026)
+- S0-06 (#20): `deploy/provision.sh` (staging only; root-owned env file; refuses any KITE_*; broker egress block on
+  the host and for containers, refreshed every 10 min) and `deploy/deploy.sh` (deploy by digest; smoke: health,
+  version, broker guard, no KITE_*, broker unreachable; rollback, or nothing left on a first deploy). CI job
+  `staging-sim` provisions the runner as staging and proves deploy, rollback and first-deploy cleanup.
+- 27 Dec: PRs #162-#164, #166-#168, #170 and #171 combined in one pull request. The owner chose a new server for staging.
+- No staging server exists yet: the owner creates it (docs/STAGING.md). AC5 (static IP not whitelisted at Kite)
+  is a manual check, to be recorded here.
+
+## Release images and test environment (10 Dec 2026)
+- S0-05 (#19): `Dockerfile` (non-root, no broker SDK), `.github/workflows/release.yml` and `tools/release.py`.
+  An rc tag on a green `main` commit builds once, checks `/version`, pushes `:X.Y.Z-rc.N` and `:sha-<commit>`; the
+  final tag re-labels that image (same digest). Every PR now builds the image and checks `/version` (CI job `test-env`).
+- Not run yet: no tag has been pushed. The first real run is the v0.1 release candidate.
+- S0-03 (#17): every PR now runs a throwaway test environment (`deploy/compose.yaml`: the PR's image + Postgres,
+  `OD_ENV=test`), waits at most 120 s for `/health`, runs `tests/e2e`, keeps the logs as an artifact and removes the
+  containers and volumes. A `KITE_*` variable in the job or the container fails the check.
+
 ## Backlog (1 Dec 2026)
 - The product now revolves around the intraday short NIFTY straddle with re-entries (`docs/STRATEGY.md`).
 - 157 PBIs cover all 208 requirement IDs of v1.1: sprint 0 (8), v0.1 price the straddle (19), v0.2 backtest it (22),
@@ -13,8 +39,14 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - Repo bootstrapped: delivery docs, issue and PR templates, backlog-reviewer and test-designer agents, CI checks
   (secrets, PR title, lint, tests, traceability), 22 seed PBIs (8 sprint 0, 14 for v0.1 Foundations), refined over two backlog-reviewer rounds.
 - Bootstrapped ahead of its PBI: the CI checks of S0-02 (file-name secret scan, PR title, lint, types, tests,
-  traceability). The S0-02 PR adds the content scan and the self-tests.
+  traceability). 10 Dec, S0-02 (#16): content scan from `tools/secret_patterns.txt` (broker secrets and tokens, PEM
+  headers, GitHub and AWS keys) and real server addresses, each named by file and line without the value; `--strict`
+  traceability also refuses malformed test case IDs.
 - 1 Dec: bootstrap pushed (c5d726f, CI green); 157 PBIs filed as issues (#1–#22 on 1 Dec morning, the rest in PR for #21; `backlog/issue-map.json`); the seeding
   script now uses GitHub's REST API.
 - Nothing runs on any server yet. No staging server yet (PBI S0-06). No product code yet.
 - Next: owner moves sprint-0 PBIs to Ready; S0-04 (environment guard) first.
+- 10 Dec: S0-01 (#15) tests the house rules (CLAUDE.md, DELIVERY.md headings, the six 30 Nov decisions). `main`
+  is not protected yet: the owner runs the commands in DELIVERY.md "Protecting main".
+- 10 Dec: S0-07 (#21): `/refine` moved to GitHub REST, takes issue numbers, posts exactly one verdict comment per
+  issue and never touches `status:ready`; structural tests for the two agents and the command.

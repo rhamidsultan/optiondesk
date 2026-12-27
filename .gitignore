@@ -13,3 +13,7 @@ data/
 store/
 runs/
 runtime/
+*.egg-info/
+build/
+dist/
+src/optiondesk/_build.py

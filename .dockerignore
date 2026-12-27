@@ -1,0 +1,6 @@
+# Only what the image needs; everything else (git history, tests, docs, backlog, local data) stays out.
+*
+!pyproject.toml
+!src/
+src/**/__pycache__
+src/*.egg-info
