@@ -6,7 +6,9 @@ Environment safety: https://claude.ai/artifact/TyLhRN6ai3nBoVrFS5CuU5.
 ## Roles
 - **Owner (Hamid):** orders the backlog, moves PBIs to Ready, merges PRs, accepts the sprint on staging, promotes to live.
 - **Claude (main session):** drafts PBIs, plans sprints, builds on branches, opens PRs, posts the daily status. Never merges, promotes, or moves its own PBI to Ready.
-- **backlog-reviewer / test-designer:** fresh-context agents in `.claude/agents/`.
+- **backlog-reviewer / test-designer:** fresh-context agents in `.claude/agents/`, before the build.
+- **functional-reviewer** (business analyst: is the result complete?) **/ tester** (writes and runs the test scripts, tries to
+  break it): fresh-context agents on the finished pull request (`/check-pr`).
 - **Specialist reviewers** by risk class: order-execution-reviewer, backtest-auditor, data-reviewer, ui-reviewer, security-reviewer, risk-guard.
 
 ## Life of a PBI
@@ -27,6 +29,7 @@ New → Refining (backlog-reviewer; max 2 rounds, then owner) → test cases (te
 ## Definition of Done
 - [ ] Every acceptance criterion has a passing automated test, or a manual test case run and recorded
 - [ ] CI green, including end-to-end tests in the test environment
+- [ ] functional-reviewer COMPLETE and tester PASS
 - [ ] Reviewer verdicts for the risk class PASS; findings fixed or turned into PBIs
 - [ ] `docs/STATUS.md` updated; owner choices in `docs/DECISIONS.md`
 - [ ] In the release candidate on staging, with no unexplained replay difference

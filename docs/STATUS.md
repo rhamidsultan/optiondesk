@@ -16,14 +16,15 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   version, broker guard, no KITE_*, broker unreachable; rollback, or nothing left on a first deploy). CI job
   `staging-sim` provisions the runner as staging and proves deploy, rollback and first-deploy cleanup.
 - 27 Dec: PRs #162-#164, #166-#168, #170 and #171 combined in one pull request. The owner chose a new server for staging.
-- No staging server exists yet: the owner creates it (docs/STAGING.md). AC5 (static IP not whitelisted at Kite)
+- 27 Dec: the staging server exists (Lightsail, its own instance) and runs `0.1.0-rc.1`, the first release; the smoke check
+  passed. The owner checked the broker block after a restart. AC5 (static IP not whitelisted at Kite)
   is a manual check, to be recorded here.
 
 ## Release images and test environment (10 Dec 2026)
 - S0-05 (#19): `Dockerfile` (non-root, no broker SDK), `.github/workflows/release.yml` and `tools/release.py`.
   An rc tag on a green `main` commit builds once, checks `/version`, pushes `:X.Y.Z-rc.N` and `:sha-<commit>`; the
   final tag re-labels that image (same digest). Every PR now builds the image and checks `/version` (CI job `test-env`).
-- Not run yet: no tag has been pushed. The first real run is the v0.1 release candidate.
+- First real run: `v0.1.0-rc.1` on 27 Dec 2026.
 - S0-03 (#17): every PR now runs a throwaway test environment (`deploy/compose.yaml`: the PR's image + Postgres,
   `OD_ENV=test`), waits at most 120 s for `/health`, runs `tests/e2e`, keeps the logs as an artifact and removes the
   containers and volumes. A `KITE_*` variable in the job or the container fails the check.

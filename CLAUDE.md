@@ -27,7 +27,7 @@ built in one-week sprints. Read `docs/DELIVERY.md` and `docs/STATUS.md` before c
 | --- | --- |
 | `backlog/pbi/` | Seed PBIs (source for GitHub issues; the issues are the live backlog) |
 | `docs/` | Delivery process, status, decisions, retro, requirement IDs |
-| `.claude/agents/` | backlog-reviewer, test-designer (+ specialist reviewers as they are added) |
-| `.claude/commands/` | /refine, /plan-sprint, /release-candidate |
+| `.claude/agents/` | backlog-reviewer, test-designer before the build; functional-reviewer, tester after it (+ specialist reviewers as they are added) |
+| `.claude/commands/` | /refine, /plan-sprint, /check-pr, /release-candidate |
 | `tools/` | CI checks: secrets, PR title, traceability; backlog seeding |
 | `src/optiondesk/` | Product code (from the first Ready PBIs) |
