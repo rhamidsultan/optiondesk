@@ -37,7 +37,7 @@ class NotTradingDay(ValueError):
 class Session:
     kind: str  # regular, budget, muhurat or other
     windows: tuple[Window, ...]
-    pre_open: time | None = None  # start of the pre-open
+    pre_open: time | None = None  # start of the pre-open; None = not in the tables, not "there is none"
     auction: Window | None = None  # closing auction
     index_frozen_from: time | None = None
 
@@ -76,10 +76,13 @@ class Calendar:
             if day[1].weekday() >= 5:
                 raise TableError(f"holidays.csv: {day[0]} {day[1]} is a weekend day, closed anyway")
             self._holidays.add(day)
+        for exchange, year in sorted(self._years - {(e, d.year) for e, d in self._holidays}):
+            raise TableError(f"holidays.csv: {exchange} {year} is in years.csv but has no holidays")  # all days open?
         self._kind: dict[tuple[str, date], str] = {}
         self._windows: dict[tuple[str, date, str], list[Window]] = defaultdict(list)
+        self._pre_open: dict[tuple[str, date, str], time] = {}
         for r in _table(folder / "special_sessions.csv",
-                        ("exchange", "date", "kind", "segment", "open", "close", "source"), ("date",)):
+                        ("exchange", "date", "kind", "segment", "pre_open", "open", "close", "source"), ("date",)):
             self._special(r)
 
     def _known(self, exchange: str, day: date, table: str) -> None:
@@ -94,10 +97,11 @@ class Calendar:
             raise TableError(f"{where}: kind must be one of {', '.join(KINDS)}, segment one of {', '.join(SEGMENTS)}")
         if self._kind.setdefault((exchange, day), kind) != kind:
             raise TableError(f"{where}: two kinds for one day")
-        if kind != "mock" and day.weekday() < 5 and (exchange, day) not in self._holidays:
+        if day.weekday() < 5 and (exchange, day) not in self._holidays:
             raise TableError(f"{where}: an ordinary trading day; changed times belong in rules/sessions.csv")
         try:
             window = (rules.PARSERS["time"](r["open"]), rules.PARSERS["time"](r["close"]))
+            pre_open = rules.PARSERS["time"](r["pre_open"]) if r["pre_open"] else None
         except ValueError as e:
             raise TableError(f"{where}: {e}") from e
         start, end = window
@@ -105,6 +109,10 @@ class Calendar:
         windows = self._windows[exchange, day, segment]
         if start >= end or windows and start <= windows[-1][1]:
             raise TableError(f"{where}: a session must end after it starts, and follow the one before")
+        if isinstance(pre_open, time):
+            if windows or pre_open >= start:
+                raise TableError(f"{where}: the pre-open belongs before the first session of the day")
+            self._pre_open[exchange, day, segment] = pre_open
         windows.append((start, end))
 
     def is_trading(self, exchange: str, day: date) -> bool:
@@ -117,6 +125,11 @@ class Calendar:
             return True
         return kind != "mock" and day.weekday() < 5 and (exchange, day) not in self._holidays
 
+    def is_holiday(self, exchange: str, day: date) -> bool:
+        """On the holiday list, even if a Muhurat session is held: an expiry due that day moves (F-04)."""
+        self.is_trading(exchange, day)  # refuses a day it cannot know about
+        return (exchange, day) in self._holidays
+
     def session(self, exchange: str, segment: str, day: date) -> Session:
         if segment not in SEGMENTS:
             raise ValueError(f"segment must be one of {', '.join(SEGMENTS)}, not {segment!r}")
@@ -124,11 +137,6 @@ class Calendar:
             raise NotTradingDay(f"{exchange} is closed on {day}")
         key = f"{exchange}|{segment}"
         kind = self._kind.get((exchange, day))
-        if kind:
-            windows = self._windows.get((exchange, day, segment))
-            if not windows:
-                raise RuleMissing("special_session", key, day)
-            return Session(kind, tuple(windows))
         table = self._times()
 
         def at(name: str) -> time:
@@ -146,7 +154,16 @@ class Calendar:
         if (start is None) != (end is None):
             raise RuleMissing("session_auction_open" if start is None else "session_auction_close", key, day)
         auction = (start, end) if start and end else None
-        return Session("regular", ((at("session_open"), at("session_close")),), maybe("session_pre_open"), auction,
+        if kind:
+            windows = self._windows.get((exchange, day, segment))
+            if not windows or auction:  # special days have no column for an auction, so its times are not known
+                raise RuleMissing("special_session", key, day)
+            return Session(kind, tuple(windows), self._pre_open.get((exchange, day, segment)))
+        times = [maybe("session_pre_open"), at("session_open"), at("session_close"), start, end]
+        in_order = [t for t in times if t is not None]
+        if in_order != sorted(in_order) or times[1] == times[2] or auction and start == end:
+            raise TableError(f"sessions of {key} on {day} are out of order: {', '.join(map(str, in_order))}")
+        return Session("regular", ((at("session_open"), at("session_close")),), times[0], auction,
                        auction[0] if auction else None)
 
     def previous_trading_day(self, exchange: str, day: date) -> date:
@@ -156,8 +173,15 @@ class Calendar:
             day -= timedelta(days=1)
         return day
 
-    def square_off(self, broker: str, segment: str, day: date) -> rules.Rule:
-        """The broker's own intraday square-off that day: `.value` is the time, `.source` where it comes from."""
+    def square_off(self, broker: str, segment: str, day: date, exchange: str = "NSE") -> rules.Rule:
+        """The broker's own intraday square-off that day: `.value` is the time, `.source` where it comes from.
+
+        Published for ordinary hours, so a Muhurat or split day raises.
+        """
+        if not self.is_trading(exchange, day):
+            raise NotTradingDay(f"{exchange} is closed on {day}")
+        if self._kind.get((exchange, day), "budget") != "budget":
+            raise RuleMissing("square_off", f"{broker}|{segment}", day)
         return self._times().row("square_off", f"{broker}|{segment}", on=day)
 
 
@@ -168,6 +192,10 @@ def current() -> Calendar:
 
 def is_trading(exchange: str, day: date) -> bool:
     return current().is_trading(exchange, day)
+
+
+def is_holiday(exchange: str, day: date) -> bool:
+    return current().is_holiday(exchange, day)
 
 
 def session(exchange: str, segment: str, day: date) -> Session:

@@ -10,14 +10,15 @@ from optiondesk.rules import COLUMNS, RuleMissing, Rules
 pytestmark = pytest.mark.req("MKT-03")
 tc = pytest.mark.tc
 D, T = date.fromisoformat, time.fromisoformat
+H = "TST,2025-12-25,x,s\n"
 YEARS = "exchange,year,first_day,last_day,source\n"
 HOLIDAYS = "exchange,date,name,source\n"
-SPECIAL = "exchange,date,kind,segment,open,close,source\n"
+SPECIAL = "exchange,date,kind,segment,pre_open,open,close,source\n"
 
 
 @pytest.fixture
 def make(tmp_path):
-    def make(holidays="", special="", years="TST,2025,2025-01-01,2025-12-31,s\n", times=()):
+    def make(holidays=H, special="", years="TST,2025,2025-01-01,2025-12-31,s\n", times=()):
         (tmp_path / "years.csv").write_text(YEARS + years)
         (tmp_path / "holidays.csv").write_text(HOLIDAYS + holidays)
         (tmp_path / "special_sessions.csv").write_text(SPECIAL + special)
@@ -34,12 +35,12 @@ def test_holidays_and_weekends_are_closed(make):
         assert not cal.is_trading("NSE", D(d)), d
     for d in ("2026-01-16", "2023-06-28", "2026-12-28"):
         assert cal.is_trading("NSE", D(d)), d
-    assert make(special="TST,2025-03-01,other,FO,09:15,10:00,s\n").is_trading("TST", D("2025-03-01"))
+    assert make(special="TST,2025-03-01,other,FO,,09:15,10:00,s\n").is_trading("TST", D("2025-03-01"))
 
 
 @tc("TC-F-03-7")
 def test_a_mock_session_is_not_a_trading_day(make):
-    c = make(special="TST,2025-03-01,mock,FO,09:15,15:30,s\n")
+    c = make(special="TST,2025-03-01,mock,FO,,09:15,15:30,s\n")
     assert not c.is_trading("TST", D("2025-03-01"))
     with pytest.raises(cal.NotTradingDay):
         c.session("TST", "FO", D("2025-03-01"))
@@ -62,10 +63,10 @@ def test_times_across_3_august_2026():
 @tc("TC-F-03-3")
 def test_square_off_has_a_source_and_no_guess(make):
     c = make(times=["square_off,brk|FO,15:20,time,trade_date,2025-06-01,,,,page X"])
-    row = c.square_off("brk", "FO", D("2025-06-02"))
+    row = c.square_off("brk", "FO", D("2025-06-02"), "TST")
     assert (row.value, row.source) == (T("15:20"), "page X")
     with pytest.raises(RuleMissing):
-        c.square_off("brk", "FO", D("2025-05-30"))
+        c.square_off("brk", "FO", D("2025-05-30"), "TST")
 
 
 @tc("TC-F-03-4")
@@ -81,6 +82,7 @@ def test_a_year_or_exchange_without_a_list_is_not_open():
 def test_special_sessions():
     assert cal.session("NSE", "FO", D("2024-03-02")).windows == (
         (T("09:15"), T("10:00")), (T("11:30"), T("12:30")))
+    assert cal.session("NSE", "FO", D("2024-01-20")).windows == ((T("09:15"), T("15:30")),)  # became a full day
     muhurat = cal.session("NSE", "FO", D("2026-11-08"))
     assert (muhurat.kind, muhurat.open, muhurat.close) == ("muhurat", T("14:20"), T("15:40"))
     assert cal.session("NSE", "FO", D("2026-02-01")).kind == "budget"
@@ -100,6 +102,13 @@ def test_every_day_has_an_answer_and_the_counts_are_right():
     assert days == {2023: 246, 2024: 249, 2025: 249, 2026: 247}
 
 
+def test_a_muhurat_day_is_a_holiday_and_a_trading_day():
+    assert cal.is_holiday("NSE", D("2025-10-21")) and cal.is_trading("NSE", D("2025-10-21"))
+    assert not cal.is_holiday("NSE", D("2025-10-20"))
+    with pytest.raises(RuleMissing):
+        cal.is_holiday("NSE", D("2027-01-26"))
+
+
 def test_previous_trading_day_skips_holidays_and_weekends():
     assert cal.previous_trading_day("NSE", D("2025-10-23")) == D("2025-10-21")  # Muhurat day counts
     assert cal.previous_trading_day("NSE", D("2026-11-24")) == D("2026-11-23")
@@ -110,17 +119,34 @@ def test_previous_trading_day_skips_holidays_and_weekends():
     ({"holidays": "TST,2025-03-01,x,s\n"}, "weekend"),
     ({"holidays": "TST,2025-03-03,x,s\nTST,2025-03-03,y,s\n"}, "twice"),
     ({"holidays": "TST,2026-03-03,x,s\n"}, "no holiday list"),
-    ({"special": "TST,2025-03-03,other,FO,09:15,10:00,s\n"}, "ordinary trading day"),
-    ({"special": "TST,2025-03-01,party,FO,09:15,10:00,s\n"}, "kind"),
-    ({"special": "TST,2025-03-01,other,FO,10:00,09:15,s\n"}, "end after"),
-    ({"special": "TST,2025-03-01,other,FO,09:15,11:00,s\nTST,2025-03-01,other,FO,10:00,12:00,s\n"}, "follow"),
-    ({"special": "TST,2025-03-01,other,FO,09:15,10:00,s\nTST,2025-03-01,mock,CM,09:15,10:00,s\n"}, "two kinds"),
-    ({"special": "TST,2025-03-01,other,FO,9am,10:00,s\n"}, "not a time"),
+    ({"special": "TST,2025-03-03,other,FO,,09:15,10:00,s\n"}, "ordinary trading day"),
+    ({"special": "TST,2025-03-01,party,FO,,09:15,10:00,s\n"}, "kind"),
+    ({"special": "TST,2025-03-01,other,FO,,10:00,09:15,s\n"}, "end after"),
+    ({"special": "TST,2025-03-01,other,FO,,09:15,11:00,s\nTST,2025-03-01,other,FO,,10:00,12:00,s\n"}, "follow"),
+    ({"special": "TST,2025-03-01,other,FO,,09:15,10:00,s\nTST,2025-03-01,mock,CM,,09:15,10:00,s\n"}, "two kinds"),
+    ({"special": "TST,2025-03-03,mock,FO,,09:15,10:00,s\n"}, "ordinary trading day"),
+    ({"special": "TST,2025-03-01,other,FO,09:30,09:15,10:00,s\n"}, "pre-open"),
+    ({"special": "TST,2025-03-01,other,FO,,9am,10:00,s\n"}, "not a time"),
     ({"years": "TST,2025,2025-01-01,2025-06-30,s\n"}, "whole year"),
 ])
 def test_a_wrong_table_stops_the_load(make, tables, says):
     with pytest.raises(TableError, match=says):
         make(**tables)
+
+
+def test_square_off_needs_an_ordinary_session():
+    for d, error in (("2026-12-25", cal.NotTradingDay), ("2026-11-08", RuleMissing), ("2027-01-04", RuleMissing)):
+        with pytest.raises(error):
+            cal.square_off("zerodha", "FO", D(d))
+    assert cal.square_off("zerodha", "FO", D("2026-12-24")).value == T("15:26")
+
+
+def test_a_special_day_does_not_hide_that_the_auction_is_unknown(make):
+    c = make(special="TST,2025-03-01,other,CM,,09:15,15:15,s\n",
+             times=["session_auction_open,TST|CM,15:15,time,trade_date,2025-01-01,,,,s",
+                    "session_auction_close,TST|CM,15:35,time,trade_date,2025-01-01,,,,s"])
+    with pytest.raises(RuleMissing, match="special_session"):
+        c.session("TST", "CM", D("2025-03-01"))
 
 
 def test_half_an_auction_raises(make):
