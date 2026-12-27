@@ -2,6 +2,7 @@
 
 Newest first. One line per choice the owner makes.
 
+- 2026-12-27 — optiondesk is built from scratch, without Algo Lab code, on a **new Lightsail server** of its own; Algo Lab keeps running on its server untouched. Environments first, then one function at a time (Hamid). The open sprint-0 pull requests go in as one (Claude, by his merge).
 - 2026-12-02 — GUI screens accepted as drafted (design canvas, 17 screens; map in docs/SCREENS.md) (Hamid).
 - 2026-12-02 — Owner told Claude to merge #23 and #161, move the sprint-0 PBIs to Ready and start building; S0-04 first
   (Hamid, in chat). Claude still never merges an r3 PR without the required reviewer PASS.

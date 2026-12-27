@@ -15,6 +15,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   the host and for containers, refreshed every 10 min) and `deploy/deploy.sh` (deploy by digest; smoke: health,
   version, broker guard, no KITE_*, broker unreachable; rollback, or nothing left on a first deploy). CI job
   `staging-sim` provisions the runner as staging and proves deploy, rollback and first-deploy cleanup.
+- 27 Dec: PRs #162-#164, #166-#168, #170 and #171 combined in one pull request. The owner chose a new server for staging.
 - No staging server exists yet: the owner creates it (docs/STAGING.md). AC5 (static IP not whitelisted at Kite)
   is a manual check, to be recorded here.
 
