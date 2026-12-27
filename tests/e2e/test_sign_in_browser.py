@@ -111,11 +111,35 @@ def test_an_open_page_loses_access(device):
     assert page.url.endswith("/signin")
     add(page)                                                # and when its time is over it leaves by itself
     page.evaluate("document.body.dataset.expires = '1'; document.dispatchEvent(new Event('visibilitychange'))")
-    page.wait_for_url("**/signin")
+    page.wait_for_url("**/signin#ended")
+    page.locator("#message").filter(has_text="Your sign-in has ended").wait_for()
     page.goto("/")                                           # "Sign out" on a page whose passkey is gone leaves it too
     admin("remove", admin("list").strip().splitlines()[-1].split()[0])
     page.click("#sign-out")
-    page.wait_for_url("**/signin")
+    page.wait_for_url("**/signin#ended")
+
+
+def test_a_slow_or_cancelled_sign_in_says_so(device):
+    page = device()
+    page.route("**/api/auth/sign-in/options", lambda route: None)      # the server never answers
+    page.goto("/signin")
+    page.evaluate("AbortSignal.timeout = () => { const c = new AbortController(); setTimeout(() => c.abort(), 700);"
+                  " return c.signal; }")
+    page.click("#sign-in")
+    page.locator("#message").filter(has_text="Signing in").wait_for(timeout=400)
+    page.locator("#message").filter(has_text="did not answer").wait_for()
+    assert page.is_enabled("#sign-in")
+    page.unroute("**/api/auth/sign-in/options")
+    page.click("#sign-in")                                             # no passkey on this phone
+    page.locator("#message").filter(has_text="No passkey was used").wait_for()
+
+
+def test_links_and_buttons_are_big_enough_to_tap(device):
+    page = device()
+    for path in ("/signin", "/enrol"):
+        page.goto(path)
+        for box in page.locator("a, button").all():
+            assert box.bounding_box()["height"] >= 44, path
 
 
 @tc("TC-B-19-29")

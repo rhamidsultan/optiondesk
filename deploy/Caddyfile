@@ -26,9 +26,14 @@ https://{$OD_HOST} {
 		header Content-Type "text/html; charset=utf-8"
 		header Cache-Control no-store
 		respond <<HTML
-			<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-			<title>optiondesk</title><p><b>{$OD_BAR}</b></p>
-			<p>optiondesk is starting or not running. Try again in a minute.</p></html>
+			<!doctype html><html lang="en"><meta charset="utf-8">
+			<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+			<meta name="color-scheme" content="light dark"><title>Not running · optiondesk</title>
+			<body style="margin:0;font:17px/1.45 system-ui,sans-serif">
+			<div role="status" style="background:#1d4ed8;color:#fff;font-weight:600;font-size:14px;padding:calc(8px + env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 8px max(20px,env(safe-area-inset-left))">{$OD_BAR}</div>
+			<main style="box-sizing:border-box;max-width:480px;margin:0 auto;padding:28px 20px"><h1 style="font-size:26px;margin:0 0 8px">Not running</h1>
+			<p>optiondesk is starting or being updated. Try again in a minute.</p>
+			<p><a href="/" style="color:inherit;display:inline-block;padding:12px 0">Try again</a></p></main></html>
 			HTML 503
 	}
 }
