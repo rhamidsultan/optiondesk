@@ -1,0 +1,6 @@
+name,key,value,type,basis,valid_from,valid_to,traded_from,traded_to,source
+index_exchange,NIFTY,NSE,text,trade_date,2023-01-01,,,,NSE circular NSE/FAOP/68747 2025-06-25
+expiry_day_weekly,NIFTY,thursday,text,trade_date,2023-01-01,2025-08-31,,,NSE circular NSE/FAOP/68747 2025-06-25
+expiry_day_weekly,NIFTY,tuesday,text,trade_date,2025-09-01,,,,NSE circular NSE/FAOP/68747 2025-06-25
+expiry_day_monthly,NIFTY,thursday,text,trade_date,2023-01-01,2025-08-31,,,NSE circular NSE/FAOP/68747 2025-06-25
+expiry_day_monthly,NIFTY,tuesday,text,trade_date,2025-09-01,,,,NSE circular NSE/FAOP/68747 2025-06-25

@@ -6,13 +6,17 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - F-01a (#1): `optiondesk.rules` reads rules by trade date, or by contract and trade date, from CSV tables with a source on
   every row; a missing rule raises, nothing is guessed. The tables live in the package (`src/optiondesk/reference_data/rules/`,
   not `reference/rules/`), so the image carries exactly the version it was tested with.
-- F-03 (#3): `optiondesk.calendar`, NSE only: trading days 2023-2026, special sessions and session times. A year without a
-  holiday list raises (2027 is not in yet). Not confirmed, so they raise: cash-market times on 18 May 2024 and 8 Nov 2026.
+- F-03 (#3): `optiondesk.calendar`, NSE only: trading days 2023-2027, special sessions and session times. A year without a
+  holiday list raises (2028 is not in yet). Muhurat on 29 Oct 2027 has no times yet: that day is a plain holiday until NSE gives them. Not confirmed, so they raise: cash-market times on 18 May 2024 and 8 Nov 2026.
   Rows still resting on a news or broker page, not an NSE circular: 22 Jan 2024, most special-session times and the closing
   auction. Normal hours before 2026 cite a 2026 circular. Zerodha's square-off times start on 22 Oct 2026, when they were
   read. BSE is not in yet (needed for Sensex), so #3 stays open for it. The days
   are still to be compared with stored prices (price history, #8-#12).
-- Next, NIFTY only: expiries (#4), lots, strike step and freeze quantity (#2), charges (#5), then a page to
+- F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
+  dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
+  3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
+  Bank Nifty and Sensex have no rows yet, so they raise; #4 stays open for them.
+- Next, NIFTY only: lots, strike step and freeze quantity (#2), charges (#5), then a page to
   look them up.
 
 ## Phone access and sign-in (27 Dec 2026)

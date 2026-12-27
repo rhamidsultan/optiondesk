@@ -71,7 +71,7 @@ def test_square_off_has_a_source_and_no_guess(make):
 
 @tc("TC-F-03-4")
 def test_a_year_or_exchange_without_a_list_is_not_open():
-    for exchange, d in (("NSE", "2027-01-04"), ("NSE", "2022-12-30"), ("BSE", "2026-01-16")):
+    for exchange, d in (("NSE", "2028-01-04"), ("NSE", "2022-12-30"), ("BSE", "2026-01-16")):
         for ask in (lambda e, d: cal.is_trading(e, d), lambda e, d: cal.session(e, "FO", d)):
             with pytest.raises(RuleMissing):
                 ask(exchange, D(d))
@@ -93,20 +93,20 @@ def test_special_sessions():
 
 def test_every_day_has_an_answer_and_the_counts_are_right():
     day, days = D("2023-01-01"), {}
-    while day.year < 2027:
+    while day.year < 2028:
         if cal.is_trading("NSE", day):
             days[day.year] = days.get(day.year, 0) + 1
             assert cal.session("NSE", "FO", day).open < cal.session("NSE", "FO", day).close
         day += timedelta(days=1)
-    # weekdays - weekday holidays + special days: 260-15+1, 262-17+4, 261-14+2, 261-16+2
-    assert days == {2023: 246, 2024: 249, 2025: 249, 2026: 247}
+    # weekdays - weekday holidays + special days: 260-15+1, 262-17+4, 261-14+2, 261-16+2, 261-10
+    assert days == {2023: 246, 2024: 249, 2025: 249, 2026: 247, 2027: 251}
 
 
 def test_a_muhurat_day_is_a_holiday_and_a_trading_day():
     assert cal.is_holiday("NSE", D("2025-10-21")) and cal.is_trading("NSE", D("2025-10-21"))
     assert not cal.is_holiday("NSE", D("2025-10-20"))
     with pytest.raises(RuleMissing):
-        cal.is_holiday("NSE", D("2027-01-26"))
+        cal.is_holiday("NSE", D("2028-01-26"))
 
 
 def test_previous_trading_day_skips_holidays_and_weekends():
@@ -135,7 +135,7 @@ def test_a_wrong_table_stops_the_load(make, tables, says):
 
 
 def test_square_off_needs_an_ordinary_session():
-    for d, error in (("2026-12-25", cal.NotTradingDay), ("2026-11-08", RuleMissing), ("2027-01-04", RuleMissing)):
+    for d, error in (("2026-12-25", cal.NotTradingDay), ("2026-11-08", RuleMissing), ("2028-01-04", RuleMissing)):
         with pytest.raises(error):
             cal.square_off("zerodha", "FO", D(d))
     assert cal.square_off("zerodha", "FO", D("2026-12-24")).value == T("15:26")
