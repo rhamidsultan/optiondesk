@@ -95,7 +95,9 @@ def test_the_values_in_the_circulars(g):
 
 @tc("TC-F-02a-5")
 def test_both_sides_of_every_change_are_in_the_golden_file():
+    """For a lot: the first and last contract of every row, and the first and last trade date of its window."""
     lines = {(g["name"], g["expiry"], g["on"]) for g in GOLDEN}
+    contracts = [e.date for e in expiries("NIFTY", on=D("2023-01-02"), horizon_days=(END - D("2023-01-02")).days)]
     missing = []
     for r in SHIPPED:
         first, last = r["valid_from"], D(r["valid_to"]) if r["valid_to"] else END
@@ -105,13 +107,19 @@ def test_both_sides_of_every_change_are_in_the_golden_file():
                 days.append(calendar.previous_trading_day("NSE", last + timedelta(days=1)))
             missing += [(r["name"], str(d)) for d in days if (r["name"], "", str(d)) not in lines]
             continue
-        inside = [ln for ln in lines if ln[0] == "lot_size" and first <= D(ln[1]) <= last]
-        for edge in (r["traded_from"], r["traded_to"]):
-            if edge and edge != "2024-12-27" and not any(on == edge for _, _, on in inside):
-                missing.append(("lot_size", str(first), edge))
-        if not any((r["traded_from"] or "0") <= on <= (r["traded_to"] or "9") for _, _, on in inside):
-            missing.append(("lot_size", str(first)))
+        inside = [(expiry, on) for name, expiry, on in lines if name == "lot_size" and first <= D(expiry) <= last
+                  and (r["traded_from"] or "0") <= on <= (r["traded_to"] or "9")]
+        row = [d for d in contracts if first <= d <= last]
+        edges = [row[0], row[-1]] if r["valid_to"] else [row[0]]
+        missing += [("lot_size", str(first), str(d)) for d in edges if str(d) not in {expiry for expiry, _ in inside}]
+        missing += [("lot_size", str(first), edge) for edge in (r["traded_from"], r["traded_to"])
+                    if edge and edge not in {on for _, on in inside}]
     assert not missing
+
+
+def test_a_lot_is_not_known_before_nse_announced_it():
+    with pytest.raises(RuleMissing):  # 26 Mar 2026: the old Thursday of a quarterly that still had 75 that day
+        lot_size("NIFTY", expiry=D("2026-03-26"), on=D("2025-07-01"))
 
 
 @tc("TC-F-02a-7")

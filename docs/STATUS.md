@@ -18,7 +18,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   Bank Nifty and Sensex have no rows yet, so they raise; #4 stays open for them.
 - F-02a (#2): `optiondesk.contracts` gives NIFTY's lot size (by contract and trade date), strike step (50, weekly and
   monthly contracts) and freeze quantity (units in one order) from 2023. Every row cites an NSE circular; the golden file
-  holds the circulars' values. Not compared with NSE's daily contract files, which this workspace cannot reach.
+  holds the circulars' values. The 30 Jan 2025 monthly kept lot 25 to its expiry (NSE/FAOP/64625); issue #2 first said it
+  changed. The strike step before 23 June 2023 rests on that day's circular. Not compared with NSE's daily contract files, which this workspace cannot reach.
 - Next, NIFTY only: charges (#5), then a page to look all of this up.
 
 ## Phone access and sign-in (27 Dec 2026)
