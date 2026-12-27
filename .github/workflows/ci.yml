@@ -15,9 +15,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: No secrets, account data, market data or server addresses
         run: python3 tools/check_no_secrets.py
+
+      - name: Main's secret scan too (a PR cannot weaken its own scanner)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --depth=1 origin main
+          mkdir -p /tmp/main-scan
+          for f in tools/check_no_secrets.py tools/secret_patterns.txt; do
+            git show "FETCH_HEAD:$f" > "/tmp/main-scan/${f##*/}" 2>/dev/null || rm -f "/tmp/main-scan/${f##*/}"
+          done
+          if [ -f /tmp/main-scan/check_no_secrets.py ]; then python3 /tmp/main-scan/check_no_secrets.py; fi
 
       - name: PR title names its PBI
         if: github.event_name == 'pull_request'
