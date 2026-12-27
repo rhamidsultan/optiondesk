@@ -204,3 +204,10 @@ def test_the_block_is_loaded_at_boot_before_docker():
 
 def test_a_container_that_cannot_start_reaches_the_rollback():
     assert 'if start "$REF" && smoke "$REF"' in DEPLOY.read_text()
+
+
+def test_a_server_opens_443_on_every_address_unless_ci_says_otherwise():
+    text = (ROOT / "deploy" / "compose.server.yaml").read_text()
+    assert [ln.strip() for ln in text.splitlines() if ":443" in ln and "- " in ln] == ['- "${OD_WEB_PORT:-443}:443"']
+    for script in (DEPLOY, PROVISION, ROOT / "deploy" / "passkey.sh"):
+        assert "OD_WEB_PORT" not in script.read_text(), script.name

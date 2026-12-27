@@ -4,6 +4,7 @@
 # asks for a sign-in.
 #   OD_HOST   the server's web address, from /etc/optiondesk/host
 #   OD_TLS    acme (default) or internal (CI)
+#   OD_WEB_PORT  443 on every address (default); CI uses 127.0.0.1:443 where GitHub's own program holds 127.0.0.2:443
 services:
   app:
     environment:
@@ -27,7 +28,7 @@ services:
       - /tmp
     networks: [front]
     ports:
-      - "443:443"
+      - "${OD_WEB_PORT:-443}:443"
     read_only: true
     security_opt:
       - no-new-privileges:true
