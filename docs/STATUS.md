@@ -2,7 +2,15 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Market rules (27 Dec 2026)
+- F-01a (#1): `optiondesk.rules` reads rules by trade date, or by contract and trade date, from CSV tables with a source on
+  every row; a missing rule raises, nothing is guessed. The tables live in the package (`src/optiondesk/reference_data/rules/`,
+  not `reference/rules/`), so the image carries exactly the version it was tested with. No real rows yet.
+- Next, NIFTY only: calendar (#3), expiries (#4), lots, strike step and freeze quantity (#2), charges (#5), then a page to
+  look them up.
+
 ## Phone access and sign-in (27 Dec 2026)
+- 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).
 - B-19 (#42), the first product function: `src/optiondesk/auth` (passkeys, sessions, links, limits, in Postgres) and the
   sign-in, add-device and first pages. Everything is closed unless listed in `OPEN` (`web/app.py`).
 - Server: a Caddy container is the only public door (443). `deploy/passkey.sh` adds, lists and removes devices.

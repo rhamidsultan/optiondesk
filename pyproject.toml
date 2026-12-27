@@ -34,4 +34,5 @@ mypy_path = "src"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"optiondesk" = ["reference_data/**/*.csv"]
 "optiondesk.web" = ["static/*"]
