@@ -7,9 +7,10 @@ The weekday comes from the rule in force on the day the contract is due; the las
 expiry, the others are weekly. An expiry due on a holiday moves to the trading day before it, and a holiday with a
 Muhurat session is still a holiday.
 
-These are the dates on which contracts did expire. A holiday or rule announced later is already in them: asked about
-1 July 2025, the answer has 2 Sep 2025, although that contract was then still listed for Thursday 4 Sep. They are worked
-out, not read from the exchange, so a date here does not say the contract was already listed on that day.
+These are the dates on which contracts did expire, or are due to by today's rules and holidays. A change announced later
+is already in them: the June 2023 contract was due on 29 June until that became a holiday, and is 28 June here for any
+earlier day too (`due` keeps the day by the rule). They are worked out, not read from the exchange, so a date here does
+not say the contract was already listed on that day.
 """
 from __future__ import annotations
 
@@ -51,9 +52,34 @@ def _moved(days: Calendar, exchange: str, due: date) -> date:
     return day
 
 
+def _may_be_open(days: Calendar, exchange: str, day: date) -> bool:
+    try:
+        return days.is_trading(exchange, day) and not days.is_holiday(exchange, day)
+    except RuleMissing:
+        return day.weekday() < 5
+
+
+def _one_monthly(table: Rules, index: str, day: date) -> None:
+    """A weekday that changes in the last week of a month could give that month no monthly expiry, or two."""
+    last = (day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    week = [last - timedelta(days=n) for n in range(7)]
+    try:
+        if any(table.get("expiry_day_monthly", index, on=d) == NONE for d in week):
+            return
+        count = sum(_falls_due(table, "monthly", index, d) for d in week)
+    except RuleMissing:
+        return  # the rule starts or stops here; the days without one raise when they are asked for
+    if count != 1:
+        raise TableError(f"expiry_day_monthly/{index} changes in the last week of {day:%Y-%m}, "
+                         f"which then has {count} monthly expiries")
+
+
 def _due(table: Rules, index: str, day: date, end: date) -> Iterator[tuple[str, date]]:
+    month = None
     while day <= end:
-        # monthly = the last one of its month; a rule that changes within a month would need a row saying so
+        if month != (day.year, day.month):
+            month = day.year, day.month
+            _one_monthly(table, index, day)
         if _falls_due(table, "monthly", index, day) and (day + WEEK).month != day.month:
             yield "monthly", day
         elif _falls_due(table, "weekly", index, day):
@@ -78,8 +104,8 @@ def expiries(index: str, *, on: date, horizon_days: int = 90, table: Rules | Non
             day = _moved(days, exchange, due)
         except RuleMissing:
             between = (end + timedelta(days=n) for n in range(1, (due - end).days))
-            if any(d.weekday() < 5 for d in between):
-                continue  # next year's list is not out; it would have to skip every working day in between
+            if any(_may_be_open(days, exchange, d) for d in between):
+                continue  # next year's list is not out; the expiry would have to skip every working day in between
             raise
         if on <= day <= end:
             other = found.setdefault(day, Expiry(day, kind, due))

@@ -13,8 +13,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   read. BSE is not in yet (needed for Sensex), so #3 stays open for it. The days
   are still to be compared with stored prices (price history, #8-#12).
 - F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
-  dates are those on which contracts did expire, worked out and not read from the exchange; comparing them with real option
-  files comes with price history. Bank Nifty and Sensex have no rows yet, so they raise; #4 stays open for them.
+  dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
+  3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
+  Bank Nifty and Sensex have no rows yet, so they raise; #4 stays open for them.
 - Next, NIFTY only: lots, strike step and freeze quantity (#2), charges (#5), then a page to
   look them up.
 

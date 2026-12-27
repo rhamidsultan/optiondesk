@@ -129,6 +129,16 @@ def test_wrong_questions_and_rows_are_refused(ask):
         ask("2025-06-01", 20, weekly="Tuesday")
 
 
+@pytest.mark.parametrize("old, new, count", [("thursday", "tuesday", 0), ("tuesday", "thursday", 2)])
+def test_a_change_in_the_last_week_of_a_month_is_refused(ask, old, new, count):
+    rows = ["expiry_day_weekly,IDX,none,text,trade_date,2025-01-01,,,,s",
+            f"expiry_day_monthly,IDX,{old},text,trade_date,2025-01-01,2025-06-24,,,s",
+            f"expiry_day_monthly,IDX,{new},text,trade_date,2025-06-25,,,,s"]
+    with pytest.raises(TableError, match=f"2025-06, which then has {count} monthly"):
+        ask("2025-06-26", 3, rows=rows)
+    assert len(ask("2025-03-01", 60, rows=rows)) == 2
+
+
 def test_two_contracts_never_share_a_date(ask):
     week = tuple(str(D("2025-06-04") + timedelta(days=n)) for n in (0, 1, 2, 5, 6))
     with pytest.raises(TableError, match="both expire"):
