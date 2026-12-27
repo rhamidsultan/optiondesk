@@ -217,6 +217,9 @@ jobs:
       - name: The block loads with IPv4 addresses only, and again at boot before Docker (AC6)
         run: |
           mkdir -p /tmp/v4 && printf '#!/bin/bash\necho "203.0.113.7 STREAM x"\n' > /tmp/v4/getent && chmod +x /tmp/v4/getent
+          # the refresh timer writes the same table with the real addresses, sometimes right after the next line
+          sudo systemctl stop optiondesk-egress-block.timer
+          while [ "$(systemctl show -p ActiveState --value optiondesk-egress-block.service)" = activating ]; do sleep 1; done
           sudo env PATH="/tmp/v4:$PATH" OD_EGRESS_STATE=/tmp/v4/state/a deploy/egress-block.sh
           sudo nft list table inet optiondesk_egress | grep 203.0.113.7
           # as after a reboot: the table is gone and the boot service brings it back
@@ -225,6 +228,7 @@ jobs:
           systemctl show -p Before optiondesk-egress-block.service | grep docker.service
           sudo systemctl start optiondesk-egress-block.service
           sudo nft list table inet optiondesk_egress >/dev/null
+          sudo systemctl start optiondesk-egress-block.timer
 
       - name: This runner's web address, and a software phone
         run: |
