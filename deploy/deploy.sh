@@ -65,6 +65,8 @@ PREVIOUS=""
 
 start() {  # the public door is shut first, and opened again only by publish
   export OD_IMAGE="$1"  # every later compose call needs it
+  # the newest web server, fetched while the old one still runs; without it the copy that is here is used
+  compose pull -q proxy || echo "deploy: could not fetch a newer web server image; using the one on this server" >&2
   compose rm -sf proxy >/dev/null 2>&1 || return 1
   compose up -d --remove-orphans db app
 }
@@ -82,7 +84,7 @@ publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachabl
   if [ "$code" != 421 ]; then
     echo "deploy: this version has no sign-in, so it stays closed to the outside"; return 0
   fi
-  compose up -d --no-deps --pull always proxy || return 3
+  compose up -d --no-deps proxy || { echo "deploy: the web server did not start" >&2; return 4; }
   [ "$OD_TLS" = internal ] && tls=(-k)
   deadline=$((SECONDS + ${OD_CERT_SECONDS:-120}))
   until [ "$(curl -s "${tls[@]}" --max-time 5 --resolve "$OD_HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
