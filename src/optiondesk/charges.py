@@ -25,7 +25,7 @@ Trade = tuple[Decimal, int]  # price in rupees, units (not lots)
 
 @dataclass(frozen=True)
 class Order:
-    """One executed order, as sent to the exchange. Its part fills belong together: brokerage is per order, not per fill.
+    """One executed order, as sent to the exchange. Its part fills belong together: brokerage is per order, not fill.
     A size above the freeze quantity goes out as several orders, each with its own brokerage: pass each one here."""
     segment: str  # NFO
     side: str  # buy or sell
