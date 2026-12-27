@@ -5,7 +5,7 @@
     expiry_charges("NFO", "long", d, intrinsic=Decimal("40"), quantity=65).total
 
 Every part is worked out exactly and rounded half-up to a whole paisa once per order. A Zerodha contract note rounds
-STT and stamp duty to whole rupees, so a day's note can differ from the sum of its orders by up to about a rupee.
+STT and stamp duty to whole rupees, so it can differ a little from the sum of its orders.
 Rates are in the tables as percentages, the way the sources print them. A segment or date without rates raises
 RuleMissing: nothing is ever free by mistake. BFO (Sensex) has no rates yet.
 """
@@ -25,7 +25,8 @@ Trade = tuple[Decimal, int]  # price in rupees, units (not lots)
 
 @dataclass(frozen=True)
 class Order:
-    """One executed order. Its part fills belong together: brokerage is per order, not per fill."""
+    """One executed order, as sent to the exchange. Its part fills belong together: brokerage is per order, not per fill.
+    A size above the freeze quantity goes out as several orders, each with its own brokerage: pass each one here."""
     segment: str  # NFO
     side: str  # buy or sell
     on: date
