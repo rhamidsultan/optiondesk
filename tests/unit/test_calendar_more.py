@@ -96,7 +96,7 @@ def test_square_off_changes_on_the_day_and_raises_before(make):
 
 @tc("TC-F-03-4")
 def test_only_the_listed_years_answer_and_a_weekend_is_no_exception():
-    for d in ("2022-12-31", "2027-01-01", "2027-01-02", "2027-01-26"):
+    for d in ("2022-12-31", "2028-01-01", "2028-01-02", "2028-01-26"):
         with pytest.raises(RuleMissing):
             cal.is_trading("NSE", D(d))
         with pytest.raises(RuleMissing):
@@ -184,9 +184,9 @@ def test_a_malformed_table_stops_the_load(make, tables):
 def test_year_edges():
     assert cal.previous_trading_day("NSE", D("2024-01-01")) == D("2023-12-29")
     assert cal.previous_trading_day("NSE", D("2026-12-28")) == D("2026-12-24")
-    assert cal.previous_trading_day("NSE", D("2027-01-01")) == D("2026-12-31")
+    assert cal.previous_trading_day("NSE", D("2028-01-01")) == D("2027-12-31")
     with pytest.raises(RuleMissing):
-        cal.previous_trading_day("NSE", D("2027-01-02"))
+        cal.previous_trading_day("NSE", D("2028-01-02"))
 
 
 def test_a_time_or_text_is_not_a_day():

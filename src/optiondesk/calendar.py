@@ -130,6 +130,11 @@ class Calendar:
         self.is_trading(exchange, day)  # refuses a day it cannot know about
         return (exchange, day) in self._holidays
 
+    def is_muhurat(self, exchange: str, day: date) -> bool:
+        """An hour of Diwali trading, on a holiday or a weekend; no contract expires in it."""
+        self.is_trading(exchange, day)
+        return self._kind.get((exchange, day)) == "muhurat"
+
     def session(self, exchange: str, segment: str, day: date) -> Session:
         if segment not in SEGMENTS:
             raise ValueError(f"segment must be one of {', '.join(SEGMENTS)}, not {segment!r}")
