@@ -12,12 +12,15 @@ and the host firewall rejects every connection to the broker, from the host and 
    git clone https://github.com/rhamidsultan/optiondesk.git && cd optiondesk
    sudo deploy/provision.sh --env staging
    ```
-   It refuses to finish if any `KITE_*` variable is set or the env file mentions one, and it checks that
-   `https://api.kite.trade` cannot be reached.
+   It refuses to finish if any `KITE_*` variable is set or the env file mentions one, and it proves that
+   `api.kite.trade` and `kite.zerodha.com` refuse connections. The block is loaded again at every start, before Docker.
 3. **TC-S0-06-3 (AC5, manual):** open the Kite developer console → your app → whitelisted IPs, and check that the
    staging static IP is **not** listed. Record the date and result in `docs/STATUS.md`.
 
 ## Deploy a release candidate (each Friday)
+The first time only: the image must be public, so the server needs no GitHub token (GitHub › your profile › Packages ›
+`optiondesk` › Package settings › Change visibility).
+
 ```sh
 cd optiondesk && git fetch --tags && git checkout v0.1.0-rc.1
 sudo deploy/deploy.sh 0.1.0-rc.1

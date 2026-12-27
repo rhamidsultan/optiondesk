@@ -11,6 +11,8 @@ ENV_NAME=""
 DRY=0
 ETC=/etc/optiondesk
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091
+. "$HERE/lib.sh"
 
 die() { echo "provision: $*" >&2; exit 1; }
 
@@ -27,7 +29,7 @@ done
 if [ "$ETC" != /etc/optiondesk ] && [ "$DRY" -ne 1 ]; then die "--etc-dir is only allowed with --dry-run"; fi
 
 # 1. No broker credentials anywhere this server can see them.
-if grep -q '^KITE_' <<<"$(compgen -e)"; then die "a KITE_* variable is set in this shell; staging must never hold broker credentials"; fi
+if kite_env_present; then die "a KITE_* variable is set in this shell; staging must never hold broker credentials"; fi
 if [ -e "$ETC/env" ]; then
   [ -f "$ETC/env" ] && [ ! -L "$ETC/env" ] || die "$ETC/env is not a regular file"
   if grep -qE '^[[:space:]]*(export[[:space:]]+)?KITE_' "$ETC/env"; then die "$ETC/env contains a KITE_* line"; fi
@@ -40,7 +42,7 @@ provision (dry run): checks passed. Would:
   - install docker, the compose plugin, nftables and curl if missing
   - write $ETC/env (root:root 0644) with OD_ENV=staging, and $ETC/db_password (root:root 0600) if missing
   - install the broker egress block (nftables table inet optiondesk_egress, refreshed every 10 min)
-  - check that https://api.kite.trade cannot be reached from this host
+  - check that api.kite.trade and kite.zerodha.com refuse connections from this host
 PLAN
   exit 0
 fi
@@ -54,8 +56,8 @@ docker compose version >/dev/null 2>&1 || need+=(docker-compose-v2)
 command -v nft >/dev/null || need+=(nftables)
 command -v curl >/dev/null || need+=(curl)
 if [ ${#need[@]} -gt 0 ]; then
-  DEBIAN_FRONTEND=noninteractive apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${need[@]}"
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "${need[@]}"
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 
@@ -77,9 +79,12 @@ cat > /etc/systemd/system/optiondesk-egress-block.service <<UNIT
 Description=optiondesk: reject connections to the broker (staging can never trade)
 After=network-online.target
 Wants=network-online.target
+Before=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/optiondesk-egress-block
+[Install]
+WantedBy=multi-user.target
 UNIT
 cat > /etc/systemd/system/optiondesk-egress-block.timer <<UNIT
 [Unit]
@@ -91,11 +96,12 @@ OnUnitActiveSec=10min
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
+systemctl enable optiondesk-egress-block.service >/dev/null  # at boot, before Docker starts any container
 systemctl enable --now optiondesk-egress-block.timer >/dev/null
 /usr/local/sbin/optiondesk-egress-block
 
 # 5. Prove it, and re-check the file we wrote.
-if curl -s --max-time 5 -o /dev/null https://api.kite.trade; then die "https://api.kite.trade is reachable from this host"; fi
+host_blocked || die "the broker block is not proven; this server is not ready"
 grep -qx 'OD_ENV=staging' "$ETC/env" || die "$ETC/env does not say OD_ENV=staging"
 if grep -q 'KITE_' "$ETC/env"; then die "$ETC/env mentions KITE_"; fi
 echo "provision: staging ready. Next: sudo deploy/deploy.sh <version>"

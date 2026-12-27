@@ -14,27 +14,31 @@ touch "$STATE"
 exec 9>"$STATE.lock"
 flock -w 60 9
 
-for h in "${HOSTS[@]}"; do
-  getent ahosts "$h" | awk '{print $1}' >> "$STATE" || true
+for h in "${HOSTS[@]}"; do   # one "address host" line each
+  getent ahosts "$h" | awk -v h="$h" '{print $1, h}' >> "$STATE" || true
 done
 # keep only real unicast addresses (never 0.0.0.0, ::, or a loopback someone put in /etc/hosts)
-grep -vE '^(0\.0\.0\.0|::|127\.|::1$)' "$STATE" | sort -u > "$STATE.new" || true
+grep -vE '^(0\.0\.0\.0|::|127\.[0-9.]*|::1) ' "$STATE" | sort -u > "$STATE.new" || true
 mv -f "$STATE.new" "$STATE"
 
-v4=$(grep -E '^[0-9]+(\.[0-9]+){3}$' "$STATE" | paste -sd, - || true)
-v6=$(grep ':' "$STATE" | paste -sd, - || true)
-[ -n "$v4$v6" ] || { echo "egress-block: no broker address known; cannot prove the block" >&2; exit 1; }
+for h in api.kite.trade kite.zerodha.com; do
+  grep -q " $h\$" "$STATE" || { echo "egress-block: no address known for $h; cannot prove the block" >&2; exit 1; }
+done
+v4=$(awk '$1 !~ /:/{print $1}' "$STATE" | sort -u | paste -sd, -)
+v6=$(awk '$1 ~ /:/{print $1}' "$STATE" | sort -u | paste -sd, -)
+el4=""; [ -z "$v4" ] || el4="elements = { $v4 }"
+el6=""; [ -z "$v6" ] || el6="elements = { $v6 }"
 
 {
   echo "table inet optiondesk_egress"
   echo "delete table inet optiondesk_egress"
   echo "table inet optiondesk_egress {"
-  echo "  set broker4 { type ipv4_addr; ${v4:+elements = { $v4 }} }"
-  echo "  set broker6 { type ipv6_addr; ${v6:+elements = { $v6 }} }"
+  echo "  set broker4 { type ipv4_addr; $el4 }"
+  echo "  set broker6 { type ipv6_addr; $el6 }"
   # output: the host itself; forward: every container (runs before Docker's own forward rules)
   echo "  chain output  { type filter hook output  priority -10; policy accept; ip daddr @broker4 reject; ip6 daddr @broker6 reject; }"
   echo "  chain forward { type filter hook forward priority -10; policy accept; ip daddr @broker4 reject; ip6 daddr @broker6 reject; }"
   echo "}"
 } | nft -f -
 
-echo "egress-block: $(wc -l < "$STATE") broker addresses rejected"
+echo "egress-block: $(awk '{print $1}' "$STATE" | sort -u | wc -l) broker addresses rejected"

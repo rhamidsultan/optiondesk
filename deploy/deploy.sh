@@ -9,12 +9,13 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC1091
+. "$HERE/lib.sh"
 IMAGE=ghcr.io/rhamidsultan/optiondesk
 ETC=/etc/optiondesk
 STATE=/var/lib/optiondesk/deployed
 PORT=8000
 HEALTH_SECONDS=${OD_HEALTH_SECONDS:-60}
-BROKER_URL=https://api.kite.trade
 
 die() { echo "deploy: $*" >&2; exit 1; }
 
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: deploy.sh X.Y.Z[-rc.N] [--image REPO]"
 [[ "$IMAGE" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] || die "bad --image $IMAGE"
-if grep -q '^KITE_' <<<"$(compgen -e)"; then die "a KITE_* variable is set in this shell"; fi
+if kite_env_present; then die "a KITE_* variable is set in this shell"; fi
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
 
 # The server must be staging, provisioned by provision.sh, with the broker blocked.
@@ -61,7 +62,7 @@ PREVIOUS=""
 start() { export OD_IMAGE="$1"; compose up -d --remove-orphans; }  # every later compose call needs OD_IMAGE
 
 smoke() {  # smoke <ref> <version> <commit>
-  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs
+  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id ids
   until [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)" = 200 ]; do
     [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: /health not 200 within ${HEALTH_SECONDS}s"; return 1; }
     sleep 1
@@ -72,22 +73,22 @@ smoke() {  # smoke <ref> <version> <commit>
   app=$(compose ps -q app)
   [ "$(docker inspect -f '{{.Image}}' "$app")" = "$(docker image inspect -f '{{.Id}}' "$1")" ] \
     || { echo "smoke: the app is not running $1"; return 1; }
-  for id in $(compose ps -q); do
+  ids=$(compose ps -q)
+  [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "smoke: expected 2 running containers"; return 1; }
+  for id in $ids; do
     envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
     [ -n "$envs" ] || { echo "smoke: cannot read the environment of $id"; return 1; }
     if grep -q '^KITE_' <<<"$envs"; then echo "smoke: KITE_* in container $id"; return 1; fi
   done
   compose exec -T app python -m optiondesk.broker.guard_check || { echo "smoke: broker guard check failed"; return 1; }
-  if curl -s --max-time 5 -o /dev/null "$BROKER_URL"; then echo "smoke: the host can reach the broker"; return 1; fi
-  if compose exec -T app python -c "import urllib.request as u; u.urlopen('$BROKER_URL', timeout=5)" 2>/dev/null; then
-    echo "smoke: the app container can reach the broker"; return 1
-  fi
+  host_blocked || { echo "smoke: the broker block is not proven on the host"; return 1; }
+  compose exec -T app python -c "$CONTAINER_PROBE" "${BROKER_HOSTS[@]}" \
+    || { echo "smoke: the broker block is not proven in the app container"; return 1; }
   echo "smoke: ok ($2, ${3:0:12}, staging, broker unreachable, 9 broker calls refused)"
 }
 
 echo "deploy: $REF ($BUILT_VERSION, ${BUILT_COMMIT:0:12})"
-start "$REF"
-if smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
+if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   install -d -m 0755 "$(dirname "$STATE")"
   printf '%s\n' "$REF" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
   echo "deploy: staging now runs $VERSION"
@@ -97,7 +98,7 @@ fi
 compose logs --no-color --tail 200 app >&2 || true
 if [ -n "$PREVIOUS" ]; then
   echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
-  start "$PREVIOUS"
+  start "$PREVIOUS" || echo "deploy: WARNING the previous version did not start cleanly" >&2
   prev_version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PREVIOUS")
   prev_commit=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PREVIOUS")
   smoke "$PREVIOUS" "$prev_version" "$prev_commit" >&2 || echo "deploy: WARNING the previous version also fails its smoke check" >&2

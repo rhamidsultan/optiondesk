@@ -192,10 +192,25 @@ jobs:
 
       - name: Provision this runner as staging (AC1, AC6)
         run: |
+          # a Kite key in the caller's shell is refused although sudo hides it from the script (AC1)
+          if KITE_API_KEY=not-a-key sudo deploy/provision.sh --env staging; then echo "::error::KITE_* accepted"; exit 1; fi
+          [ ! -e /etc/optiondesk/env ]
           sudo deploy/provision.sh --env staging
           [ "$(stat -c '%U:%G:%a' /etc/optiondesk/env)" = "root:root:644" ]
           sudo grep -qx 'OD_ENV=staging' /etc/optiondesk/env
           if curl -s --max-time 5 -o /dev/null https://api.kite.trade; then echo "::error::broker reachable"; exit 1; fi
+
+      - name: The block loads with IPv4 addresses only, and again at boot before Docker (AC6)
+        run: |
+          mkdir -p /tmp/v4 && printf '#!/bin/bash\necho "203.0.113.7 STREAM x"\n' > /tmp/v4/getent && chmod +x /tmp/v4/getent
+          sudo env PATH="/tmp/v4:$PATH" OD_EGRESS_STATE=/tmp/v4/state/a deploy/egress-block.sh
+          sudo nft list table inet optiondesk_egress | grep 203.0.113.7
+          # as after a reboot: the table is gone and the boot service brings it back
+          sudo nft delete table inet optiondesk_egress
+          systemctl is-enabled optiondesk-egress-block.service
+          systemctl show -p Before optiondesk-egress-block.service | grep docker.service
+          sudo systemctl start optiondesk-egress-block.service
+          sudo nft list table inet optiondesk_egress >/dev/null
 
       - name: Local registry with a good rc and a broken rc
         run: |
@@ -206,11 +221,17 @@ jobs:
           printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.2\nCMD ["python", "-c", "import time; time.sleep(3600)"]\n' \
             "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.2" -
           docker push -q "$REPO:0.0.1-rc.2"
-          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" >/dev/null  # deploy.sh must pull them itself
+          printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.3\nCMD ["/no-such-program"]\n' \
+            "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.3" -
+          docker push -q "$REPO:0.0.1-rc.3"
+          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" "$REPO:0.0.1-rc.3" >/dev/null  # deploy.sh must pull them itself
 
       - name: A broken rc on a first deploy leaves nothing running (AC3)
         run: |
-          if sudo deploy/deploy.sh 0.0.1-rc.2 --image "$REPO"; then echo "::error::the broken rc was accepted"; exit 1; fi
+          for v in 0.0.1-rc.2 0.0.1-rc.3; do   # one never answers, one cannot start at all
+            if sudo deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+            [ -z "$(docker ps -q --filter label=com.docker.compose.project=optiondesk)" ]
+          done
           [ -z "$(docker ps -q --filter label=com.docker.compose.project=optiondesk)" ]
           sudo test ! -e /var/lib/optiondesk/deployed
 
@@ -231,7 +252,9 @@ jobs:
 
       - name: A broken rc after a good one rolls back to the good one (AC3)
         run: |
-          if sudo deploy/deploy.sh 0.0.1-rc.2 --image "$REPO"; then echo "::error::the broken rc was accepted"; exit 1; fi
+          for v in 0.0.1-rc.2 0.0.1-rc.3; do
+            if sudo deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+          done
           [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$GOOD" ]
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
           [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$GOOD" ]

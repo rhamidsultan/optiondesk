@@ -59,7 +59,7 @@ Claude sessions cannot change repo settings, so the owner runs this on the Mac:
 
 ```sh
 gh api -X PUT repos/rhamidsultan/optiondesk/branches/main/protection --input - <<'EOF'
-{"required_status_checks": {"strict": true, "contexts": ["checks"]},
+{"required_status_checks": {"strict": true, "contexts": ["checks", "test-env", "staging-sim"]},
  "enforce_admins": true,
  "required_pull_request_reviews": {"required_approving_review_count": 0},
  "required_linear_history": true, "allow_force_pushes": false, "allow_deletions": false,
