@@ -55,3 +55,21 @@ for host in sys.argv[1:]:
         sys.exit(f"{host}: no address refused the connection")
 print("blocked")
 '
+
+# Print this server's web address and remember it: passkeys are tied to it, so it must not change by itself.
+# First use: <public-ip-with-dashes>.sslip.io, from the cloud's own metadata.
+server_host() {  # server_host <etc dir>
+  local file=$1/host host ip token
+  if [ ! -s "$file" ]; then
+    token=$(curl -s --max-time 5 -X PUT http://169.254.169.254/latest/api/token \
+              -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
+    ip=$(curl -s --max-time 5 -H "X-aws-ec2-metadata-token: $token" \
+           http://169.254.169.254/latest/meta-data/public-ipv4 || true)
+    [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "cannot find this server's public address; write its web address into $file" >&2; return 1; }
+    printf '%s.sslip.io\n' "${ip//./-}" > "$file.tmp" && chmod 0644 "$file.tmp" && mv -f "$file.tmp" "$file"
+  fi
+  host=$(cat "$file")
+  [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] \
+    || { echo "$file does not hold a web address" >&2; return 1; }
+  printf '%s\n' "$host"
+}

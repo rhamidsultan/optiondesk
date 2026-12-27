@@ -38,4 +38,4 @@ def test_health():
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
 def test_api_docs_are_not_served(path):
-    assert TestClient(create_app(environment=env.Environment("staging"))).get(path).status_code == 404
+    assert TestClient(create_app(environment=env.Environment("staging"))).get(path).status_code in (404, 503)

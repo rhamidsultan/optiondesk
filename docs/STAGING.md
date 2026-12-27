@@ -5,8 +5,8 @@ token ever goes there, `/etc/optiondesk/env` says `OD_ENV=staging`, the broker g
 and the host firewall rejects every connection to the broker, from the host and from containers.
 
 ## Set it up once (owner, Mac + AWS console)
-1. Lightsail: Ubuntu 24.04, 2 GB RAM, attach a **static IP**. Open only SSH (22) to your own IP. The app listens on
-   127.0.0.1:8000; reach it with `ssh -L 8000:127.0.0.1:8000 ubuntu@<static-ip>` (no public port).
+1. Lightsail: Ubuntu 24.04, 2 GB RAM, attach a **static IP** before the first deploy: the web address is made from it,
+   and passkeys are tied to that address. Firewall: SSH (22) and HTTPS (443) only; remove HTTP (80).
 2. On the server:
    ```sh
    git clone https://github.com/rhamidsultan/optiondesk.git && cd optiondesk
@@ -30,8 +30,29 @@ sudo deploy/deploy.sh 0.1.0-rc.1
 and that the broker is unreachable from the host and from the app container. If any check fails it restarts the
 previous version (on a first deploy it stops everything) and exits non-zero. It never deletes data.
 
+## Open it on a phone (B-19, #42)
+`deploy.sh` prints the address, `https://<your-ip-with-dashes>.sslip.io` (kept in `/etc/optiondesk/host`). It opens port 443
+only for a version that asks for a sign-in, with a certificate that renews itself. Exit code 3 means: the version runs,
+but there is no certificate yet; open port 443 in Lightsail and run the same command again.
+
+```sh
+cd ~/optiondesk
+sudo deploy/passkey.sh add          # one link, for one device, for 15 minutes: open it on the phone, tap Add this device
+sudo deploy/passkey.sh list         # the devices that can sign in
+sudo deploy/passkey.sh remove 1     # a lost device: its passkey and its sessions stop at once
+```
+A sign-in lasts 12 hours. After 10 failed tries in 5 minutes an address is refused for 15 minutes. Pages no longer open
+through an SSH tunnel; only `/health` and `/version` answer on the server's own port 8000.
+
+On a Mac and an iPhone with the same Apple account, add one of them: iCloud Keychain shares the passkey.
+
+After the first deploy, and once more after about 60 days, note the certificate's dates in `docs/STATUS.md` (TC-B-19-25):
+`echo | openssl s_client -connect <address>:443 -servername <address> 2>/dev/null | openssl x509 -noout -dates`
+
+If the web address ever changes, every device needs a new link.
+
 ## Not here
 - Live provisioning and deploys: v1.0 live PBIs. `provision.sh` and `deploy.sh` refuse anything but staging.
 - The DB password is in `/etc/optiondesk/db_password` (root, 0600) and reaches the containers as an environment
-  value, visible to root through `docker inspect`. Moving it to a file-based secret comes with the first PBI that
-  uses the database.
+  value, visible to root through `docker inspect`. Moving it to a file-based secret is due before live (follow-up
+  of #42).

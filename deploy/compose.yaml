@@ -31,6 +31,7 @@ services:
     image: ${OD_IMAGE:?set OD_IMAGE}
     environment:
       OD_ENV: ${OD_ENV:?set OD_ENV}
+      OD_SESSION_HOURS: ${OD_SESSION_HOURS:-12}
       OD_DATABASE_URL: postgresql://optiondesk:${OD_DB_PASSWORD}@db:5432/optiondesk
     depends_on:
       db:

@@ -2,6 +2,15 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Phone access and sign-in (27 Dec 2026)
+- B-19 (#42), the first product function: `src/optiondesk/auth` (passkeys, sessions, links, limits, in Postgres) and the
+  sign-in, add-device and first pages. Everything is closed unless listed in `OPEN` (`web/app.py`).
+- Server: a Caddy container is the only public door (443). `deploy/passkey.sh` adds, lists and removes devices.
+- Tests: `tests/unit/test_sign_in.py` (on Postgres), `tests/e2e/test_sign_in_browser.py` (Chrome with a virtual passkey),
+  `tests/server/client.py` (through the deployed web server in `staging-sim`). Not automated: a real Let's Encrypt
+  certificate and its renewal (TC-B-19-25), Face ID on an iPhone (31), the real firewall (32).
+- Next in the owner's order: market rules (#1-#5), price history (#8-#12), straddle price chart, backtest, paper.
+
 ## Sprint 0 progress (2 Dec 2026)
 - PRs #23 and #161 merged. Sprint-0 PBIs #15–#21 in Ready; #22 (/plan-sprint) being fixed after review.
 - S0-04 (#18) in review: `optiondesk.env` (dev/test/staging/live; live only from a root-owned /etc/optiondesk/env),

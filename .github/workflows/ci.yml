@@ -13,6 +13,14 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:  # sign-in is tested on the database it runs on (B-19); thrown away with the runner
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: od
+          POSTGRES_PASSWORD: od
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -U od" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +62,8 @@ jobs:
         run: mypy
 
       - name: Tests
+        env:
+          OD_TEST_DATABASE_URL: postgresql://od:od@127.0.0.1:5432/od
         run: pytest --junitxml=junit.xml
 
       - name: Traceability (requirement -> test case -> result)
@@ -135,11 +145,14 @@ jobs:
 
       - name: End-to-end tests
         env:
-          OD_E2E_URL: http://127.0.0.1:${{ env.OD_PORT }}
+          OD_E2E_URL: http://localhost:${{ env.OD_PORT }}  # passkeys need a name, not a number
           OD_E2E_COMMIT: ${{ env.SHA }}
           OD_E2E_VERSION: 0.0.0-ci
+          OD_E2E_SHOTS: e2e-logs
         run: |
-          pip install -q "pytest>=8"
+          pip install -q "pytest>=8" "playwright>=1.48"  # drives the Chrome that is on the runner
+          app=$(docker ps -q --filter label=com.docker.compose.project=od-ci --filter label=com.docker.compose.service=app)
+          export OD_E2E_ADMIN="docker exec $app python -m optiondesk.auth.admin"
           python -m pytest tests/e2e -o addopts="-q -p tools.trace_plugin" --junitxml=junit-e2e.xml
 
       - name: Keep the app logs, remove containers and volumes
@@ -181,6 +194,7 @@ jobs:
     env:
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       REPO: localhost:5000/optiondesk
+      WEB: 203-0-113-10.sslip.io  # a placeholder: this runner answers to it itself, with a certificate it signs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -212,6 +226,11 @@ jobs:
           sudo systemctl start optiondesk-egress-block.service
           sudo nft list table inet optiondesk_egress >/dev/null
 
+      - name: This runner's web address, and a software phone
+        run: |
+          echo "$WEB" | sudo tee /etc/optiondesk/host
+          python3 -m venv /tmp/phone && /tmp/phone/bin/pip install -q "webauthn>=2.5" "httpx>=0.27"
+
       - name: Local registry with a good rc and a broken rc
         run: |
           docker run -d --name reg -p 127.0.0.1:5000:5000 registry:2
@@ -224,7 +243,12 @@ jobs:
           printf 'FROM %s\nLABEL org.opencontainers.image.version=0.0.1-rc.3\nCMD ["/no-such-program"]\n' \
             "$REPO:0.0.1-rc.1" | docker build -q -t "$REPO:0.0.1-rc.3" -
           docker push -q "$REPO:0.0.1-rc.3"
-          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" "$REPO:0.0.1-rc.3" >/dev/null  # deploy.sh must pull them itself
+          # like 0.1.0-rc.1: it works, but has no sign-in
+          printf '%s\n' "FROM $REPO:0.0.1-rc.1" 'LABEL org.opencontainers.image.version=0.0.1-rc.4' \
+            'CMD ["python", "-c", "import uvicorn; from fastapi import FastAPI; a = FastAPI(); a.get(\"/\")(lambda: 1); a.get(\"/health\")(lambda: 1); a.get(\"/version\")(lambda: dict(env=\"staging\", version=\"0.0.1-rc.4\", commit=__import__(\"optiondesk._build\", fromlist=[\"x\"]).COMMIT)); uvicorn.run(a, host=\"0.0.0.0\", port=8000)"]' \
+            | docker build -q -t "$REPO:0.0.1-rc.4" -
+          docker push -q "$REPO:0.0.1-rc.4"
+          docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" "$REPO:0.0.1-rc.3" "$REPO:0.0.1-rc.4" >/dev/null  # deploy.sh must pull them itself
 
       - name: A broken rc on a first deploy leaves nothing running (AC3)
         run: |
@@ -237,7 +261,7 @@ jobs:
 
       - name: The good rc runs by its exact digest; smoke passes (AC2, AC4, AC6)
         run: |
-          sudo deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
           want=$(curl -sfI -H 'Accept: application/vnd.oci.image.index.v1+json' \
                    -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
                    -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
@@ -250,15 +274,60 @@ jobs:
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
           [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$REPO@$want" ]
 
+      - name: Sign in through the web server on 443 (B-19 AC1, AC2, AC3, AC8)
+        run: |
+          phone() { /tmp/phone/bin/python -m tests.server.client "$WEB" "$@"; }
+          link=$(sudo deploy/passkey.sh add | grep -o 'https://.*')
+          [[ "$link" == "https://$WEB/enrol#"* ]]
+          phone enrol "$link"; phone signed-in; phone sign-in
+          phone flood
+          phone signed-in
+          # only 443 is public, 80 is closed, the app's own port is for this server only
+          docker ps --format '{{.Ports}}' | tee ports.txt
+          [ "$(grep -o '0\.0\.0\.0:[0-9]*' ports.txt | grep -v ':5000$' | sort -u)" = "0.0.0.0:443" ]
+          grep -q '127.0.0.1:8000->' ports.txt
+          # neither the link nor the session is in any log
+          for id in $(docker ps -q --filter label=com.docker.compose.project=optiondesk); do docker logs "$id"; done > all.log 2>&1
+          if grep -qF -e "${link#*#}" -e "$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/soft-phone.json"))["cookie"])')" all.log; then
+            echo "::error::a link or a session is in the logs"; exit 1
+          fi
+          rm -f all.log ports.txt
+
+      - name: A version without sign-in is never public; passkeys and sessions survive going back and forth (AC8, AC9)
+        run: |
+          phone() { /tmp/phone/bin/python -m tests.server.client "$WEB" "$@"; }
+          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.4 --image "$REPO" | tee out.txt
+          grep -q "no sign-in, so it stays closed" out.txt
+          phone closed
+          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          phone signed-in
+          docker restart $(docker ps -q --filter label=com.docker.compose.project=optiondesk) >/dev/null
+          for i in $(seq 1 60); do phone signed-in 2>/dev/null && break; sleep 1; done
+          phone signed-in
+          # while the app is down the page still says where you are and what to do (AC10)
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          docker stop "$app" >/dev/null
+          curl -sk --resolve "$WEB:443:127.0.0.1" "https://$WEB/" -w '%{http_code}' | tee down.txt
+          grep -q "STAGING: not live" down.txt && grep -q 503 down.txt; rm -f down.txt
+          docker start "$app" >/dev/null
+          # a certificate that does not come: the version runs, the deploy says so (this runner's address is not real)
+          rc=0; sudo OD_TLS=acme OD_CERT_SECONDS=10 deploy/deploy.sh 0.0.1-rc.1 --image "$REPO" || rc=$?
+          [ "$rc" -eq 3 ]
+          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          sudo deploy/passkey.sh list
+          sudo deploy/passkey.sh remove "$(sudo deploy/passkey.sh list | awk 'NR==1{print $1}')"
+          phone refused
+
       - name: A broken rc after a good one rolls back to the good one (AC3)
         run: |
           for v in 0.0.1-rc.2 0.0.1-rc.3; do
-            if sudo deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+            if sudo OD_TLS=internal deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
           done
           [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$GOOD" ]
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
           [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$GOOD" ]
           [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200 ]
+          /tmp/phone/bin/python -m tests.server.client "$WEB" refused  # and it is open to the outside again, signed out
 
       - name: Keep the logs
         if: always()

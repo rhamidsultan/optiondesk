@@ -5,6 +5,8 @@
 # staging with the image's version and commit, the broker guard refuses every login and order, no KITE_* in any
 # container, and the broker cannot be reached from the host or the app container. If the smoke check fails, the
 # previous version is started again (on a first deploy nothing is left running) and the script exits non-zero.
+# Then it opens the web address (HTTPS, port 443), but only for a version that asks for a sign-in; if the certificate is
+# not there yet it says so and exits 3: the version runs, the phone cannot reach it.
 # Never deletes data: no `down -v`.
 set -euo pipefail
 
@@ -42,6 +44,8 @@ nft list table inet optiondesk_egress >/dev/null 2>&1 || die "broker egress bloc
 export OD_ENV=staging OD_PORT=$PORT
 OD_DB_PASSWORD=$(cat "$ETC/db_password")
 export OD_DB_PASSWORD
+OD_HOST=$(server_host "$ETC") || die "no web address"
+export OD_HOST OD_TLS=${OD_TLS:-acme}
 compose() { docker compose -f "$HERE/compose.yaml" -f "$HERE/compose.server.yaml" -p optiondesk "$@"; }
 
 # Resolve the tag to its exact digest once; everything below uses the digest.
@@ -59,7 +63,37 @@ BUILT_COMMIT=$(label revision)
 PREVIOUS=""
 [ -f "$STATE" ] && PREVIOUS=$(cat "$STATE")
 
-start() { export OD_IMAGE="$1"; compose up -d --remove-orphans; }  # every later compose call needs OD_IMAGE
+start() {  # the public door is shut first, and opened again only by publish
+  export OD_IMAGE="$1"  # every later compose call needs it
+  # the newest web server, fetched while the old one still runs; without it the copy that is here is used
+  compose pull -q proxy || echo "deploy: could not fetch a newer web server image; using the one on this server" >&2
+  compose rm -sf proxy >/dev/null 2>&1 || return 1
+  compose up -d --remove-orphans db app
+}
+
+publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachable, 3 = running but no certificate yet
+  local code tls=() deadline
+  for _ in 1 2 3 4 5; do
+    code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" || true)
+    [[ "$code" =~ ^(000|5..)$ ]] || break
+    sleep 2
+  done
+  if [[ "$code" =~ ^(000|5..)$ ]]; then
+    echo "deploy: the app stopped answering ($code), so it stays closed to the outside" >&2; return 4
+  fi
+  if [ "$code" != 421 ]; then
+    echo "deploy: this version has no sign-in, so it stays closed to the outside"; return 0
+  fi
+  compose up -d --no-deps proxy || { echo "deploy: the web server did not start" >&2; return 4; }
+  [ "$OD_TLS" = internal ] && tls=(-k)
+  deadline=$((SECONDS + ${OD_CERT_SECONDS:-120}))
+  until [ "$(curl -s "${tls[@]}" --max-time 5 --resolve "$OD_HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
+             "https://$OD_HOST/signin" || true)" = 200 ]; do
+    [ "$SECONDS" -lt "$deadline" ] || return 3
+    sleep 3
+  done
+  echo "deploy: open https://$OD_HOST"
+}
 
 smoke() {  # smoke <ref> <version> <commit>
   local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id ids
@@ -92,7 +126,12 @@ if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   install -d -m 0755 "$(dirname "$STATE")"
   printf '%s\n' "$REF" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
   echo "deploy: staging now runs $VERSION"
-  exit 0
+  rc=0
+  publish || rc=$?
+  [ "$rc" -eq 3 ] || exit "$rc"
+  echo "deploy: there is no certificate yet, so the phone cannot open it." >&2
+  echo "deploy: in Lightsail > Networking > IPv4 Firewall add HTTPS (443), wait 5 minutes, then run this again." >&2
+  exit 3
 fi
 
 compose logs --no-color --tail 200 app >&2 || true
@@ -101,7 +140,11 @@ if [ -n "$PREVIOUS" ]; then
   start "$PREVIOUS" || echo "deploy: WARNING the previous version did not start cleanly" >&2
   prev_version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PREVIOUS")
   prev_commit=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PREVIOUS")
-  smoke "$PREVIOUS" "$prev_version" "$prev_commit" >&2 || echo "deploy: WARNING the previous version also fails its smoke check" >&2
+  if smoke "$PREVIOUS" "$prev_version" "$prev_commit" >&2; then
+    publish >&2 || echo "deploy: WARNING the previous version has no certificate" >&2
+  else
+    echo "deploy: WARNING the previous version also fails its smoke check" >&2
+  fi
 else
   echo "deploy: smoke check failed on a first deploy; stopping everything (data kept)" >&2
   compose down --remove-orphans
