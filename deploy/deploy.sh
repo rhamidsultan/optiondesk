@@ -84,7 +84,12 @@ publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachabl
   if [ "$code" != 421 ]; then
     echo "deploy: this version has no sign-in, so it stays closed to the outside"; return 0
   fi
-  compose up -d --no-deps proxy || { echo "deploy: the web server did not start" >&2; return 4; }
+  code=1
+  for _ in 1 2 3 4 5; do  # port 443 can be busy for a moment (seen in CI, 27 Dec 2026)
+    compose up -d --no-deps proxy && { code=0; break; }
+    sleep 5
+  done
+  [ "$code" -eq 0 ] || { echo "deploy: the web server did not start; run this again" >&2; return 4; }
   [ "$OD_TLS" = internal ] && tls=(-k)
   deadline=$((SECONDS + ${OD_CERT_SECONDS:-120}))
   until [ "$(curl -s "${tls[@]}" --max-time 5 --resolve "$OD_HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
