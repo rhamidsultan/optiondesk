@@ -217,6 +217,9 @@ jobs:
       - name: The block loads with IPv4 addresses only, and again at boot before Docker (AC6)
         run: |
           mkdir -p /tmp/v4 && printf '#!/bin/bash\necho "203.0.113.7 STREAM x"\n' > /tmp/v4/getent && chmod +x /tmp/v4/getent
+          # the refresh timer writes the same table with the real addresses, sometimes right after the next line
+          sudo systemctl stop optiondesk-egress-block.timer
+          while [ "$(systemctl show -p ActiveState --value optiondesk-egress-block.service)" = activating ]; do sleep 1; done
           sudo env PATH="/tmp/v4:$PATH" OD_EGRESS_STATE=/tmp/v4/state/a deploy/egress-block.sh
           sudo nft list table inet optiondesk_egress | grep 203.0.113.7
           # as after a reboot: the table is gone and the boot service brings it back
@@ -225,9 +228,14 @@ jobs:
           systemctl show -p Before optiondesk-egress-block.service | grep docker.service
           sudo systemctl start optiondesk-egress-block.service
           sudo nft list table inet optiondesk_egress >/dev/null
+          sudo systemctl start optiondesk-egress-block.timer
 
       - name: This runner's web address, and a software phone
         run: |
+          # some GitHub runners have a program of their own on 127.0.0.2:443; then ours listens on 127.0.0.1 only
+          sudo ss -Hltnp '( sport = :443 )' | tee port443.txt
+          if [ -s port443.txt ]; then echo "WEB_PORT=127.0.0.1:443"; else echo "WEB_PORT=443"; fi | tee -a "$GITHUB_ENV"
+          rm -f port443.txt
           echo "$WEB" | sudo tee /etc/optiondesk/host
           python3 -m venv /tmp/phone && /tmp/phone/bin/pip install -q "webauthn>=2.5" "httpx>=0.27"
 
@@ -261,7 +269,7 @@ jobs:
 
       - name: The good rc runs by its exact digest; smoke passes (AC2, AC4, AC6)
         run: |
-          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
           want=$(curl -sfI -H 'Accept: application/vnd.oci.image.index.v1+json' \
                    -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
                    -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
@@ -284,7 +292,9 @@ jobs:
           phone signed-in
           # only 443 is public, 80 is closed, the app's own port is for this server only
           docker ps --format '{{.Ports}}' | tee ports.txt
-          [ "$(grep -o '0\.0\.0\.0:[0-9]*' ports.txt | grep -v ':5000$' | sort -u)" = "0.0.0.0:443" ]
+          public=$(grep -o '0\.0\.0\.0:[0-9]*' ports.txt | grep -v ':5000$' | sort -u || true)
+          if [ "$WEB_PORT" = 443 ]; then want=0.0.0.0:443; else want=""; grep -q '127.0.0.1:443->' ports.txt; fi
+          [ "$public" = "$want" ]
           grep -q '127.0.0.1:8000->' ports.txt
           # neither the link nor the session is in any log
           for id in $(docker ps -q --filter label=com.docker.compose.project=optiondesk); do docker logs "$id"; done > all.log 2>&1
@@ -296,10 +306,10 @@ jobs:
       - name: A version without sign-in is never public; passkeys and sessions survive going back and forth (AC8, AC9)
         run: |
           phone() { /tmp/phone/bin/python -m tests.server.client "$WEB" "$@"; }
-          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.4 --image "$REPO" | tee out.txt
+          sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh 0.0.1-rc.4 --image "$REPO" | tee out.txt
           grep -q "no sign-in, so it stays closed" out.txt
           phone closed
-          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
           phone signed-in
           docker restart $(docker ps -q --filter label=com.docker.compose.project=optiondesk) >/dev/null
           for i in $(seq 1 60); do phone signed-in 2>/dev/null && break; sleep 1; done
@@ -311,9 +321,9 @@ jobs:
           grep -q "STAGING: not live" down.txt && grep -q 503 down.txt; rm -f down.txt
           docker start "$app" >/dev/null
           # a certificate that does not come: the version runs, the deploy says so (this runner's address is not real)
-          rc=0; sudo OD_TLS=acme OD_CERT_SECONDS=10 deploy/deploy.sh 0.0.1-rc.1 --image "$REPO" || rc=$?
+          rc=0; sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=acme OD_CERT_SECONDS=10 deploy/deploy.sh 0.0.1-rc.1 --image "$REPO" || rc=$?
           [ "$rc" -eq 3 ]
-          sudo OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
+          sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh 0.0.1-rc.1 --image "$REPO"
           sudo deploy/passkey.sh list
           sudo deploy/passkey.sh remove "$(sudo deploy/passkey.sh list | awk 'NR==1{print $1}')"
           phone refused
@@ -321,7 +331,7 @@ jobs:
       - name: A broken rc after a good one rolls back to the good one (AC3)
         run: |
           for v in 0.0.1-rc.2 0.0.1-rc.3; do
-            if sudo OD_TLS=internal deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
+            if sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh "$v" --image "$REPO"; then echo "::error::the broken $v was accepted"; exit 1; fi
           done
           [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$GOOD" ]
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
