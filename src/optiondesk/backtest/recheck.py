@@ -214,7 +214,6 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                             else:
                                 legs[right].peak = max(legs[right].peak, later)
                         break
-                legs[right].price = walks[right][n][-1][0]
             if n == 3:
                 for right, walk in walks.items():
                     legs[right].price = walk[3][-1][0]
@@ -224,7 +223,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                     break
             for right in walks:
                 if right not in sold:
-                    before = legs[right].price
+                    before = walks[right][n - 1][-1][0] if n else legs[right].price
                     for price, jumped, turn in walks[right][n]:
                         if legs[right].held:
                             held(at, right, price, jumped, turn)
