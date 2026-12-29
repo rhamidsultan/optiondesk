@@ -39,5 +39,12 @@ Prices are made up so that each figure can be worked out by hand; days, hours, e
 - TC-F-20-10 (AC4, e2e) The line follows the finger and the arrow keys at 320, 390 and 1440 px, light and dark.
 - TC-F-20-11 (AC3, e2e) Another time, strike, expiry and day, and back.
 
+## Changed after the reviews (29 Dec 2026)
+- It says that nothing was traded ("If sold at", "would have made", "No order was placed"), and what of the strategy it leaves out.
+- The age of the index price behind the strike is shown when it is not from the last minute, minutes without a price are counted, and a
+  sale in the last minute has no result.
+- Another time on the same day keeps the strike and the expiry that were chosen; another day starts at the money again.
+- The put is a dashed line, so the lines differ without colour; every choice leads to the answer, not to the top of the page.
+
 ## Out of scope
 Stops, re-entries and results over many days (the backtest, v0.2); marks of real trades (T-12); prices of today while the market is open.

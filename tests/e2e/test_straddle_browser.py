@@ -23,7 +23,7 @@ def test_the_line_follows_the_finger_and_the_keys(device, width, scheme):  # noq
 
     def says(i: int) -> str:
         at, both, call, put, index, _ = points[i]
-        nifty = "no price" if index is None else f"{index:.2f}"
+        nifty = "no price" if index is None else f"{index:,.2f}"
         return f"{at} both {both:.2f}, call {call:.2f}, put {put:.2f}, NIFTY {nifty}"
 
     assert "Touch the chart" in page.inner_text("#readout")
@@ -37,7 +37,8 @@ def test_the_line_follows_the_finger_and_the_keys(device, width, scheme):  # noq
     page.mouse.move(box["x"] + points[middle][5] * scale, box["y"] + box["height"] / 2)
     assert page.inner_text("#readout") == says(middle)
     page.focus("#chart")
-    for key, i in (("ArrowLeft", middle - 1), ("PageUp", middle - 16), ("ArrowRight", middle - 15)):
+    for key, i in (("ArrowLeft", middle - 1), ("PageUp", middle - 16), ("ArrowRight", middle - 15), ("End", -1),
+                   ("Home", 0)):
         page.keyboard.press(key)
         assert page.inner_text("#readout") == says(i)
     assert page.locator(".cross.on").count() == 2
@@ -56,8 +57,10 @@ def test_another_time_strike_expiry_and_day(device):  # noqa: F811
     page.click("text=Straddle chart")
     page.fill("#time", "11:00")
     page.click("#pick button")
-    page.wait_for_url("**time=11%3A00")
-    assert "Sold at 11:00" in page.inner_text("main")
+    page.wait_for_url("**time=11%3A00#result")
+    assert "If sold at 11:00" in page.inner_text("main")
+    top = page.locator("h2.day").bounding_box()["y"]
+    assert 40 <= top <= 120, "the answer is at the top of the screen, below the bar"
     money = page.inner_text("h2.day").split()[0]
     page.click("nav[aria-label=Strikes] a:last-child")
     page.wait_for_url("**strike=**")
@@ -65,7 +68,12 @@ def test_another_time_strike_expiry_and_day(device):  # noqa: F811
     assert int(higher.replace(",", "")) == int(money.replace(",", "")) + 50
     page.click("nav[aria-label=Expiries] a:last-child")
     page.wait_for_url("**expiry=**")
-    assert page.inner_text("h2.day").split()[0] == higher and "Sold at 11:00" in page.inner_text("main")
+    assert page.inner_text("h2.day").split()[0] == higher and "If sold at 11:00" in page.inner_text("main")
+    page.fill("#time", "12:00")
+    page.click("#pick button")
+    page.wait_for_url("**time=12%3A00&**")
+    assert "strike=" in page.url and "expiry=" in page.url  # the same contracts at another time
+    page.go_back()
     page.click("text=at the money")
     assert page.inner_text("h2.day").split()[0] == money
     page.click("nav[aria-label=Days] a")
@@ -75,3 +83,17 @@ def test_another_time_strike_expiry_and_day(device):  # noqa: F811
     page.fill("#time", "")
     page.click("#pick button")
     assert "Choose a day and a time first." in page.inner_text("#message")
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_everything_fits_with_text_twice_as_large(device, width):  # noqa: F811
+    page = device(width, 780, "light")
+    add(page)
+    page.click("text=Straddle chart")
+    page.click("summary")
+    page.evaluate("""() => [...document.querySelectorAll('main *')].filter((e) => !e.closest('svg'))
+        .map((e) => [e, parseFloat(getComputedStyle(e).fontSize)])
+        .forEach(([e, size]) => e.style.setProperty('font-size', 2 * size + 'px', 'important'))""")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for name in ("#day", "#time"):  # the whole date and time can be read
+        assert page.evaluate(f"document.querySelector('{name}').clientWidth") >= 230, name
