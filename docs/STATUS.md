@@ -12,6 +12,19 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   21 Oct 2026, no bar twice, 80 samples equal to their raw files. TrueData has no minutes before 15 Oct 2024, and its last day
   is 21 Oct, not 22 Oct as #9 says. Bank Nifty's index is left for later (NIFTY only).
 
+- F-09b (#10): Zerodha's minutes and the 1-second recordings come in too, the recordings made into minutes. Run on the real files:
+  4 expiries of Zerodha candles and 45 recorded days, 27 Oct to 29 Dec 2026; the samples equal a second calculation.
+- F-10 (#11): `optiondesk.prices.quality` checks every day after an import and keeps a report per day (`dq/NIFTY/<day>.json`). On
+  the owner's prices, 547 days from 15 Oct 2024 to 29 Dec 2026: 509 complete, 34 thin, 3 missing (22, 23 and 26 Oct 2026, between
+  TrueData's end and the first recording), 1 whose hours are not known (Muhurat, 8 Nov 2026). 30 of the thin days only lack prices
+  after 15:30, where the recorder stops and Zerodha's candles were not on the Mac; the others are short outages of TrueData.
+- The same run compared the market rules with real prices: every one of the 547 days the calendar calls open has prices and no
+  other day has any; the 111 expiries worked out by F-04 are exactly the 111 expiries of the TrueData files; no contract traded
+  after its expiry; options stop at 15:30, from 3 Aug at 15:40 and on 7 Dec at 15:45.
+- Known limits: TrueData's minute highs and lows are narrower than Zerodha's in two of three minutes where both exist, so a stop
+  touched inside a minute can be missed in the two years that only TrueData covers. The strikes a day should have come from the
+  strike step, not from a list of the contracts that existed (F-07, #7).
+
 ## Market rules (27 Dec 2026)
 - 29 Dec: `0.1.0-rc.3` runs on staging, with the Market rules page; the owner checked it on his iPhone.
 - 29 Dec: the hours of F-03 agree with the owner's own recordings. The index stood still from 15:15 on 27 Nov, 30 Nov, 3 and
