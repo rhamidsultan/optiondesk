@@ -282,7 +282,7 @@ def test_only_a_signed_in_device_sees_it(w):  # noqa: F811
     r = phone.get("/rules")
     assert r.status_code == 200 and "STAGING: not live, no real orders" in r.text
     assert 'data-page="rules" data-expires="' in r.text and "no-store" in r.headers["cache-control"]
-    assert '<a class="button" href="/rules">Market rules</a>' in phone.get("/").text
+    assert '<a href="/rules">Market rules</a>' in phone.get("/").text
     assert phone.get("/rules?date=abc").status_code == 400
     w.clock.go(hours=13)
     assert phone.get("/rules").status_code == 303
