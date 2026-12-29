@@ -60,12 +60,7 @@ class Event:
     right: str
     price: Decimal  # filled at; for a stop that moved its new trigger, for a chase its new limit
     level: Decimal  # the trigger or re-entry level it belongs to
-    intrabar: bool = False  # only seen because of the high or low inside the bar
-
-    @property
-    def slippage(self) -> Decimal:
-        """Rupees a unit worse than the level."""
-        return abs(self.price - self.level)
+    traded: Decimal  # the price in the market that it was filled at, before slippage
 
 
 @dataclass
@@ -107,7 +102,7 @@ class Leg:
         if not self.is_open or self.limit is not None or to >= self.stop:
             return []
         self.stop = to
-        return [Event(STOP_MOVED, self.right, to, to)]
+        return [Event(STOP_MOVED, self.right, to, to, to)]
 
     def close(self) -> None:
         """Bought back for another reason than its stop: it stays out for the day."""
@@ -129,11 +124,12 @@ class Leg:
         if not may_reenter or self.used >= self.spec.reentries or level is None or price > level:
             return []
         passed = not jump and before > level
-        filled = down((level if passed else price) - self.fills.reentry_slippage, self.tick)
+        at = level if passed else price
+        filled = down(at - self.fills.reentry_slippage, self.tick)
         self.used += 1
         self._start(filled)
         self.low = min(filled, price)
-        events = [Event(REENTERED, self.right, filled, level, intrabar=not jump)]
+        events = [Event(REENTERED, self.right, filled, level, at)]
         if self.spec.stop_from_low:
             self.stop = min(self.stop, self._above(self.low))
         return events
@@ -159,25 +155,25 @@ class Leg:
         if jump and price > limit:
             self.limit = limit
             return []
-        return self._bought(price if jump else self.stop, limit, price, jump)
+        return self._bought(price if jump else self.stop, limit, price)
 
     def _raised(self, price: Decimal, percent: Decimal) -> Decimal:
         """At least one step higher, unless the day's band ends there."""
         return self._allowed(up(price * (1 + percent / HUNDRED), self.tick))
 
-    def _bought(self, at: Decimal, limit: Decimal | None, seen: Decimal, jump: bool) -> list[Event]:
+    def _bought(self, at: Decimal, limit: Decimal | None, seen: Decimal) -> list[Event]:
         filled = up(at + self.fills.stop_slippage, self.tick)
         if limit is not None:
             filled = min(filled, limit)
         self.is_open, self.limit, self.high = False, None, max(self.stop, at, seen)
-        return [Event(STOPPED, self.right, filled, self.stop, intrabar=not jump)]
+        return [Event(STOPPED, self.right, filled, self.stop, min(at, filled))]
 
     def _chase(self, limit: Decimal, price: Decimal, jump: bool) -> list[Event]:
         if price <= limit:  # it came down to the order that waits there, or opened below it
-            return self._bought(price if jump else limit, limit, price, jump)
+            return self._bought(price if jump else limit, limit, price)
         if self.tries == self.fills.chase_tries:
-            return self._bought(price, None, price, jump)
+            return self._bought(price, None, price)
         self.tries += 1
         self.limit = raised = self._raised(limit, self.fills.chase_step_pct)
-        out = [Event(CHASED, self.right, raised, self.stop)]
-        return out if price > raised else out + self._bought(price, raised, price, jump)
+        out = [Event(CHASED, self.right, raised, self.stop, price)]
+        return out if price > raised else out + self._bought(price, raised, price)

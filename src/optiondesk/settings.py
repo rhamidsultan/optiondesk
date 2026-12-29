@@ -65,14 +65,16 @@ class Straddle:
 class Fills:
     stop_slippage: Decimal
     reentry_slippage: Decimal
+    market_slippage: Decimal
     stop_limit_pct: Decimal
     chase_step_pct: Decimal
     chase_tries: int
+    entry_wait_minutes: int
 
     def __post_init__(self) -> None:
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name == "chase_tries":
+            if f.type == "int":
                 good = type(value) is int and value >= 0
             else:
                 good = isinstance(value, Decimal) and value.is_finite() and value >= 0

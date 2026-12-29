@@ -10,7 +10,7 @@ from optiondesk.backtest.leg import CHASED, REENTERED, STOP_MOVED, STOPPED, Leg,
 from optiondesk.spec import Spec
 
 TICK = D("0.05")
-FILLS = settings.Fills(D("0.50"), D("0.25"), D(3), D(2), 3)
+FILLS = settings.Fills(D("0.50"), D("0.25"), D("0.25"), D(3), D(2), 3, 5)
 pytestmark = pytest.mark.req("BT-02")
 
 

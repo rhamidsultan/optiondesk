@@ -37,8 +37,11 @@ exit_time = 15:15:00
 # of Oct 2026 were 0.18 worse than their trigger on average, the worst 1.70. To be measured again from paper (P-11, #98).
 stop_slippage = 0.50
 reentry_slippage = 0.25
+market_slippage = 0.25  # the first sale and every purchase that is not a stop
 # A stop is a stop-limit order: it may not fill above this limit. If the price runs past it, the limit is raised by the
 # step at each later price, at most this often; then the leg is bought at whatever is asked.
 stop_limit_pct = 3.0
 chase_step_pct = 2.0
 chase_tries = 3
+# When nobody trades one of the two options at the entry time, the pair waits this long for a price; then the day is left.
+entry_wait_minutes = 5

@@ -12,6 +12,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   from the next minute on. What is a guess is counted. The slippages in `settings.toml` are provisional.
 - B-07 (#30): a stop is a stop-limit order, 3% above its trigger. A price that jumps past that leaves it unfilled; the limit is then
   raised by 2% at each later price, three times, before it is bought at the market.
+- B-10 (#33): `optiondesk.backtest.session` is a whole day of the strategy: entry, stops, re-entries, day limits, square-off, with
+  charges and slippage in whole paise. Closing by hand, resuming and restoring a session come with paper trading.
 
 ## Price history (29 Dec 2026)
 - F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
