@@ -18,6 +18,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   minute, with the lots, expiries, hours and charges of each day. About 0.1 s a day.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings. Not run on the real prices yet.
+- B-09 (#32): only days whose prices were checked are traded. A thin day is used if its own two options are whole from entry to exit.
+  Every day left alone is listed with its reason.
 - B-05 (#28): tests that change every price from some minute on and expect every earlier trade, stop and strike to stay the same.
 
 ## Price history (29 Dec 2026)

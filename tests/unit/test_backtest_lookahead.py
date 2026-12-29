@@ -7,7 +7,7 @@ import pytest
 from optiondesk.backtest.engine import Backtest, Day
 from optiondesk.prices.store import Store
 from optiondesk.spec import Spec
-from tests.price_files import fill
+from tests.price_files import fill, report
 from tests.wild_days import DAY, EXPIRY, store_of
 
 pytestmark = [pytest.mark.req("BT-01"), pytest.mark.req("DATA-06")]
@@ -43,6 +43,7 @@ def test_the_strike_comes_from_the_minute_that_was_over(tmp_path):
     store = Store(tmp_path)
     fill(store, DAY, price="CASE WHEN clock < '09:20' THEN 23510 ELSE 23990 END")
     fill(store, DAY, expiry=EXPIRY, strikes=range(23_400, 24_100, 50), price="100")
+    report(store, DAY, expiry=EXPIRY)
     assert (Backtest(store, Spec()).day(DAY).strike, Backtest(store, Spec()).day(DAY).index) == (23_500, D("23510.00"))
     assert Backtest(store, Spec(entry_time=time(9, 21))).day(DAY).strike == 24_000
 
@@ -54,6 +55,7 @@ def test_what_is_decided_at_the_end_of_a_minute_is_filled_in_the_next(tmp_path):
     call = "CASE WHEN \"right\" = 'PE' OR clock < '10:00' THEN 100 WHEN clock = '10:00' THEN 110"
     fill(store, DAY, price="23500")
     fill(store, DAY, expiry=EXPIRY, strikes=range(23_500, 23_550, 50), price=f"{call} ELSE 120 END")
+    report(store, DAY, expiry=EXPIRY)
     day = Backtest(store, Spec(day_stop=500.0)).day(DAY)
     assert [(f"{t.at:%H:%M}", str(t.price), t.reason) for t in day.trades if t.right == "CE"] == [
         ("09:20", "99.75", "entry"), ("10:01", "120.25", "day stop")]

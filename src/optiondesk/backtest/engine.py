@@ -1,4 +1,4 @@
-"""The straddle on the stored prices of one day after another (PBI B-04, #27; BT-08, NFR-05).
+"""The straddle on the stored prices of one day after another (PBIs B-04, #27, and B-09, #32; BT-06, BT-08, DATA-10).
 
     test = Backtest(store, spec)
     for day in test.run(first, last): day.state, day.net, day.trades
@@ -7,6 +7,10 @@ Every minute of the options' hours is stepped through in order, also one without
 nearest to the last index price known at the entry time; the session is then given nothing but the bars of the minute
 it is in. Expiry, lot, price step, order size, hours and charges are those of the day, from the dated tables. The same
 prices, spec and settings always give the same result, to the byte.
+
+Only days whose prices were checked are used (`prices.coverage`). A missing day is left alone. A thin one is used if its
+own two options have a price in every minute from entry to exit and nothing was found wrong with them or with the index.
+Every day that is left alone is listed with its reason. There are no estimated prices.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ from optiondesk.calendar import Calendar
 from optiondesk.charges import Order, order_charges
 from optiondesk.contracts import at_the_money, atm_strike_step, freeze_qty, lot_size, price_step
 from optiondesk.expiries import expiries
+from optiondesk.prices import coverage
 from optiondesk.prices.store import BAR, INDIA, Bar, Instrument, Store
 from optiondesk.rules import RuleMissing, Rules
 from optiondesk.settings import Fills
@@ -120,6 +125,9 @@ class Backtest:
         stop = self.days.contract_close(exchange, expiry, day)
         minutes = [m for start, end in self.days.session(exchange, "FO", day).windows
                    for m in _minutes(day, start, min(end, stop))]
+        checked = coverage.one_day(self.store, name, day)
+        if checked.state == coverage.MISSING:
+            return Day(day, LEFT, f"its prices are {_why(checked)}", expiry)
         entry = datetime.combine(day, spec.entry_time, INDIA)
         if entry not in minutes:
             return Day(day, LEFT, "these options were not traded at the entry time", expiry)
@@ -131,6 +139,13 @@ class Backtest:
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
         legs = {right: self._bars(Instrument("options", name, expiry, strike, right), day) for right in RIGHTS}
+        held = [m for m in minutes if spec.entry_time <= m.time() < spec.exit_time]
+        unseen = sum(any(m not in bars for bars in legs.values()) for m in held)
+        if checked.state == coverage.THIN:
+            wrong = _wrong(checked, f"{name} {expiry}", strike)
+            if unseen or wrong:
+                why = f"{unseen} minutes without a price of its options" if unseen else f"{wrong} looks wrong"
+                return Day(day, LEFT, f"a thin day: {why}", expiry, strike, unseen=unseen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
 
         session = Session(spec, self.fills, tick, quantity, self._charge(day, quantity))
@@ -138,13 +153,12 @@ class Backtest:
             session.minute(m, {right: prices[right].get(m) for right in RIGHTS})
         session.finish(minutes[-1])
         used = Counter(bars[m].source for bars in legs.values() for m in minutes if m in bars)
-        held = [m for m in minutes if spec.entry_time <= m.time() < spec.exit_time]
         cycle = session.cycle
         return Day(day, TRADED if cycle else LEFT, session.skipped, expiry, strike, _rupees(index.close), quantity,
                    tuple(session.trades), tuple(Move(at, e.right, e.kind, e.price) for at, e in session.log),
                    session.gross, session.charges, session.slippage, session.net, session.waited,
-                   sum(any(m not in bars for bars in legs.values()) for m in held),
-                   cycle.both_crossed if cycle else 0, cycle.only_touched if cycle else 0, dict(sorted(used.items())))
+                   unseen, cycle.both_crossed if cycle else 0, cycle.only_touched if cycle else 0,
+                   dict(sorted(used.items())))
 
     def _index(self, day: date, opening: datetime, now: datetime) -> Bar | None:
         """The last index bar known at `now`."""
@@ -165,6 +179,22 @@ class Backtest:
             return sum(order_charges(Order(SEGMENT, side, day, ((price, size),)), self.table).total for size in orders)
 
         return charge
+
+
+def _why(checked: coverage.Day) -> str:
+    known = {"no_report": "not here, or not checked", "not_known": "of a day whose hours are not known"}
+    return known.get(checked.reasons[0], f"missing ({', '.join(checked.reasons)})")
+
+
+def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
+    """What the quality check found wrong with the index or with these two options; other strikes do not matter."""
+    for issue in (checked.report or {}).get("issues", []):
+        name = issue["instrument"]
+        ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
+        if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
+                and not name.startswith("INDIAVIX") and not name.endswith(" futures")):
+            return f"{name} ({issue['kind']})"
+    return ""
 
 
 def _minutes(day: date, start: Any, end: Any) -> list[datetime]:

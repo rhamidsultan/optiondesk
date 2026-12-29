@@ -24,12 +24,25 @@ As the straddle researcher, I want each day's lot size, expiry, session and char
 
 ## Notes
 What the stored prices are (functional-reviewer, 29 Dec 2026; `src/optiondesk/prices/store.py`):
-- A `missing` or `not known` day is skipped with that reason. A `thin` day is traded only if every gap lies after the exit time or
-  before the entry; otherwise it is skipped with the coverage reason (Claude, to confirm).
+- A `missing` or `not known` day is skipped with that reason. A `thin` day is traded only if its own two options have a
+  price in every minute from entry to exit and nothing was found wrong with them or the index; otherwise it is skipped with the reason
+  (Claude, to confirm).
 - Coverage looks at the nearest expiry, six strikes on each side of the money. The run also checks the minutes of the strikes it
   holds, and of its own expiry when `min_dte` is 1 or more.
 - A bar with volume 0 is no price. Bars outside the session are not read. Nothing is used before its `known_at`.
 - The run says which source each fill came from and counts days that mix sources.
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
+- TC-B-09-1 (AC1, unit) 25, 75 and 65 units, by the contract's expiry, also a contract of January sold in December.
+- TC-B-09-2 (AC2, unit) A holiday is not listed; days with missing, unchecked or absent prices are, with the reason.
+- TC-B-09-3 (AC3, unit) Holes are counted, and an order waits for the next price.
+- TC-B-09-5 (AC5, unit) The expiry moved to Mon 9 Nov 2026, with `min_dte` 0, 1, 3 and 4.
+- TC-B-09-6 (AC6, unit) A leg still open when its contract stops is closed at its last price, and the trade says so.
+- TC-B-09-7 (notes, unit) Which thin days are used: holes after the exit or before the entry, other strikes' faults, our own.
+
+## Decided when built (29 Dec 2026)
+- AC3: with one price a minute, "older than `max_price_age_s`" is a minute without a price. Waits are counted (`waited`), and so are
+  minutes without a price of the two options (`unseen`).
+- AC4: no estimated prices exist, so there is nothing to switch off.
+- AC6: the store holds no settlement prices, so the last traded price stands in, marked "last price of the day". It can only happen when
+  `exit_time` is after the contract's own close, or when nobody traded the option from the exit time on.

@@ -10,7 +10,7 @@ from optiondesk.backtest.__main__ import main
 from optiondesk.backtest.engine import Backtest, as_text
 from optiondesk.prices.store import Store
 from optiondesk.spec import Spec
-from tests.price_files import fill
+from tests.price_files import fill, report
 
 pytestmark = pytest.mark.req("BT-08", "NFR-05")
 tc = pytest.mark.tc
@@ -25,6 +25,7 @@ def prices(root, *, story: str = STORY, index: str = "23490 + hour(start)", but:
     store = Store(root)
     fill(store, DAY, price=index)
     fill(store, DAY, expiry=EXPIRY, strikes=STRIKES, price=story, but=but)
+    report(store, DAY, expiry=EXPIRY)
     return store
 
 
@@ -68,6 +69,7 @@ def test_the_same_prices_give_the_same_bytes(tmp_path):
     other = Store(tmp_path / "b")
     fill(other, DAY, expiry=EXPIRY, strikes=STRIKES, price=STORY)  # written in another order
     fill(other, DAY, price="23490 + hour(start)")
+    report(other, DAY, expiry=EXPIRY)
     texts = {as_text(list(Backtest(s, spec).run(first, last))) for s in (store, store, other)}
     assert len(texts) == 1
     days = [json.loads(line) for line in texts.pop().splitlines()]
@@ -94,6 +96,7 @@ def test_a_contract_is_followed_to_its_own_close(tmp_path, expiry, last):
     for e in ("2026-12-29", "2027-01-05"):
         fill(store, day, expiry=date.fromisoformat(e), last="15:44", strikes=range(25_250, 25_300, 50), price="100",
              but="clock < '15:00' OR clock > '15:28'")
+    report(store, day)
     spec = Spec(min_dte=0 if expiry == "2026-12-29" else 1, exit_time=time(15, 28))
     found = Backtest(store, spec).day(day)
     assert str(found.expiry) == expiry and found.trades[-1].reason == "square-off"
@@ -117,7 +120,7 @@ def test_the_command_line(tmp_path, capsys):
     asked = [str(tmp_path / "store"), "--from", "2026-01-21", "--to", "2026-01-22"]
     assert main([*asked, "--out", str(out), "--spec", str(spec)]) == 0
     printed = capsys.readouterr().out
-    assert "2026-01-21  left: no index price before the entry time" in printed and "1 of 2 days traded" in printed
+    assert "2026-01-21  left: its prices are not here, or not checked" in printed and "1 of 2 days traded" in printed
     assert "second calculation: 1 of 1 days agree" in printed
     assert "stops 1  re-entries 0" in printed and len(out.read_text().splitlines()) == 2
     spec.write_text("{}")

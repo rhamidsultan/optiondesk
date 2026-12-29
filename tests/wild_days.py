@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from optiondesk.prices.store import COLUMNS, Store
+from tests.price_files import report
 
 DAY, EXPIRY = date(2026, 1, 22), date(2026, 1, 27)
 STRIKES = (23_450, 23_500, 23_550)
@@ -50,4 +51,5 @@ def store_of(folder: Path, seed: int, wild: float, change_from: str = "24:00") -
             con.execute(f"INSERT INTO new_bars SELECT * REPLACE (start AT TIME ZONE 'Asia/Kolkata' AS start) "
                         f"FROM read_csv('{path}', header = false, columns = {{{kinds}}})")
             store.put(con, segment, "NIFTY")
+    report(store, DAY, expiry=EXPIRY)
     return store
