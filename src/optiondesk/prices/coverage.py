@@ -74,11 +74,12 @@ def classify(report: Report, chosen: Prices) -> tuple[str, list[str]]:
 
 
 def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = None) -> Day:
+    """A report that is not there, is damaged or has the form of an older version is no report."""
     try:
         report: Report = json.loads(report_path(store, underlying, day).read_text())
-    except FileNotFoundError:
+        return Day(day, *classify(report, chosen or settings.prices()), report)
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
         return Day(day, MISSING, ["no_report"])
-    return Day(day, *classify(report, chosen or settings.prices()), report)
 
 
 def coverage(store: Store, underlying: str, first: date, last: date, *, table: Rules | None = None,

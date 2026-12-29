@@ -204,6 +204,13 @@ def test_a_report_of_an_older_check_is_named(autumn):
     assert "An older version of the check was used: run the import again." in page(autumn)[2]
 
 
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"coverage": {"spot": {"expected": 1}}}'])
+def test_a_damaged_or_older_report_is_no_report(autumn, content):
+    (autumn.root / "dq" / "NIFTY" / "2026-11-03.json").write_text(content)
+    assert state(autumn, D("2026-11-03")) == ("missing", ["no_report"])
+    assert "Tue 3 Nov 2026: missing Its prices are not here, or not checked yet" in page(autumn, "2026-11-03")[2]
+
+
 def test_days_still_to_come_do_not_look_closed(autumn):
     body = page(autumn, "2026-12-01")[1]
     assert '<span class="d closed">2</span>' in body and 'aria-label="closed"' not in body
