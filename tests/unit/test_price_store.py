@@ -170,8 +170,9 @@ def test_a_bar_that_does_not_fit_is_refused(store, bars, message):
 
 @pytest.mark.req("DATA-03")
 @pytest.mark.parametrize("text, message", [
-    ('[prices]\nsource_order = ["zerodha", "truedata"]', "from_1s"),
-    ('[prices]\nsource_order = ["zerodha", "truedata", "from_1s", "zerodha"]', "once"),
+    ('[prices]\nzerodha_index_from = 2026-10-22\nsource_order = ["zerodha", "truedata"]', "from_1s"),
+    ('[prices]\nzerodha_index_from = 2026-10-22\nsource_order = ["zerodha", "truedata", "from_1s", "zerodha"]', "once"),
+    ('[prices]\nzerodha_index_from = "22 Oct"\nsource_order = ["zerodha", "truedata", "from_1s"]', "must be a day"),
     ("[prices]", "source_order"),
 ])
 def test_wrong_settings_stop_the_start(tmp_path, text, message):
