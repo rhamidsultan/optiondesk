@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Straddle backtest (29 Dec 2026)
+- B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of
+  `docs/STRATEGY.md` with its unit and limits, anything else refused by name. It has the two rules Hamid gave his live straddle on
+  28 Dec, off by default: the stop counted from the leg's lowest price, and the re-entry a set % below the high since the stop.
+  Nothing trades on it yet.
+
 ## Price history (29 Dec 2026)
 - F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
   read with DuckDB. A bar is known only at its end (`as_of`), every bar keeps its source, and a reader can ask for one source

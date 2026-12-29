@@ -11,16 +11,19 @@ Source: Algo Lab's `intraday_strangle` with `offset = 0` (live-ready, run in pap
 
 | Stage | Rule | Setting (default) |
 | --- | --- | --- |
-| Day filter | Trade today only if India VIX is inside a band, VIX has not jumped, NIFTY opened near yesterday's exchange close, and no scheduled event is listed for today. A skipped day says why. | VIX band, VIX jump, gap %, event list |
+| Day filter | Trade today only if India VIX is inside a band, VIX has not jumped, NIFTY opened near yesterday's exchange close, and no scheduled event is listed for today. A skipped day says why. | `vix_min` 10 · `vix_max` 25 · `vix_jump_pct` 10% · `max_gap_pct` 0.6% · `skip_events` on |
 | Entry | At the entry time, sell the ATM call and the ATM put of the nearest expiry at least `min_dte` days away, both legs together. | `entry_time` 09:20 · `min_dte` 0 · `lots` 1 |
-| Leg stop | Each leg is bought back if its price rises `leg_stop_pct` above its sold price. A stop is a stop-limit order at the broker in live. | `leg_stop_pct` 30% |
+| Leg stop | Each leg is bought back if its price rises `leg_stop_pct` above its sold price. A stop is a stop-limit order at the broker in live. With `stop_from_low` the stop is that % above the lowest price since the leg was sold: it moves down with each new low and never up, and the broker's order is changed only when the stop has moved by `stop_order_step` rupees. | `leg_stop_pct` 30% · `stop_from_low` off · `stop_order_step` ₹5 |
 | Trail to cost | After one leg stops out, the other leg's stop moves to its own sold price, so the day can then lose only the first stop. | `trail_to_cost` on |
-| Re-entry | A stopped leg is sold again, same strike, when its price falls back to the price it was first sold at, before the last-entry time, up to `reentries` times per leg per day. Its new stop is `leg_stop_pct` above the new sold price. | `reentries` 1 · `last_entry_time` 14:00 |
+| Re-entry | A stopped leg is sold again, same strike, when its price falls back to the price it was first sold at, before the last-entry time, up to `reentries` times per leg per day. With `reentry_drop_pct` above 0 it is sold again, instead, when its price is that % below the highest price it reached since the stop. Its new stop is `leg_stop_pct` above the new sold price. | `reentries` 1 · `reentry_drop_pct` 0 = at the first sold price · `last_entry_time` 14:00 |
 | Day limits | Close everything for the day at a net loss of `day_stop` or a net profit of `day_target` (rupees, after charges). | `day_stop` 0 = off · `day_target` 0 = off |
 | Exit | Square off whatever is open at the exit time. Nothing is held overnight. | `exit_time` 15:15 |
 | Manual close | A leg closed by the trader or the session's own stop does not re-enter in that cycle. A Resume starts a fresh cycle before the last-entry time. | — |
 
-Underlying: NIFTY first. BANKNIFTY and SENSEX follow once NIFTY is live ("Beyond the straddle").
+Names are those of the spec (`optiondesk.spec`), the one form these settings have in every mode. `stop_from_low` and
+`reentry_drop_pct` are Hamid's changes of 28 Dec 2026 to his live straddle in Algo Lab; both are off by default.
+
+Underlying (`underlying`): NIFTY first. BANKNIFTY and SENSEX follow once NIFTY is live ("Beyond the straddle").
 
 ## What each release proves for the straddle
 
