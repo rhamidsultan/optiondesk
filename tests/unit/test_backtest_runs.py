@@ -16,7 +16,7 @@ from optiondesk.backtest.engine import Backtest, Day, as_text
 from optiondesk.backtest.runs import CannotRun, Runs, price_version
 from optiondesk.backtest.worker import Helper, work
 from optiondesk.prices.store import Store
-from optiondesk.web import backtest_page, runs_page
+from optiondesk.web import backtest_page, runs_page, spec_view
 from tests.price_files import any_day, fill
 from tests.unit.test_backtest_engine import DAY, prices
 from tests.unit.test_sign_in import A, Clock, World, url, w  # noqa: F401  (fixtures)
@@ -164,7 +164,7 @@ def test_a_run_that_fails_says_why(runs, store, monkeypatch):
     monkeypatch.setattr(Backtest, "day", lambda *_: 1 / 0)
     work(runs, store, runs.take(), BUILD)
     assert (runs.get(broken).state, runs.get(broken).note) == ("failed", "ZeroDivisionError: division by zero")
-    assert "It stopped with a fault: ZeroDivisionError" in page(store, runs, broken)[2]
+    assert "This backtest could not be finished. Start it again." in page(store, runs, broken)[2]
 
 
 def test_a_run_that_ends_the_worker_again_and_again_does_not_hold_the_others_up(runs, store):
@@ -190,6 +190,7 @@ def test_a_stopped_run_ends_at_the_next_day(runs, store, monkeypatch):
     work(runs, store, runs.take(), BUILD)
     assert (runs.get(number).state, len(runs.days(number))) == ("stopped", 2)
     text = page(store, runs, number)[2]
+    assert "A second calculation was not made" in text
     assert "You stopped it after 2 days." in text and "Only the days that were done:" in text
 
 
@@ -203,7 +204,9 @@ def test_a_day_the_second_calculation_disputes_is_named(runs, store, monkeypatch
     monkeypatch.setattr(worker, "differences", disputes)
     run = done(runs, store)
     assert run.note == "0 of 1; different: 2026-01-22"
-    assert "0 of 1; different: 2026-01-22 agree. Do not trust this result." in page(store, runs, run.id)[2]
+    text = page(store, runs, run.id)[2]
+    assert "Do not trust this result. A second calculation comes to something else on 1 of 1 day: 22 Jan 2026." in text
+    assert "agrees on 0 of 1 days looked at" in text and "do not trust" in page(store, runs)[2]
 
 
 # --- the process
@@ -253,7 +256,8 @@ def test_the_page_of_a_run(runs, store):
     assert status == 200 and f"20 Jan 2026 to 27 Jan 2026: +₹{net}" in text
     assert "Times a stopped leg is sold again: 3 (usually 1)" in text
     assert "1 traded 0 left alone by a day filter, 4 for want of prices or rules" in text
-    assert "A second calculation of a sample of days: 1 of 1 agree." in text and "Do not decide with it alone." in text
+    assert "A second calculation agrees on 1 of 1 days looked at." in text and "No order was placed." in text
+    assert "Do not decide with it alone." in text
     assert "1 day is priced from TrueData alone" in text and "All 5 days" in text
     assert "Prices: 1 day is complete, 0 thin, 4 not there." in text
     assert f'href="/backtest?date={DAY}&amp;run={run.id}#result"' in body and "3 sales" in text
@@ -290,7 +294,9 @@ def test_a_run_that_is_not_there(runs, store, asked):
     ({"settings": [1]}, "not settings"), ({"settings": {"strategy": "other"}}, "not settings"),
     ({"settings": {"nothing": 1}}, "there is no such setting"),
     ({"settings": {"reentries": 1.5}}, "“Times a stopped leg is sold again” must be a whole number"),
-    ({"settings": {"entry_time": "15:20"}}, "Sell at")])
+    ({"settings": {"entry_time": "15:20"}}, "“Sell at”"),
+    ({"settings": {"vix_min": 30.0}}, "must be below “Trade only if India VIX is at most”"),
+    ({"settings": {"day_stop": 1e9}}, "must be from 0 to 10,000,000 (net rupees)")])
 def test_what_cannot_be_asked(runs, store, change, says):
     data = {"from": str(DAY), "to": str(DAY)} | change
     with pytest.raises(CannotRun) as e:
@@ -322,3 +328,29 @@ def test_runs_over_the_web(w):  # noqa: F811
     assert phone.post("/api/runs/stop", json={"id": "7"}).status_code == 409
     assert phone.post("/api/runs/other", json={"id": "7"}).status_code == 404
     assert w.browser(A, origin="https://elsewhere.example").post("/api/runs", json={}).status_code == 403
+
+
+def test_days_on_which_the_market_was_closed_are_not_run(runs, store):
+    fill(store, date(2026, 1, 28), price="23500")  # so that the 26th, a holiday, lies between the stored days
+    with pytest.raises(CannotRun, match="closed on all of these days"):
+        runs_page.ask(store, runs, {"from": "2026-01-24", "to": "2026-01-26"}, *BUILD)
+
+
+def test_the_settings_in_words():
+    spec = any_day(day_stop=25_000.0, reentry_drop_pct=20.0, max_gap_pct=0.0)
+    said = " | ".join(spec_view.changed(spec))
+    assert "Close for the day at this loss: ₹25,000 (usually off)" in said
+    assert "Sell it again this much below its high since the stop: 20 (usually at its first sold price)" in said
+    assert "Skip the day if NIFTY opened further than this from yesterday's close: off (usually 0.6)" in said
+    assert spec_view.shown("day_stop", 4_000.5) == "₹4000.50"
+
+
+@pytest.mark.parametrize("value, says", [(-50_000, "−₹50,000"), (0, "₹0"), (-750_000, "−₹7.5 lakh"), (2e7, "₹2 crore"),
+                                         (2.5, "₹2.5")])
+def test_the_numbers_beside_the_total(value, says):
+    assert runs_page._short_rupees(value) == says
+
+
+def test_an_amount_is_never_torn_apart(runs, store):
+    body = page(store, runs, done(runs, store).id)[1]
+    assert body.count("₹") > 5 and not re.search(r"(?<!\">)[+−]₹", re.sub(r"<svg.*?</svg>", "", body, flags=re.S))

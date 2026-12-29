@@ -32,6 +32,7 @@ WAITING, RUNNING, DONE, FAILED, STOPPED = "waiting", "running", "done", "failed"
 MOST_WAITING = 5
 MOST_TRIES = 3  # of one day; after that the run has failed
 STUCK = f"The worker ended {MOST_TRIES} times in the same place without saying why."
+DIFFERENT = "; different: "  # in the note of a run that is done: "18 of 20; different: 2026-10-07, 2026-11-12"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS backtest_runs (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -83,6 +84,12 @@ class Run:
     @property
     def spec(self) -> Spec:
         return load(self.spec_text)
+
+    @property
+    def second(self) -> tuple[int, list[date]]:
+        """Of a run that is done: how many days were calculated a second time, and those that came out differently."""
+        counts, _, days = self.note.partition(DIFFERENT)
+        return int(counts.split(" of ")[1]), [date.fromisoformat(d) for d in days.split(", ") if d]
 
 
 def price_version(store: Store) -> str:
