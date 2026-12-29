@@ -22,4 +22,12 @@ As the straddle researcher, I want the ATM strike, filters, stops and re-entries
 - AC4 Given a hand-built fixture day, When the backtest runs, Then the backtest-auditor's lookahead checklist passes with each trade re-derived from raw prices.
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
+- TC-B-05-1 (AC1, unit) The index leaps in the minute that begins at the entry time; the strike is the one from before.
+- TC-B-05-2 (AC2, unit) On wild days, other prices from some minute on change no trade, no moved stop and no strike before it: three
+  settings, five moments, among them the entry minute and the minute after it.
+- TC-B-05-3 (AC2, unit) A day stop reached at a minute's end is filled at the next minute's first price.
+
+## Decided when built (29 Dec 2026)
+- AC2: a stop or a re-entry is an order that waits at the exchange, so it may fill inside a minute, at its own level. Everything the
+  app decides is filled at a later price.
+- AC3 (the gap check) comes with the day filters, B-11 (#34). AC4's trades re-derived from raw prices: B-16 (#39).
