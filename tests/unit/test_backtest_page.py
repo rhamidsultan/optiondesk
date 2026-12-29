@@ -17,7 +17,7 @@ tc = pytest.mark.tc
 
 
 def page(store: Store | None, day: str | None = None, **spec) -> tuple[int, str, str]:
-    status, body = backtest_page.body(store, day, any_day(**spec))
+    status, body = backtest_page.body(store, day, spec=any_day(**spec))
     return status, body, " ".join(html.unescape(re.sub(r"<svg.*?</svg>|<[^>]+>", " ", body, flags=re.S)).split())
 
 

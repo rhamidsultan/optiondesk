@@ -94,7 +94,8 @@ if ((page === "rules" || page === "backtest") && document.getElementById("pick")
   document.getElementById("pick").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!day.value) { say("Choose a day first."); return; }
-    go(`/${page}?date=${encodeURIComponent(day.value)}` + (page === "backtest" ? "#result" : ""));
+    const run = e.target.dataset.run ? `&run=${e.target.dataset.run}` : "";  // that backtest's settings
+    go(`/${page}?date=${encodeURIComponent(day.value)}${run}` + (page === "backtest" ? "#result" : ""));
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
 }
@@ -117,6 +118,57 @@ if (page === "straddle" && document.getElementById("pick")) {
     go("/straddle?" + new URLSearchParams(asked) + "#result");
   });
 }
+if (page === "runs") {
+  const ask = document.getElementById("ask"), progress = document.getElementById("progress");
+  const act = async (button, what) => {
+    button.disabled = true;
+    say("");
+    try { await what(); } catch (e) { say(e.message); button.disabled = false; }
+  };
+  if (ask) ask.addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(ask.querySelector("button"), async () => {
+      const settings = {};
+      for (const field of ask.querySelectorAll("[data-setting]")) {
+        const kind = field.dataset.kind;
+        if (field.value === "") throw new Error("Fill in every setting first.");
+        settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
+          : field.value.slice(0, 5);
+      }
+      const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings });
+      say("Starting…", true);
+      location.assign("/runs?id=" + id);
+    });
+  });
+  const stop = document.getElementById("stop"), remove = document.getElementById("delete");
+  if (stop) stop.addEventListener("click", () => act(stop, async () => {
+    await post("/api/runs/stop", { id: progress.dataset.run });
+    location.reload();
+  }));
+  if (remove) remove.addEventListener("click", () => act(remove, async () => {
+    if (remove.dataset.sure !== "yes") {  // a second tap within 5 seconds
+      remove.dataset.sure = "yes";
+      remove.textContent = "Tap again to delete it";
+      setTimeout(() => { remove.dataset.sure = ""; remove.textContent = "Delete this backtest"; }, 5000);
+      remove.disabled = false;
+      return;
+    }
+    await post("/api/runs/delete", { id: message.dataset.run });
+    location.replace("/runs");
+  }));
+  if (progress) {
+    const look = async () => {
+      const r = await fetch("/api/runs?id=" + progress.dataset.run).catch(() => null);
+      if (r && r.status === 401) { location.replace("/signin#ended"); return; }
+      const run = r && r.ok ? await r.json().catch(() => null) : null;
+      if (run && (run.state !== progress.dataset.state)) { location.reload(); return; }
+      const done = document.getElementById("done"), bar = document.getElementById("bar");
+      if (run && done) { done.textContent = run.done.toLocaleString("en-IN"); bar.value = run.done; }
+      setTimeout(look, 2000);
+    };
+    setTimeout(look, 1000);
+  }
+}
 const chart = document.getElementById("chart");
 if (chart) {
   const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
@@ -124,17 +176,20 @@ if (chart) {
   let now = -1;
   const price = (v) => (v === null ? "no price"
     : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const rupees = (v) => (v < 0 ? "−₹" : "₹") + price(Math.abs(v));
+  const place = points[0].length - 1;  // where a point stands from left to right
   const show = (i) => {
     now = Math.max(0, Math.min(points.length - 1, i));
-    const [at, both, call, put, index, x] = points[now];
+    const [at, both, call, put, index] = points[now], x = points[now][place];
     chart.querySelectorAll(".cross").forEach((l) => { l.setAttribute("x1", x); l.setAttribute("x2", x); l.classList.add("on"); });
-    readout.textContent = `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
+    readout.textContent = chart.dataset.kind === "total" ? `${at}: ${rupees(both)} in all, ${rupees(call)} that day`
+      : `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
   };
   const follow = (e) => {
     const box = chart.querySelector("svg").getBoundingClientRect();
     const x = ((e.clientX - box.left) / box.width) * width;
     let nearest = 0;
-    points.forEach((p, i) => { if (Math.abs(p[5] - x) < Math.abs(points[nearest][5] - x)) nearest = i; });
+    points.forEach((p, i) => { if (Math.abs(p[place] - x) < Math.abs(points[nearest][place] - x)) nearest = i; });
     show(nearest);
   };
   chart.addEventListener("pointerdown", follow);

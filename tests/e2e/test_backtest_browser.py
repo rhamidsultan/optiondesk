@@ -30,7 +30,7 @@ def test_the_page_of_the_last_day(device, width, scheme):  # noqa: F811
         assert box.bounding_box()["height"] >= 44, box.inner_text()
     page.click("#pick button")  # the same day again
     page.wait_for_load_state()
-    page.wait_for_function("document.getElementById('message').textContent === ''")
+    page.wait_for_selector("#message:empty", state="attached")
     shots = Path(os.environ.get("OD_E2E_SHOTS", "e2e-logs"))
     shots.mkdir(exist_ok=True)
     page.screenshot(path=str(shots / f"backtest-{width}-{scheme}.png"), full_page=True)

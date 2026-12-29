@@ -92,6 +92,25 @@ class Day:
 
         return {k: plain(v) for k, v in vars(self).items()}
 
+    @classmethod
+    def from_json(cls, values: dict[str, Any]) -> Day:
+        """The day that `as_json` wrote."""
+        day = date.fromisoformat(values["date"])
+
+        def at(clock: str) -> datetime:
+            return datetime.combine(day, time.fromisoformat(clock), INDIA)
+
+        def money(text: str | None) -> Decimal | None:
+            return None if text is None else Decimal(text)
+
+        trades = tuple(Trade(at(t["at"]), t["right"], t["side"], Decimal(t["price"]), Decimal(t["traded"]),
+                             money(t["level"]), t["reason"], t["charges"]) for t in values["trades"])
+        moves = tuple(Move(at(m["at"]), m["right"], m["kind"], Decimal(m["price"])) for m in values["moves"])
+        read: dict[str, Any] = values | {name: money(values[name]) for name in ("index", "vix", "gap")}
+        read |= {"date": day, "trades": trades, "moves": moves, "events": tuple(values["events"]),
+                 "expiry": values["expiry"] and date.fromisoformat(values["expiry"])}
+        return cls(**read)
+
 
 def as_text(days: Sequence[Day]) -> str:
     return "".join(json.dumps(d.as_json(), sort_keys=True) + "\n" for d in days)
@@ -107,11 +126,12 @@ class Backtest:
 
     def run(self, first: date, last: date) -> Iterator[Day]:
         """Every trading day; raises RuleMissing when the calendar does not reach that far."""
-        day = first
-        while day <= last:
-            if self.days.is_trading(self._exchange(day), day):
-                yield self.day(day)
-            day += timedelta(days=1)
+        for day in self.trading_days(first, last):
+            yield self.day(day)
+
+    def trading_days(self, first: date, last: date) -> list[date]:
+        every = (first + timedelta(days=n) for n in range((last - first).days + 1))
+        return [day for day in every if self.days.is_trading(self._exchange(day), day)]
 
     def day(self, day: date) -> Day:
         try:

@@ -4,7 +4,6 @@ Everything is closed unless it is listed in OPEN: a new page or API needs a sess
 """
 from __future__ import annotations
 
-import importlib
 import ipaddress
 import json
 import logging
@@ -21,13 +20,15 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
-from optiondesk import __version__
 from optiondesk import env as _env
 from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
+from optiondesk.backtest.runs import CannotRun, Runs
+from optiondesk.backtest.worker import Helper
+from optiondesk.build import build_info
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import backtest_page, pages, prices_page, rules_page, straddle_page
+from optiondesk.web import backtest_page, pages, prices_page, rules_page, runs_page, straddle_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -45,15 +46,6 @@ HEADERS = {
     "X-Robots-Tag": "noindex",
 }
 TOO_MANY = "Too many failed tries. Wait 15 minutes, then try again."
-
-
-def build_info() -> tuple[str, str]:
-    """(version, commit) written into the image at build time (S0-05); never read from the process environment."""
-    try:
-        build = importlib.import_module("optiondesk._build")
-    except ModuleNotFoundError:
-        return __version__, "unknown"
-    return str(build.VERSION), str(build.COMMIT)
 
 
 def client_address(request: Request, behind_proxy: bool) -> str:
@@ -89,7 +81,13 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if auth:
             await run_in_threadpool(auth.store.create_schema)
+            await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
+        helper = Helper(auth.settings.database_url, prices) if auth and prices else None
+        if helper:
+            helper.start()
         yield
+        if helper:
+            await run_in_threadpool(helper.end)
 
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -157,6 +155,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     if auth is None:
         return app
     passkeys = auth
+    runs = Runs(auth.settings.database_url, auth.store.now)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -273,16 +272,51 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/backtest", response_class=HTMLResponse)
     def backtest_of_a_day(request: Request) -> Response:
-        status, content = backtest_page.body(price_store, request.query_params.get("date"))
+        run = runs_page.find(runs, request.query_params.get("run", ""))
+        status, content = backtest_page.body(price_store, request.query_params.get("date"), run)
         return HTMLResponse(pages.signed_in(environ, "Backtest of a day", content, "backtest",
                                             request.state.session.expires_at), status)
 
     @app.get("/backtest.csv")
     def trades_of_a_day(request: Request) -> Response:
-        content = backtest_page.as_csv(price_store, request.query_params.get("date"))
+        run = runs_page.find(runs, request.query_params.get("run", ""))
+        content = backtest_page.as_csv(price_store, request.query_params.get("date"), run.spec if run else None)
         if content is None:
             return PlainTextResponse("There are no trades of that day.", 404)
         return PlainTextResponse(content, media_type="text/csv")
+
+    @app.get("/runs", response_class=HTMLResponse)
+    def backtests(request: Request) -> Response:
+        status, content = runs_page.body(price_store, runs, request.query_params.get("id"))
+        return HTMLResponse(pages.signed_in(environ, "Backtests", content, "runs", request.state.session.expires_at),
+                            status)
+
+    @app.get("/api/runs")
+    def run_state(request: Request) -> Response:
+        found = runs_page.state(runs, request.query_params.get("id", ""))
+        return JSONResponse(found) if found else JSONResponse({"error": "There is no such backtest."}, 404)
+
+    @app.post("/api/runs")
+    async def ask_run(request: Request) -> Response:
+        try:
+            data = await body(request, "from", "to")
+            number = await run_in_threadpool(runs_page.ask, price_store, runs, data, version, commit)
+        except (Refused, CannotRun) as e:
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"id": number})
+
+    @app.post("/api/runs/{what}")
+    async def change_run(request: Request, what: str) -> Response:
+        action = {"stop": runs_page.stop, "delete": runs_page.delete}.get(what)
+        if action is None:
+            raise HTTPException(404)
+        try:
+            data = await body(request, "id")
+        except Refused as e:
+            return JSONResponse({"error": str(e)}, 400)
+        if not await run_in_threadpool(action, runs, data["id"]):
+            return JSONResponse({"error": "That is not possible any more. Load the page again."}, 409)
+        return JSONResponse({"ok": True})
 
     @app.get("/api/data/coverage")
     def price_coverage(request: Request) -> Response:

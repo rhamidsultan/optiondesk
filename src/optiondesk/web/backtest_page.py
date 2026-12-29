@@ -9,6 +9,7 @@ from optiondesk import settings
 from optiondesk.backtest.engine import TRADED, Backtest, Day, Move
 from optiondesk.backtest.leg import CHASED, REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
+from optiondesk.backtest.runs import Run
 from optiondesk.backtest.session import DAY_STOP, DAY_TARGET, ENTRY, LAST_PRICE, SELL, SQUARE_OFF, Trade
 from optiondesk.prices.coverage import THIN, one_day
 from optiondesk.prices.quality import stored_days
@@ -26,7 +27,12 @@ START = '<nav><a href="/">‹ Start</a></nav><h1>Backtest of a day</h1>'
 LEGS = {"CE": "call", "PE": "put"}
 
 
-def _form(asked: date, stored: list[date]) -> str:
+def _of(run: Run | None) -> str:
+    """Keeps the settings of a stored run while going from day to day."""
+    return f"&amp;run={run.id}" if run else ""
+
+
+def _form(asked: date, stored: list[date], run: Run | None = None) -> str:
     before = bisect_left(stored, asked) - 1
     after = bisect_right(stored, asked)
 
@@ -34,11 +40,13 @@ def _form(asked: date, stored: list[date]) -> str:
         if not 0 <= place < len(stored):
             return "<span></span>"
         day = stored[place]
-        return (f'<a href="/backtest?date={day}#result" aria-label="{label}, {day_text(day)}">'
+        return (f'<a href="/backtest?date={day}{_of(run)}#result" aria-label="{label}, {day_text(day)}">'
                 f"{text.format(day_text(day, year=False))}</a>")
 
-    return (f'<form id="pick" class="pick" novalidate><label for="day">Day</label><input id="day" type="date" required '
-            f'value="{asked}" min="{stored[0]}" max="{stored[-1]}"><button type="submit">Show</button></form>'
+    kept = f' data-run="{run.id}"' if run else ""
+    return (f'<form id="pick" class="pick" novalidate{kept}><label for="day">Day</label>'
+            f'<input id="day" type="date" required value="{asked}" min="{stored[0]}" max="{stored[-1]}">'
+            '<button type="submit">Show</button></form>'
             '<p id="message" role="alert"></p><nav class="steps" aria-label="Days">'
             f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav>')
 
@@ -155,17 +163,21 @@ def _settings(spec: Spec) -> str:
     return f'<details><summary>The settings</summary><dl class="rows">{rows}</dl></details>'
 
 
-def body(store: Store | None, asked: str | None, spec: Spec | None = None) -> tuple[int, str]:
-    """(status code, the page's content) for `/backtest?date=<asked>`; without a date it is the last stored day."""
+def body(store: Store | None, asked: str | None, run: Run | None = None, spec: Spec | None = None) -> tuple[int, str]:
+    """(status code, the page's content) for `/backtest?date=<asked>`; without a date it is the last stored day. With a
+    stored run the day has that run's settings."""
     stored = stored_days(store, INDEX) if store else []
     if not store or not stored:
         return 200, START + NO_PRICES
     try:
         chosen = parse_date(asked) if asked is not None else stored[-1]
     except ValueError:
-        return 400, (f'{START}{_form(stored[-1], stored)}<p class="status closed"><strong>That is not a day.</strong> '
-                     "Choose above.</p>")
-    top, spec = START + _form(chosen, stored), spec or Spec()
+        return 400, (f'{START}{_form(stored[-1], stored, run)}<p class="status closed"><strong>That is not a day.'
+                     "</strong> Choose above.</p>")
+    spec = run.spec if run else spec or Spec()
+    top = START + _form(chosen, stored, run)
+    if run:
+        top += f'<p><a href="/runs?id={run.id}">‹ The backtest this day belongs to</a></p>'
 
     def nothing(why: str, more: str = "") -> tuple[int, str]:
         return 200, (f'{top}<h2 class="day" id="result">{day_text(chosen)}: nothing sold</h2>'
@@ -194,7 +206,8 @@ def body(store: Store | None, asked: str | None, spec: Spec | None = None) -> tu
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
                  f"{points(float(day.index))}.{_small(seen)}</p>"
                  f"{_trades(day, spec)}{_money(day)}"
-                 '<p class="small under"><strong>No order was placed.</strong> This is what the strategy of today\'s '
-                 "settings would have done. All times are India's (IST). "
-                 f'<a href="/backtest.csv?date={chosen}" download>Trades as a file</a></p>{charts(p, marks)}'
+                 '<p class="small under"><strong>No order was placed.</strong> This is what the strategy would '
+                 f"have done with {'the settings of that backtest' if run else 'the usual settings'}. All times are "
+                 "India's (IST). "
+                 f'<a href="/backtest.csv?date={chosen}{_of(run)}" download>Trades as a file</a></p>{charts(p, marks)}'
                  f"{_doubts(store, day, spec)}{table(p)}{_settings(spec)}")

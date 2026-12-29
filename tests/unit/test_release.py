@@ -159,12 +159,12 @@ def test_app_reports_the_build_baked_into_the_package_not_the_environment(monkey
 
     from fastapi.testclient import TestClient
 
-    from optiondesk import env
+    from optiondesk import build, env
     from optiondesk.web import app as web
 
-    real = web.importlib.import_module
+    real = build.importlib.import_module
     fake = types.SimpleNamespace(VERSION="0.1.0-rc.1", COMMIT=SHA)
-    monkeypatch.setattr(web.importlib, "import_module",
+    monkeypatch.setattr(build.importlib, "import_module",
                         lambda name: fake if name == "optiondesk._build" else real(name))
     monkeypatch.setenv("OD_VERSION", "9.9.9")
     monkeypatch.setenv("OD_COMMIT", "f" * 40)
@@ -173,7 +173,7 @@ def test_app_reports_the_build_baked_into_the_package_not_the_environment(monkey
 
 
 def test_without_build_info_the_app_says_unknown():
-    from optiondesk.web.app import build_info
+    from optiondesk.build import build_info
     version, commit = build_info()
     assert commit == "unknown"
 

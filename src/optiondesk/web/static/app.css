@@ -122,6 +122,18 @@ li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .key.limit { border-top: 2px dashed var(--soft); }
 .readout { min-height: 3em; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
 .wide { overflow-x: auto; }
+.wide-cell { grid-column: 1 / -1; margin-top: 6px; }
+.settings { display: grid; gap: 12px; }
+select { min-height: 50px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit;
+  background: var(--bg); color: var(--ink); width: 100%; }
+.settings input { width: 100%; }
+.runs a { align-items: center; gap: 12px; }
+.runs strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
+.sums { font-variant-numeric: tabular-nums; }
+.sums th[scope=row] { font-weight: 400; }
+.sums td, .sums thead th { text-align: right; }
+#stop, #delete { margin-top: 14px; }
 .busy { opacity: .55; }
 .prices { font-variant-numeric: tabular-nums; font-size: 15px; }
 .prices td, .prices th { text-align: right; padding: 8px 0 8px 6px; }
