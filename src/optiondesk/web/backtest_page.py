@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 from bisect import bisect_left, bisect_right
-from datetime import date, time
+from datetime import date
 
 from optiondesk import settings
 from optiondesk.backtest.engine import TRADED, Backtest, Day, Move
@@ -17,7 +17,8 @@ from optiondesk.prices.store import Store
 from optiondesk.prices.straddle import pair
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
-from optiondesk.spec import FIELDS, Spec
+from optiondesk.spec import Spec
+from optiondesk.web import spec_view
 from optiondesk.web.prices_page import NAMES, NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import Mark, charts, points, signed, table
@@ -161,18 +162,6 @@ def _minutes(n: int) -> str:
     return f"{number(n)} minute{'s' if n != 1 else ''}"
 
 
-def _settings(spec: Spec) -> str:
-    def shown(value: object) -> str:
-        if isinstance(value, bool):
-            return "yes" if value else "no"
-        return f"{value:%H:%M}" if isinstance(value, time) else f"{value:g}" if isinstance(value, float) else str(value)
-
-    plain = ("name", "yes or no", "HH:MM, India time")
-    rows = "".join(f"<dt>{f.label}</dt><dd>{shown(getattr(spec, name))}{_small('' if f.unit in plain else f.unit)}</dd>"
-                   for name, f in FIELDS.items())
-    return f'<details><summary>The settings</summary><dl class="rows">{rows}</dl></details>'
-
-
 def _whose(run: Run | None) -> str:
     return "the settings of that backtest" if run else "optiondesk's usual settings, not those of your Algo Lab session"
 
@@ -199,7 +188,7 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
     def nothing(why: str, more: str = "") -> tuple[int, str]:
         return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
                      f'{"nothing sold" if more else "none"}</h2>'
-                     f'<p class="status closed">{why}</p>{more}{_settings(spec)}')
+                     f'<p class="status closed">{why}</p>{more}{spec_view.listed(spec)}')
 
     if not stored[0] <= chosen <= stored[-1]:
         return nothing(f"Its prices are not here. Stored are {day_text(stored[0])} to {day_text(stored[-1])}.")
@@ -221,7 +210,7 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
     expires = "this day" if day.expiry == chosen else day_text(day.expiry)
     lots = f"{spec.lots} lot{'s' if spec.lots != 1 else ''} of {day.quantity // spec.lots}"
     return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
-                 f'<span class="whole">{signed(day.net)}</span></h2><p><strong>No order was placed.</strong> This is '
+                 f'{signed(day.net)}</h2><p><strong>No order was placed.</strong> This is '
                  f"what the strategy would have done with {_whose(run)}.</p>"
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
                  f"{points(float(day.index))} at {spec.entry_time:%H:%M}.{_small(seen)}</p>"
@@ -229,4 +218,4 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
                  f'<p><a href="/backtest.csv?date={chosen}{_of(run)}" download="backtest-{chosen}.csv">Trades as a file'
                  "</a></p>"
                  f'{charts(p, marks)}<p class="small">All times are India\'s (IST).</p>'
-                 f"{_doubts(store, day, spec)}{table(p)}{_settings(spec)}")
+                 f"{_doubts(store, day, spec)}{table(p)}{spec_view.listed(spec)}")

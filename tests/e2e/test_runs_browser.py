@@ -54,7 +54,8 @@ def test_a_backtest_from_asking_to_deleting(device, width, scheme):  # noqa: F81
     page.wait_for_url("**/backtest?date=*&run=*")
     assert "The backtest this day belongs to" in page.inner_text("main")
     page.go_back()
-    page.click("#delete")
+    page.dblclick("#delete")  # a double tap only asks
     assert page.inner_text("#delete") == "Tap again to delete it"
+    page.wait_for_timeout(700)
     page.click("#delete")
     page.wait_for_url("**/runs")

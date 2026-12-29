@@ -145,8 +145,11 @@ if (page === "runs") {
     await post("/api/runs/stop", { id: progress.dataset.run });
     location.reload();
   }));
+  let asked = 0;
   if (remove) remove.addEventListener("click", () => act(remove, async () => {
+    if (Date.now() - asked < 600) { remove.disabled = false; return; }  // a double tap is no answer
     if (remove.dataset.sure !== "yes") {  // a second tap within 5 seconds
+      asked = Date.now();
       remove.dataset.sure = "yes";
       remove.textContent = "Tap again to delete it";
       setTimeout(() => { remove.dataset.sure = ""; remove.textContent = "Delete this backtest"; }, 5000);
@@ -157,10 +160,15 @@ if (page === "runs") {
     location.replace("/runs");
   }));
   if (progress) {
+    let seen = new Date(), lost = false;
     const look = async () => {
       const r = await fetch("/api/runs?id=" + progress.dataset.run).catch(() => null);
       if (r && r.status === 401) { location.replace("/signin#ended"); return; }
       const run = r && r.ok ? await r.json().catch(() => null) : null;
+      if (run && lost) say("");
+      if (run) seen = new Date();
+      else say(`No connection. This is how it stood at ${seen.toTimeString().slice(0, 5)}.`);
+      lost = !run;
       if (run && (run.state !== progress.dataset.state)) { location.reload(); return; }
       const done = document.getElementById("done"), bar = document.getElementById("bar");
       if (run && done) { done.textContent = run.done.toLocaleString("en-IN"); bar.value = run.done; }

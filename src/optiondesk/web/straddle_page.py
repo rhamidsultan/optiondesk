@@ -56,7 +56,8 @@ def points(value: float) -> str:
 
 
 def signed(paise: int) -> str:
-    return f"{'+' if paise > 0 else '−' if paise < 0 else ''}{rupees(abs(paise))}"
+    """With its sign, and never broken after it: a loss would read as a gain."""
+    return f'<span class="whole">{"+" if paise > 0 else "−" if paise < 0 else ""}{rupees(abs(paise))}</span>'
 
 
 # --- the drawing
@@ -70,15 +71,20 @@ def ticks(low: float, high: float) -> list[float]:
     return [round((first + n) * step, 4) for n in range(6) if (first + n) * step <= high + 1e-9]
 
 
+def _plain(value: float) -> str:
+    return number(round(value)) if value == round(value) else str(value)
+
+
 class Panel:
     """One chart: minutes from left to right, prices from bottom to top."""
 
-    def __init__(self, first: datetime, last: datetime, low: float, high: float, height: int, top: int) -> None:
-        self.first, self.length = first, (last - first).total_seconds()
+    def __init__(self, first: datetime, last: datetime, low: float, high: float, height: int, top: int,
+                 plot: int = PLOT) -> None:
+        self.first, self.length, self.plot = first, (last - first).total_seconds(), plot
         self.low, self.high, self.height, self.top = low, high, height, top
 
     def x(self, at: datetime) -> float:
-        return round((at - self.first).total_seconds() / self.length * PLOT, 1)
+        return round((at - self.first).total_seconds() / self.length * self.plot, 1)
 
     def y(self, value: float) -> float:
         return round(self.top + (self.high - value) / (self.high - self.low) * (self.height - self.top), 1)
@@ -95,12 +101,12 @@ class Panel:
                 run = []
         return f'<path class="line {name}" d="{"".join(parts)}"/>' if parts else ""
 
-    def frame(self, hours: bool, sign: str = "") -> str:
+    def frame(self, hours: bool, label: Callable[[float], str] | None = None) -> str:
         out = []
         for t in ticks(self.low, self.high):
-            y, text = self.y(t), number(round(t)) if t == round(t) else str(t)
-            out.append(f'<line class="grid" x1="0" x2="{PLOT}" y1="{y}" y2="{y}"/>'
-                       f'<text x="{WIDTH}" y="{y + 5}" text-anchor="end">{sign}{text}</text>')
+            y, text = self.y(t), (label or _plain)(t)
+            out.append(f'<line class="grid" x1="0" x2="{self.plot}" y1="{y}" y2="{y}"/>'
+                       f'<text x="{WIDTH}" y="{y + 5}" text-anchor="end">{text}</text>')
         if hours:
             for h in (10, 12, 14):
                 at = self.first.replace(hour=h, minute=0)
@@ -136,7 +142,7 @@ def charts(p: Pair, marks: Sequence[Mark] | None = None) -> str:
     whole = p if marks is None and p.sold else None
     traded = [t.at for t in (whole.sold, whole.bought) if t] if whole else []
     options = Panel(first, last, 0, max(prices) * 1.04, 230, 26)
-    body = options.frame(False, "₹") + "".join(map(options.mark, traded))
+    body = options.frame(False, lambda t: f"₹{_plain(t)}") + "".join(map(options.mark, traded))
     body += options.line(minutes, lambda m: m.call, "call") + options.line(minutes, lambda m: m.put, "put")
     body += options.line(minutes, lambda m: m.both, "both")
     for trade in (whole.sold, whole.bought) if whole else ():
