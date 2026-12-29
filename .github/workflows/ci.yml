@@ -310,7 +310,7 @@ jobs:
           [ "$(stat -c '%U:%a' $in)" = "$USER:755" ]
           mkdir -p $in/truedata/underlying $in/truedata/options/NIFTY/2026-01-27
           bars() { echo "timestamp,open,high,low,close,volume,oi"; for i in $(seq 0 374); do
-            echo "$(date -u -d "2026-01-22 09:15 + $i minutes" '+%F %T'),$1,$1,$1,$1,65,130"; done; }  # made-up prices
+            echo "$(date -u -d "2026-01-22 09:15 UTC + $i minutes" '+%F %T'),$1,$1,$1,$1,65,130"; done; }  # made-up prices
           bars 23500 | gzip > $in/truedata/underlying/NIFTY_50_1min.csv.gz
           bars 13 | gzip > $in/truedata/underlying/INDIA_VIX_1min.csv.gz
           for k in $(seq 23200 50 23800); do for r in CE PE; do
