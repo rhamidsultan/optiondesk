@@ -2,6 +2,13 @@
 
 Newest first. One line per choice the owner makes.
 
+**Waiting for Hamid** (the backtest works with the first of each until he decides):
+- The opening gap: from the opening price, or from the price at the entry time as in Algo Lab?
+- A stop inside a fast minute: at its own level plus ₹0.50, as his real stops of October were filled, or worse the further the price ran?
+- A thin day (a few prices missing): used when its own two options are right, or always left out?
+- A day on which it starts after the entry time: nothing is sold, or an entry until the last entry time as in Algo Lab?
+- Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
+
 - 2026-12-29 — Price history (function 3, #8-#12) goes ahead, NIFTY only (Hamid: "Proceed"). He opened his stored prices on
   the Mac for reading, to build and check it; they stay there and on his own servers, never in this repo.
 - 2026-12-29 — Claude goes on through the next functions without waiting for a yes on each (Hamid: "cover as much as possible

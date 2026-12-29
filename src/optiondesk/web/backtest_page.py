@@ -7,7 +7,7 @@ from datetime import date, time
 
 from optiondesk import settings
 from optiondesk.backtest.engine import TRADED, Backtest, Day, Move
-from optiondesk.backtest.leg import CHASED, REENTERED, STOPPED
+from optiondesk.backtest.leg import REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.session import DAY_STOP, DAY_TARGET, ENTRY, LAST_PRICE, SELL, SQUARE_OFF, Trade
 from optiondesk.prices.coverage import THIN, one_day
@@ -46,7 +46,9 @@ def _form(asked: date, stored: list[date]) -> str:
 def _why(t: Trade, spec: Spec) -> str:
     level = f"₹{t.level:.2f}" if t.level is not None else ""
     if t.reason == STOPPED:
-        return f"stop at {level}" + (f", the price jumped to ₹{t.traded:.2f}" if t.traded > (t.level or 0) else "")
+        jumped = t.traded > (t.level or 0)
+        return f"stop at {level}; " + (f"the minute began at ₹{t.traded:.2f}" if jumped else
+                                       f"the minute's high was ₹{t.high:.2f}")
     if t.reason == REENTERED:
         since = f"{spec.reentry_drop_pct:g}% below its high" if spec.reentry_drop_pct else "back at its first price"
         return f"{since}, {level}"
@@ -66,8 +68,6 @@ def _trades(day: Day, spec: Spec) -> str:
         if isinstance(line, Trade):
             again = " again" if line.reason == REENTERED else ""
             what, why = f"{'Sold' if line.side == SELL else 'Bought back'} the {leg}{again}", _why(line, spec)
-        elif line.kind == CHASED:
-            what, why = f"Limit of the {leg}'s stop raised", "the price had jumped past it"
         else:
             what, why = f"Stop of the {leg} moved", "to its sold price, because the other one stopped"
         note = "" if isinstance(line, Trade) else ' class="note"'
@@ -96,15 +96,16 @@ def as_csv(store: Store | None, asked: str | None, spec: Spec | None = None) -> 
         return None
     if not found:
         return None
-    out = [tuple("date time strike right expiry side units price market_price level reason charges".split())]
+    head = "date time strike right expiry side units price market_price level reason charges prices_from"
+    out = [tuple(head.split())]
     for day in found:
         for t in _lines(day):
             contract = (str(day.date), f"{t.at:%H:%M}", str(day.strike), t.right, str(day.expiry))
             if isinstance(t, Trade):
                 out.append((*contract, t.side, str(day.quantity), f"{t.price:.2f}", f"{t.traded:.2f}",
-                            "" if t.level is None else f"{t.level:.2f}", t.reason, f"{t.charges / 100:.2f}"))
+                            "" if t.level is None else f"{t.level:.2f}", t.reason, f"{t.charges / 100:.2f}", t.source))
             else:
-                out.append((*contract, "", "", f"{t.price:.2f}", "", "", t.kind, ""))
+                out.append((*contract, "", "", f"{t.price:.2f}", "", "", t.kind, "", ""))
     return "".join(",".join(line) + "\n" for line in out)
 
 
@@ -123,20 +124,28 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
     _, found = differences(store, spec, settings.fills(), [day])
     out.append("A second calculation makes the same trades." if not found else
                "<strong>A second calculation makes other trades. Do not trust this result.</strong>")
+    out.append("Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost "
+               "more, above all in dear options and fast minutes.")
+    if any(t.reason == STOPPED and t.high and t.level and t.high > t.traded for t in day.trades):
+        out.append("A stop inside a minute is bought at its own level, however far the price ran in that minute.")
+    out.append("The backtest has not been compared with real days yet. Do not decide with it alone.")
     names = [NAMES.get(s, s) for s in day.sources]
     out.append(f"Prices from {' and '.join(names)}.")
-    if set(day.sources) == {"truedata"}:
+    if "truedata" in day.sources:
         out.append("TrueData's highs reach less far than Zerodha's, so a stop may have been missed.")
+    if len(day.sources) > 1:
+        out.append("The day mixes prices of several sources; the file of the trades names each one's.")
     if one_day(store, INDEX, day.date).state == THIN:
-        out.append("The prices of this day are thin, but the two options are whole from entry to exit.")
+        out.append("The prices of this day are thin, but not those of the two options it sold.")
     if day.both_crossed:
         out.append(f"In {_minutes(day.both_crossed)} both options reached a level; which came first is a guess.")
     if day.only_touched:
         out.append(f"{day.only_touched} of the sales happened inside a minute that ended above its level.")
+    out.append("The exchange's daily price limits are not stored: an option that reached one could not be bought back.")
     if day.waited:
         out.append(f"Orders waited {_minutes(day.waited)} for a price.")
     if day.unseen:
-        out.append(f"In {_minutes(day.unseen)} one of the options was not traded.")
+        out.append(f"In {_minutes(day.unseen)} an option it had sold had no price, so its stop could not be seen.")
     return "<h3>How sure is this</h3><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
 
 

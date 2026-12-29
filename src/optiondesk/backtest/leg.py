@@ -1,4 +1,4 @@
-"""One sold option through its day: stop, chase and re-entry, price by price (PBIs B-06, #29, and B-07, #30; BT-02,
+"""One sold option through its day: stop and re-entry, price by price (PBIs B-06, #29, and B-07, #30; BT-02,
 BT-03).
 
     leg = Leg("CE", spec, fills, tick, sold=Decimal("100"))
@@ -14,12 +14,14 @@ there was.
 Everything that is bought is bought a little higher than that, everything sold again a little lower (settings.toml
 [fills]). Every price here is one that was traded, bids and asks come with B-08.
 
-A stop is a stop-limit order: it buys at up to `stop_limit_pct` above its trigger. A price that goes through the
-trigger fills it there; the owner's twelve real stops of October did too, the worst 1.70 above. A price that JUMPS past
-the limit leaves it unfilled. Then it waits at its limit, and at every later price that is still higher the limit is
-raised by `chase_step_pct`, `chase_tries` times; after that it is bought at whatever the next price is.
-With `stop_from_low` the leg uses the exact stop: the app watches that one itself, and only the order at the broker,
-its backup, moves in steps (`stop_order_step`).
+A price that goes through a stop's trigger inside a minute fills it there; the owner's twelve real stops of October
+did too, the worst 1.70 above. It is a stop-limit order, so it pays at most `stop_limit_pct` more than its trigger.
+When the price JUMPS over the trigger, the stop costs the price it jumped to plus the slippage, whatever comes later
+in that minute: at the exchange the order may stay unfilled and be raised step by step, but that takes seconds, which
+one price a minute cannot show, and waiting for a better price would flatter the result (functional-reviewer, 30 Dec
+2026).
+With `stop_from_low` the leg uses the exact stop: the app watches that one itself, and only the order at the broker, its
+backup, moves in steps (`stop_order_step`).
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ from optiondesk.settings import Fills
 from optiondesk.spec import Spec
 
 HUNDRED = Decimal(100)
-STOPPED, REENTERED, STOP_MOVED, CHASED = "stopped", "sold again", "stop moved", "stop limit raised"
+STOPPED, REENTERED, STOP_MOVED = "stopped", "sold again", "stop moved"
 
 
 def path(open_: Decimal, high: Decimal, low: Decimal, close: Decimal) -> Iterator[tuple[Decimal, bool]]:
@@ -58,7 +60,7 @@ def down(price: Decimal, tick: Decimal) -> Decimal:
 class Event:
     kind: str
     right: str
-    price: Decimal  # filled at; for a stop that moved its new trigger, for a chase its new limit
+    price: Decimal  # filled at; for a stop that moved its new trigger
     level: Decimal  # the trigger or re-entry level it belongs to
     traded: Decimal  # the price in the market that it was filled at, before slippage
 
@@ -74,22 +76,19 @@ class Leg:
     stop: Decimal = field(init=False)  # it is bought back when the price reaches this
     low: Decimal = field(init=False)  # lowest price since it was last sold
     high: Decimal | None = None  # highest price since the stop was filled
-    last: Decimal = field(init=False)  # the price seen before this one
     is_open: bool = True
     used: int = 0  # re-entries
     done: bool = False  # closed for the day: never sold again
     highest: Decimal | None = None  # the day's upper price band; no order can stand at or above it
-    limit: Decimal | None = None  # of a stop that was triggered and is not filled yet
-    tries: int = 0  # how often that limit was raised
 
     def __post_init__(self) -> None:
-        self.first = self.last = self.sold
+        self.first = self.sold
         self._start(self.sold)
 
     def _start(self, price: Decimal) -> None:
         self.sold = self.low = price
         self.stop = self._above(price)
-        self.high, self.limit, self.tries, self.is_open = None, None, 0, True
+        self.high, self.is_open = None, True
 
     def _above(self, price: Decimal) -> Decimal:
         return self._allowed(up(price * (1 + Decimal(str(self.spec.leg_stop_pct)) / HUNDRED), self.tick))
@@ -99,22 +98,19 @@ class Leg:
 
     def move_stop(self, to: Decimal) -> list[Event]:
         """A stop only ever moves down, towards less loss."""
-        if not self.is_open or self.limit is not None or to >= self.stop:
+        if not self.is_open or to >= self.stop:
             return []
         self.stop = to
         return [Event(STOP_MOVED, self.right, to, to, to)]
 
     def close(self) -> None:
         """Bought back for another reason than its stop: it stays out for the day."""
-        self.is_open, self.done, self.limit = False, True, None
+        self.is_open, self.done = False, True
 
     def visit(self, price: Decimal, jump: bool, may_reenter: bool) -> list[Event]:
         """The leg sees its next price. `jump` says that nothing was traded on the way."""
         if price <= 0:
             raise ValueError("a price must be above 0")
-        before, self.last = self.last, price
-        if self.limit is not None:
-            return self._chase(self.limit, price, jump)
         if self.is_open:
             return self._watch_stop(price, jump)
         if self.high is None or self.done:
@@ -123,8 +119,7 @@ class Leg:
         level = self.reentry_level()
         if not may_reenter or self.used >= self.spec.reentries or level is None or price > level:
             return []
-        passed = not jump and before > level
-        at = level if passed else price
+        at = price if jump else level
         filled = down(at - self.fills.reentry_slippage, self.tick)
         self.used += 1
         self._start(filled)
@@ -151,29 +146,9 @@ class Leg:
             if self.spec.stop_from_low:
                 self.stop = min(self.stop, self._above(self.low))
             return []
-        limit = self._raised(self.stop, self.fills.stop_limit_pct)
-        if jump and price > limit:
-            self.limit = limit
-            return []
-        return self._bought(price if jump else self.stop, limit, price)
-
-    def _raised(self, price: Decimal, percent: Decimal) -> Decimal:
-        """At least one step higher, unless the day's band ends there."""
-        return self._allowed(up(price * (1 + percent / HUNDRED), self.tick))
-
-    def _bought(self, at: Decimal, limit: Decimal | None, seen: Decimal) -> list[Event]:
-        filled = up(at + self.fills.stop_slippage, self.tick)
-        if limit is not None:
-            filled = min(filled, limit)
-        self.is_open, self.limit, self.high = False, None, max(self.stop, at, seen)
-        return [Event(STOPPED, self.right, filled, self.stop, min(at, filled))]
-
-    def _chase(self, limit: Decimal, price: Decimal, jump: bool) -> list[Event]:
-        if price <= limit:  # it came down to the order that waits there, or opened below it
-            return self._bought(price if jump else limit, limit, price)
-        if self.tries == self.fills.chase_tries:
-            return self._bought(price, None, price)
-        self.tries += 1
-        self.limit = raised = self._raised(limit, self.fills.chase_step_pct)
-        out = [Event(CHASED, self.right, raised, self.stop, price)]
-        return out if price > raised else out + self._bought(price, raised, price)
+        at, filled = price, up(price + self.fills.stop_slippage, self.tick)
+        if not jump:
+            limit = self._allowed(up(self.stop * (1 + self.fills.stop_limit_pct / HUNDRED), self.tick))
+            at, filled = self.stop, min(up(self.stop + self.fills.stop_slippage, self.tick), limit)
+        self.is_open, self.high = False, max(self.stop, price)
+        return [Event(STOPPED, self.right, filled, self.stop, at)]

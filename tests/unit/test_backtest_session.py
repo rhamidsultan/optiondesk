@@ -1,5 +1,5 @@
 """A day of the straddle by hand (PBI B-10, #33; docs/STRATEGY.md). One lot of 10 units, every order costs ₹1."""
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -12,7 +12,7 @@ from optiondesk.spec import Spec
 
 pytestmark = pytest.mark.req("STR-01")
 tc = pytest.mark.tc
-FILLS = Fills(D("0.50"), D("0.25"), D("0.25"), D(3), D(2), 3, 5)
+FILLS = Fills(D("0.50"), D("0.25"), D("0.25"), D(3), 5, 5)
 CALM = "100 100 100 100"
 
 
@@ -108,14 +108,6 @@ def test_after_a_day_limit_nothing_is_sold_again():
     assert told(s)[2:] == ["10:00 buy CE 130.20 stopped", "10:01 buy PE 100.25 day stop"]  # the call is at 100 again
 
 
-@tc("TC-B-10-8")
-def test_a_chased_stop_stays_the_only_order_of_its_leg():
-    # 10:00 opens at 150, over the limit of 133.60 (129.70 x 1.03): chased three times, still at 150; the day stop of
-    # Rs 100 is reached. The put is bought at once, the call by its own order: at the next price after the third raise
-    s = run(session(day_stop=100.0), {"10:00": "150 150 150 150", "10:01": "150 150 150 150"}, {})
-    assert told(s)[2:] == ["10:01 buy CE 150.50 stopped", "10:01 buy PE 100.25 day stop"]
-
-
 @tc("TC-B-10-6")
 def test_a_late_start_and_a_missing_entry_price():
     late = run(session(), {}, {}, first="09:21")
@@ -140,3 +132,17 @@ def test_the_running_result_uses_the_last_prices():
     run_to = datetime.fromisoformat("2026-01-22T09:20")
     s.minute(run_to, {"CE": bar("100 100 90 90"), "PE": bar("100 105 100 104")})
     assert s.net == 10 * (9975 + 9975 - 9000 - 10400) - 200 and s.is_open("CE")
+
+
+def test_minutes_in_which_a_stop_could_not_be_seen():
+    s = run(session(), {f"11:{m:02d}": None for m in range(7)}, {f"11:{m:02d}": None for m in range(5, 9)})
+    assert s.unseen == 9 and s.waited == 0
+    # the call is out from 10:00 on: what it does without a trade no longer matters
+    day = {"10:00": "100 130 100 125"} | {f"{h}:{m:02d}": None for h in (11, 12) for m in range(60)}
+    assert run(session(reentries=0), day, {}).unseen == 0
+
+
+def test_the_wait_for_an_entry_ends_with_the_time_for_entries():
+    s = run(session(entry_time=time(15, 12), last_entry_time=time(15, 14), exit_time=time(15, 15)),
+            {"15:12": None, "15:13": None}, {})
+    assert s.trades == [] and s.skipped == "no price of both options at the entry time"

@@ -3,9 +3,9 @@
     differences(store, spec, fills, days)        # a sample of the traded days, drawn with a fixed seed
 
 It is written from docs/STRATEGY.md and the notes of the backlog cards, and shares no rule with `leg`, `cycle`,
-`session` or `engine`: it counts in price steps and walks them one by one, first price to last, so there is no
-reasoning about levels that lie between two prices. It is slow, and leaves hours and charges to `optiondesk.calendar`
-and `.charges`, which have checks of their own.
+`session` or `engine`: it finds the expiry among the stored files and the strike from the index, counts in price steps
+and walks them one by one, first price to last, so there is no reasoning about levels that lie between two prices. It
+is slow. Lot, price step, hours and charges come from the same dated tables; those have checks of their own.
 """
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ import math
 import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from fractions import Fraction
 
 from optiondesk import calendar, rules
 from optiondesk.backtest.engine import SEGMENT, TRADED, Day
 from optiondesk.charges import Order, order_charges
-from optiondesk.contracts import atm_strike_step, freeze_qty, price_step
+from optiondesk.contracts import atm_strike_step, freeze_qty, lot_size, price_step
 from optiondesk.prices.store import Bar, Instrument, Store
 from optiondesk.settings import Fills
 from optiondesk.spec import Spec
@@ -39,42 +39,60 @@ class Side:
     low: int = 0
     peak: int = 0  # since it was bought back
     again: int = 0  # times sold again
-    limit: int = 0  # of a stop order that jumped over; 0 = none
-    raised: int = 0
-    asleep: bool = False  # bought on the way down: looks again after the next of the minute's four prices
     price: int = 0
 
 
 @dataclass(frozen=True)
 class Difference:
     day: str
-    right: str
-    engine: int  # paise before charges
-    plain: int
-    trades: str
+    what: str  # expiry, strike, units, CE or PE (paise before charges), or net (paise after them)
+    engine: str
+    plain: str
+    trades: str = ""
 
 
 def differences(store: Store, spec: Spec, fills: Fills, days: Sequence[Day], sources: Sequence[str] | None = None,
                 count: int = SAMPLE) -> tuple[int, list[Difference]]:
-    """(days looked at, what differs by more than a rupee)."""
+    """(days looked at, what differs; amounts by more than a rupee)."""
     traded = [d for d in days if d.state == TRADED]
     chosen = sorted(random.Random(SEED).sample(traded, min(count, len(traded))), key=lambda d: d.date)
-    out = []
-    for day in chosen:
-        expected = plain_strike(store, spec, day, sources)
-        if day.strike != expected:
-            out.append(Difference(str(day.date), "strike", day.strike or 0, expected, ""))
-            continue
-        deals = plain_day(store, spec, fills, day, sources)
-        step = Fraction(price_step(SEGMENT, on=day.date))
-        for right in ("CE", "PE"):
-            engine = sum((1 if t.side == "sell" else -1) * int(t.price * 100) for t in day.trades if t.right == right)
-            plain = sum((1 if side == "sell" else -1) * int(price * step * 100) for _, r, side, price in deals
-                        if r == right)
-            if abs(engine - plain) * day.quantity > TOLERANCE:
-                told = " ".join(f"{at} {side} {float(price * step):.2f}" for at, r, side, price in deals if r == right)
-                out.append(Difference(str(day.date), right, engine * day.quantity, plain * day.quantity, told))
-    return len(chosen), out
+    return len(chosen), [found for day in chosen for found in _compare(store, spec, fills, day, sources)]
+
+
+def _compare(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequence[str] | None) -> list[Difference]:
+    expiry = plain_expiry(store, spec, day.date)
+    units = spec.lots * lot_size(spec.underlying, expiry=expiry, on=day.date)
+    contract = [("expiry", day.expiry, expiry), ("strike", day.strike, plain_strike(store, spec, day, sources)),
+                ("units", day.quantity, units)]
+    out = [Difference(str(day.date), what, str(a), str(b)) for what, a, b in contract if a != b]
+    if out:
+        return out  # other contracts: every trade differs then
+    step, net, deals = Fraction(price_step(SEGMENT, on=day.date)), 0, plain_day(store, spec, fills, day, sources)
+    for right in ("CE", "PE"):
+        engine = sum((1 if t.side == "sell" else -1) * int(t.price * 100) for t in day.trades if t.right == right)
+        plain = sum((1 if side == "sell" else -1) * int(price * step * 100) for _, r, side, price in deals
+                    if r == right)
+        net += plain * units
+        if abs(engine - plain) * units > TOLERANCE:
+            told = " ".join(f"{at} {side} {float(price * step):.2f}" for at, r, side, price in deals if r == right)
+            out.append(Difference(str(day.date), right, str(engine * units), str(plain * units), told))
+    net -= sum(_charges(spec, day, side, price) for _, _, side, price in deals)
+    if abs(net - day.net) > TOLERANCE:
+        out.append(Difference(str(day.date), "net", str(day.net), str(net)))
+    return out
+
+
+def _charges(spec: Spec, day: Day, side: str, price: int) -> int:
+    """Paise for one sale or purchase, in as many orders as the exchange's limit asks for."""
+    most, tick = freeze_qty(spec.underlying, on=day.date), price_step(SEGMENT, on=day.date)
+    return sum(order_charges(Order(SEGMENT, side, day.date, ((price * tick, min(most, day.quantity - n)),))).total
+               for n in range(0, day.quantity, most))
+
+
+def plain_expiry(store: Store, spec: Spec, day: date) -> date:
+    """The nearest expiry that has a file that day, `min_dte` days away or more."""
+    names = {p.name.split(".")[0] for p in store.files("options", spec.underlying, day, day)}
+    return min(d for d in map(date.fromisoformat, names) if (d - day).days >= spec.min_dte)
 
 
 def plain_strike(store: Store, spec: Spec, day: Day, sources: Sequence[str] | None = None) -> int:
@@ -103,8 +121,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         fills.market_slippage, fills.stop_slippage, fills.reentry_slippage))
     enter, leave, late = (f"{t:%H:%M}" for t in (spec.entry_time, spec.exit_time, spec.last_entry_time))
     percent = {name: Fraction(str(value)) / 100 for name, value in (
-        ("stop", spec.leg_stop_pct), ("drop", spec.reentry_drop_pct), ("limit", fills.stop_limit_pct),
-        ("chase", fills.chase_step_pct))}
+        ("stop", spec.leg_stop_pct), ("drop", spec.reentry_drop_pct), ("limit", fills.stop_limit_pct))}
     legs = {"CE": Side(), "PE": Side()}
     deals: list[Deal] = []
     entered, closing = False, False
@@ -114,60 +131,41 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
 
     def sell(at: str, right: str, price: int, seen: int) -> None:
         leg = legs[right]
-        leg.sold, leg.held, leg.low, leg.limit = price, True, min(price, seen), 0
+        leg.sold, leg.held, leg.low = price, True, min(price, seen)
         leg.stop = math.ceil((leg.low if spec.stop_from_low else price) * (1 + percent["stop"]))
         deal(at, right, "sell", price)
 
-    def cover(at: str, right: str, price: int, peak: int, asleep: bool = False) -> None:
-        leg = legs[right]
-        leg.held, leg.limit, leg.peak, leg.asleep = False, 0, peak, asleep
+    def cover(at: str, right: str, price: int, peak: int) -> None:
+        legs[right].held, legs[right].peak = False, peak
         deal(at, right, "buy", price)
 
-    def held(at: str, right: str, now: int, jumped: bool, turn: bool) -> bool:
+    def held(at: str, right: str, now: int, jumped: bool) -> bool:
         """One step of a leg that is sold; True if it was bought."""
         leg = legs[right]
-        if leg.limit:
-            if now <= leg.limit:
-                cover(at, right, min(now + stop_worse, leg.limit), max(leg.stop, now), asleep=not turn)
-            elif turn and leg.raised == fills.chase_tries:
-                cover(at, right, now + stop_worse, now)
-            elif turn:
-                leg.limit, leg.raised = math.ceil(leg.limit * (1 + percent["chase"])), leg.raised + 1
-                if now <= leg.limit:
-                    cover(at, right, min(now + stop_worse, leg.limit), now)
-        elif now >= leg.stop:
+        if now >= leg.stop:
             most = math.ceil(leg.stop * (1 + percent["limit"]))
-            if jumped and now > most:
-                leg.limit, leg.raised = most, 0
-            else:
-                cover(at, right, min(now + stop_worse, most), now)
+            cover(at, right, now + stop_worse if jumped else min(now + stop_worse, most), now)
         else:
             leg.low = min(leg.low, now)
             if spec.stop_from_low:
                 leg.stop = min(leg.stop, math.ceil(leg.low * (1 + percent["stop"])))
         return not leg.held
 
-    def out(at: str, right: str, now: int, before: int, jumped: bool, turn: bool) -> None:
+    def out(at: str, right: str, now: int) -> None:
         """One step of a leg that was bought back."""
         leg = legs[right]
-        if leg.asleep:
-            leg.asleep = not turn
-            return
         leg.peak = max(leg.peak, now)
         level = math.floor(leg.peak * (1 - percent["drop"])) if percent["drop"] else leg.first
-        if (percent["drop"] or leg.peak > leg.first) and now <= level and at < late and leg.again < spec.reentries and (
-                jumped or turn or before > now == level):
+        if (percent["drop"] or leg.peak > leg.first) and now <= level and at < late and leg.again < spec.reentries:
             leg.again += 1
             sell(at, right, max(1, now - again_worse), now)
 
     def result() -> Fraction:
         """Rupees after charges, the open legs at their last prices."""
-        total, most, tick = Fraction(0), freeze_qty(spec.underlying, on=day.date), price_step(SEGMENT, on=day.date)
+        total = Fraction(0)
         for _, _, side, price in deals:
             total += (1 if side == "sell" else -1) * price * step * day.quantity
-            for start in range(0, day.quantity, most):
-                order = Order(SEGMENT, side, day.date, ((price * tick, min(most, day.quantity - start)),))
-                total -= Fraction(order_charges(order).total, 100)
+            total -= Fraction(_charges(spec, day, side, price), 100)
         return total - sum(leg.price * step * day.quantity for leg in legs.values() if leg.held)
 
     for at in _clock(spec, day):
@@ -187,13 +185,8 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                  for right, bar in now.items() if bar}
         if closing:
             for right, walk in walks.items():
-                leg = legs[right]
-                if leg.held and not leg.limit:
+                if legs[right].held:
                     cover(at, right, walk[0][0][0] + market, 0)
-                for part in walk if leg.held else ():
-                    for price, jumped, turn in part:
-                        if leg.held:
-                            held(at, right, price, jumped, turn)
             if not any(leg.held for leg in legs.values()):
                 break
             continue
@@ -201,16 +194,12 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         for n in range(4):
             sold = [right for right in walks if legs[right].held]
             for right in sold:
-                for i, (price, jumped, turn) in enumerate(walks[right][n]):
+                for i, (price, jumped) in enumerate(walks[right][n]):
                     legs[right].price = price
-                    if held(at, right, price, jumped, turn):
+                    if held(at, right, price, jumped):
                         other = "PE" if right == "CE" else "CE"
                         follow = (follow - {right}) | ({other} if legs[other].held else set())
-                        for later, _, end in walks[right][n][i + 1:]:  # the rest of the way counts for its peak
-                            if legs[right].asleep:
-                                legs[right].asleep = not end
-                            else:
-                                legs[right].peak = max(legs[right].peak, later)
+                        legs[right].peak = max(legs[right].peak, *(p for p, _ in walks[right][n][i:]))
                         break
             if n == 3:
                 for right, walk in walks.items():
@@ -221,19 +210,16 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                     break
             for right in walks:
                 if right not in sold:
-                    before = walks[right][n - 1][-1][0] if n else legs[right].price
-                    for price, jumped, turn in walks[right][n]:
+                    for price, jumped in walks[right][n]:
                         if legs[right].held:
-                            held(at, right, price, jumped, turn)
+                            held(at, right, price, jumped)
                         else:
-                            out(at, right, price, before, jumped, turn)
-                        before = price
+                            out(at, right, price)
                     legs[right].price = walks[right][n][-1][0]
         if spec.trail_to_cost:
             for right in follow:
-                leg = legs[right]
-                if leg.held and not leg.limit:
-                    leg.stop = min(leg.stop, leg.sold)
+                if legs[right].held:
+                    legs[right].stop = min(legs[right].stop, legs[right].sold)
     for right, leg in legs.items():
         if leg.held:
             closing_price = [bars[right][m].close for m in _clock(spec, day) if m in bars[right]][-1]
@@ -241,13 +227,13 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
     return deals
 
 
-def _walk(open_: int, high: int, low: int, close: int) -> Iterator[list[tuple[int, bool, bool]]]:
-    """The way to each of the minute's four prices: (price, whether it jumped there, whether it is one of the four)."""
-    yield [(open_, True, True)]
+def _walk(open_: int, high: int, low: int, close: int) -> Iterator[list[tuple[int, bool]]]:
+    """The way to each of the minute's four prices, step by step: (price, whether it jumped there)."""
+    yield [(open_, True)]
     at = open_
     for goal in (*((high, low) if high - open_ <= open_ - low else (low, high)), close):
         way = range(at + 1, goal + 1) if goal > at else range(at - 1, goal - 1, -1)
-        yield [(p, False, p == goal) for p in way] or [(goal, False, True)]
+        yield [(p, False) for p in way] or [(goal, False)]
         at = goal
 
 

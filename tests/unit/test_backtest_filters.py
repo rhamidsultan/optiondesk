@@ -68,6 +68,7 @@ def store(tmp_path) -> Store:
     for name, usual, closing in (("NIFTY", 24_000, 24_010), ("INDIAVIX", 14, 14.2)):
         price = f"CASE WHEN clock = '15:31' THEN {closing} ELSE {usual} END"
         fill(s, BEFORE, underlying=name, last="15:31", price=price)
+    report(s, BEFORE)
     fill(s, DAY, price="CASE WHEN clock = '09:15' THEN 24050 ELSE 24020 END")
     fill(s, DAY, underlying="INDIAVIX", price="CASE WHEN clock < '09:20' THEN 14.5 ELSE 40 END")
     fill(s, DAY, expiry=EXPIRY, strikes=range(24_000, 24_050, 50), price="100")
@@ -100,6 +101,7 @@ def test_a_recording_without_its_first_minutes_still_has_an_opening(tmp_path):
     for late, reason in (("09:17", ""), ("09:19", ""), ("09:21", "the opening is not known")):
         s = Store(tmp_path / late.replace(":", ""))
         fill(s, BEFORE)
+        report(s, BEFORE)
         fill(s, DAY, first=late)
         fill(s, DAY, expiry=EXPIRY, price="100")
         report(s, DAY, expiry=EXPIRY)
@@ -112,3 +114,17 @@ def test_events_come_from_the_dated_table(tmp_path, day, reason):
     s, d = Store(tmp_path), date.fromisoformat(day)
     report(s, d)
     assert Backtest(s, any_day(skip_events=True)).day(d).reason.startswith(reason)
+
+
+@tc("TC-B-11-2")
+@pytest.mark.parametrize("last, checked, reason", [
+    ("15:29", {}, ""), ("15:27", {}, ""), ("15:26", {}, "the close before is not known"),
+    ("15:29", {"options": 5_000}, "the close before is not known")])
+def test_a_day_before_that_ended_early_or_is_missing_has_no_close(tmp_path, last, checked, reason):
+    s = Store(tmp_path)
+    fill(s, BEFORE, last=last)
+    report(s, BEFORE, **checked)
+    fill(s, DAY)
+    fill(s, DAY, expiry=EXPIRY, price="100")
+    report(s, DAY, expiry=EXPIRY)
+    assert Backtest(s, any_day(max_gap_pct=0.6)).day(DAY).reason == reason

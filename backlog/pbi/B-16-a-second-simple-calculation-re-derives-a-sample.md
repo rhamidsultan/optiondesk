@@ -26,5 +26,6 @@ Prices are drawn at random on the price step: jumps, still minutes, holes, minut
 - TC-B-16-2 (AC2, unit) A wrong price of ₹1 and a wrong strike are found, with the day, the leg and both results.
 
 ## Decided when built (29 Dec 2026)
-- `optiondesk.backtest.recheck` walks one price step at a time and shares only hours, charges and price step with the engine.
+- `optiondesk.backtest.recheck` walks one price step at a time. It finds the expiry among the stored files and the strike from the
+  index, and compares expiry, strike, units, each leg and the net result. Lot, price step, hours and charges come from the same tables.
 - AC3, showing the outcome beside a result, comes with the results page (B-14, B-15).

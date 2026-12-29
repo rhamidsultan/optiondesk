@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     looked, wrong = differences(store, spec, settings.fills(), days)
     print(f"second calculation: {looked - len({d.day for d in wrong})} of {looked} days agree")
     for d in wrong:
-        print(f"  {d.day} {d.right}: {d.engine} here, {d.plain} there: {d.trades}")
+        print(f"  {d.day} {d.what}: {d.engine} here, {d.plain} there: {d.trades}")
     return 1 if wrong else 0
 
 

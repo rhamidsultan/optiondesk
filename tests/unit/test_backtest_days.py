@@ -67,24 +67,31 @@ def test_closed_days_are_not_listed_and_unusable_ones_say_why(tmp_path):
 
 
 @tc("TC-B-09-7")
-@pytest.mark.parametrize("but, issues, reason", [
-    ("clock < '15:15' OR clock > '15:20'", [], ""),  # a hole after the exit time
-    ("clock != '15:14'", [], "a thin day: 1 minute without a price of its options"),
-    ("clock != '09:20'", [], "a thin day: 1 minute without a price of its options"),
-    ("clock != '09:19'", [], ""),
-    ("TRUE", [fault(f"{NEAR} 24050 CE")], ""), ("TRUE", [fault("NIFTY 2026-02-03 24000 CE")], ""),  # not ours
-    ("TRUE", [fault(f"{NEAR} 24000 CE")], "a thin day: the call does not look right at 11:00"),
-    ("TRUE", [fault(f"{NEAR} 24000 CE and PE", "parity")],
-     "a thin day: the call and the put do not look right at 11:00"),
-    ("TRUE", [fault(f"{NEAR} options", "shifted")], "a thin day: an option price does not look right at 11:00"),
-    ("TRUE", [fault("NIFTY index", "flat")], "a thin day: the index does not look right at 11:00"),
-    ("TRUE", [fault("INDIAVIX index"), fault("NIFTY futures"), fault("NIFTY index", "outside_session")], ""),
+@pytest.mark.parametrize("issues, reason", [
+    ([], ""), ([fault(f"{NEAR} 24050 CE")], ""), ([fault("NIFTY 2026-02-03 24000 CE")], ""),  # not ours
+    ([fault(f"{NEAR} 24000 CE")], "the call does not look right at 11:00"),
+    ([fault(f"{NEAR} 24000 CE and PE", "parity")], "the call and the put do not look right at 11:00"),
+    ([fault(f"{NEAR} options", "shifted")], "an option price does not look right at 11:00"),
+    ([fault("NIFTY index", "flat")], "the index does not look right at 11:00"),
+    ([fault("INDIAVIX index"), fault("NIFTY futures"), fault("NIFTY index", "outside_session")], ""),
 ])
-def test_a_thin_day_is_used_only_if_its_own_prices_are_whole(tmp_path, but, issues, reason):
+def test_a_thin_day_is_used_unless_its_own_prices_are_wrong(tmp_path, issues, reason):
     store = Store(tmp_path)
-    calm(store, DAY, EXPIRY, but, options=9_000, issues=issues)  # 92.3% of the options: thin
+    calm(store, DAY, EXPIRY, options=9_000, issues=issues)  # 92.3% of the options: thin
     day = Backtest(store, any_day()).day(DAY)
     assert (day.state, day.reason) == ("left" if reason else "traded", reason)
+
+
+@tc("TC-B-09-7")
+@pytest.mark.parametrize("options", [9_000, 9_750])
+@pytest.mark.parametrize("last, state", [("11:04", "traded"), ("11:05", "left")])
+def test_a_stop_that_could_not_be_seen_for_long_costs_the_day_also_a_complete_one(tmp_path, options, last, state):
+    store = Store(tmp_path)
+    calm(store, DAY, EXPIRY, f"NOT (clock BETWEEN '11:00' AND '{last}' AND \"right\" = 'CE')", options=options)
+    day = Backtest(store, any_day()).day(DAY)
+    assert day.state == state and day.unseen == int(last[-1]) + 1
+    if state == "left":
+        assert day.reason == "no price of an option it had sold for 6 minutes" and day.trades == ()
 
 
 @tc("TC-B-09-3")
