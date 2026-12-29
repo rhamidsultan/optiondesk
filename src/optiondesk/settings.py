@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -42,16 +42,39 @@ class Prices:
             raise SettingsError("prices.coverage_thin_pct must not be above coverage_complete_pct, nor that above 100")
 
 
-def load(path: Path = FILE) -> Prices:
+@dataclass(frozen=True)
+class Straddle:
+    entry_time: time
+    exit_time: time
+
+    def __post_init__(self) -> None:
+        if type(self.entry_time) is not time or type(self.exit_time) is not time or self.entry_time >= self.exit_time:
+            raise SettingsError("straddle: entry_time and a later exit_time are needed, like 09:20:00")
+
+
+def _section[T](path: Path, name: str, kind: type[T]) -> T:
     with path.open("rb") as f:
-        values: dict[str, Any] = tomllib.load(f).get("prices", {})
+        values: dict[str, Any] = tomllib.load(f).get(name, {})
     values = {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
     try:
-        return Prices(**values)
+        return kind(**values)
     except TypeError as e:
-        raise SettingsError(f"{path.name}: [prices]: {e}") from e
+        raise SettingsError(f"{path.name}: [{name}]: {e}") from e
+
+
+def load(path: Path = FILE) -> Prices:
+    return _section(path, "prices", Prices)
+
+
+def load_straddle(path: Path = FILE) -> Straddle:
+    return _section(path, "straddle", Straddle)
 
 
 @lru_cache(maxsize=1)
 def prices() -> Prices:
     return load()
+
+
+@lru_cache(maxsize=1)
+def straddle() -> Straddle:
+    return load_straddle()

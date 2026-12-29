@@ -1,5 +1,6 @@
 "use strict";
-// Passkey sign-in (PBI B-19) and the day picker of the rules page (F-19). Binary fields travel as base64url text.
+// Passkey sign-in (PBI B-19), the day picker of the rules page (F-19) and the straddle chart (F-20).
+// Binary fields travel as base64url text.
 const page = document.body.dataset.page;
 const message = document.getElementById("message");
 const say = (text, waiting = false) => { message.textContent = text; message.classList.toggle("wait", waiting); };
@@ -92,6 +93,42 @@ if (page === "rules") {
   document.querySelectorAll(".steps a").forEach((a) => a.addEventListener("click", (e) => {
     if (!(e.metaKey || e.ctrlKey || e.shiftKey)) say("Loading…", true);  // those open it elsewhere
   }));
+}
+if (page === "straddle" && document.getElementById("pick")) {
+  const day = document.getElementById("day"), time = document.getElementById("time");
+  window.addEventListener("pageshow", () => { day.value = day.defaultValue; time.value = time.defaultValue; say(""); });
+  document.getElementById("pick").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!day.value || !time.value) { say("Choose a day and a time first."); return; }
+    say("Loading…", true);
+    location.assign("/straddle?" + new URLSearchParams({ date: day.value, time: time.value.slice(0, 5) }));
+  });
+  const chart = document.getElementById("chart");
+  if (chart) {
+    const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
+    const width = Number(chart.dataset.width);
+    let now = -1;
+    const price = (v) => (v === null ? "no price" : v.toFixed(2));
+    const show = (i) => {
+      now = Math.max(0, Math.min(points.length - 1, i));
+      const [at, both, call, put, index, x] = points[now];
+      chart.querySelectorAll(".cross").forEach((l) => { l.setAttribute("x1", x); l.setAttribute("x2", x); l.classList.add("on"); });
+      readout.textContent = `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
+    };
+    const follow = (e) => {
+      const box = chart.querySelector("svg").getBoundingClientRect();
+      const x = ((e.clientX - box.left) / box.width) * width;
+      let nearest = 0;
+      points.forEach((p, i) => { if (Math.abs(p[5] - x) < Math.abs(points[nearest][5] - x)) nearest = i; });
+      show(nearest);
+    };
+    chart.addEventListener("pointerdown", follow);
+    chart.addEventListener("pointermove", follow);
+    chart.addEventListener("keydown", (e) => {
+      const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15 }[e.key];
+      if (by) { e.preventDefault(); show(now < 0 ? 0 : now + by); }
+    });
+  }
 }
 if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between

@@ -6,6 +6,7 @@ Quantities are in units, not lots. An index or date that is not in the tables ra
 """
 from __future__ import annotations
 
+import math
 from datetime import date
 
 from optiondesk import rules
@@ -29,6 +30,11 @@ def lot_size(index: str, *, expiry: date, on: date, table: Rules | None = None) 
 def atm_strike_step(index: str, *, on: date, table: Rules | None = None) -> int:
     """Points between strikes of weekly and monthly contracts near the money; long-dated ones are wider apart."""
     return _units("atm_strike_step", index, table, on)
+
+
+def at_the_money(price: float, step: int) -> int:
+    """The strike nearest to the index; a price half way between two goes to the higher one."""
+    return math.floor(price / step + 0.5) * step
 
 
 def freeze_qty(index: str, *, on: date, table: Rules | None = None) -> int:

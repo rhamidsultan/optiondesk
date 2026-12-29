@@ -19,6 +19,8 @@ from optiondesk.web.rules_page import day_text, number
 INDEX, EXCHANGE = "NIFTY", "NSE"
 UNKNOWN = "not known"
 START = '<nav><a href="/">‹ Start</a></nav><h1>Price history</h1>'
+NO_PRICES = ('<p class="status closed"><strong>No prices here yet.</strong> They are sent from the Mac: see “Prices” in '
+             "docs/STAGING.md.</p>")
 NAMES = {"zerodha": "Zerodha", "truedata": "TrueData", "from_1s": "1-second recordings"}
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 KINDS = {"missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
@@ -87,7 +89,7 @@ def _legend() -> str:
             f"of the nearest expiry, from {s.dq_strikes} strikes below the money to {s.dq_strikes} above.</p>")
 
 
-def _spans(ranges: list[list[str]]) -> str:
+def spans(ranges: list[list[str]]) -> str:
     return ", ".join(a if a == b else f'<span class="whole">{a}–{b}</span>' for a, b in ranges)
 
 
@@ -138,9 +140,9 @@ def _detail(day: date, found: Day | None) -> str:
     expiry = parse_date(report["expiry"])
     rows = [("Index", _there(spot, "minutes")), ("Options", _there(options, "prices"))]
     if spot["empty"]:
-        rows.append(("No index price", _spans(spot["empty"])))
+        rows.append(("No index price", spans(spot["empty"])))
     if options["empty"]:
-        rows.append(("No option price", _spans(options["empty"])))
+        rows.append(("No option price", spans(options["empty"])))
     rows += [("Nearest expiry", "this day" if expiry == day else day_text(expiry)),
              ("Index from", _sources(spot)), ("Options from", _sources(options))]
     body = "".join(f"<dt>{label}</dt><dd>{value}</dd>" for label, value in rows)
@@ -159,8 +161,7 @@ def body(store: Store | None, asked: str | None) -> tuple[int, str]:
     """(status code, the page's content) for `/data?date=<asked>`; without a date it is the last stored day."""
     stored = stored_days(store, INDEX) if store else []
     if not store or not stored:
-        return 200, (f'{START}<p class="status closed"><strong>No prices here yet.</strong> They are sent from the '
-                     "Mac: see “Prices” in docs/STAGING.md.</p>")
+        return 200, START + NO_PRICES
     try:
         chosen = stored[-1] if asked is None else parse_date(asked)
     except ValueError:

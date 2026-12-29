@@ -19,3 +19,8 @@ dq_settling_minutes = 30   # at the end of its last day an option follows the se
 dq_closing_minutes = 10    # the index's closing value is published up to this long after the close
 coverage_complete_pct = 99  # of the expected prices, for a day to be complete
 coverage_thin_pct = 80      # and to be thin; below it the day is missing
+
+[straddle]
+# docs/STRATEGY.md: sell the call and the put at the money at the entry time, close at the exit time.
+entry_time = 09:20:00
+exit_time = 15:15:00

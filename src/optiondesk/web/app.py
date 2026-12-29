@@ -27,7 +27,7 @@ from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import pages, prices_page, rules_page
+from optiondesk.web import pages, prices_page, rules_page, straddle_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -262,6 +262,12 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     def price_history(request: Request) -> Response:
         status, content = prices_page.body(price_store, request.query_params.get("date"))
         return HTMLResponse(pages.signed_in(environ, "Price history", content, "data",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/straddle", response_class=HTMLResponse)
+    def straddle_chart(request: Request) -> Response:
+        status, content = straddle_page.body(price_store, dict(request.query_params))
+        return HTMLResponse(pages.signed_in(environ, "Straddle chart", content, "straddle",
                                             request.state.session.expires_at), status)
 
     @app.get("/api/data/coverage")
