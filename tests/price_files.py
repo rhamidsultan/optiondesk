@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from optiondesk.prices.quality import basis
 from optiondesk.prices.store import COLUMNS, INDIA, Store
 
 NOW = datetime(2026, 12, 29, 21, 0, tzinfo=INDIA)
@@ -50,14 +51,18 @@ def fill(store: Store, day: date, *, expiry: date | None = None, segment: str = 
 
 
 def report(store: Store, day: date, *, options: int = 9_750, spot: int = 375, expected: tuple[int, int] = (375, 9_750),
-           empty: list[list[str]] | None = None, expiry: date | None = None, issues: list[dict] | None = None,
-           source: str = "zerodha", **more) -> None:
-    """A saved report of the quality check: `spot` and `options` prices are there of those `expected`."""
-    value = {"underlying": "NIFTY", "date": str(day), "basis": "x", "trading": True, "expiry": str(expiry or day),
+           vix: int | None = None, money: int | None = None, empty: list[list[str]] | None = None,
+           expiry: date | None = None, issues: list[dict] | None = None, source: str = "zerodha", **more) -> None:
+    """A saved report of the quality check: `spot` and `options` prices are there of those `expected`. VIX is complete,
+    and the money is as complete as the options, unless said otherwise."""
+    minutes = expected[0]
+    value = {"underlying": "NIFTY", "date": str(day), "basis": basis(), "trading": True, "expiry": str(expiry or day),
              "issues": issues or [], "coverage": {
-                 "spot": {"expected": expected[0], "present": spot, "empty": [], "sources": {source: spot}},
+                 "spot": {"expected": minutes, "present": spot, "empty": [], "sources": {source: spot}},
+                 "vix": {"expected": minutes, "present": minutes if vix is None else vix, "empty": [], "sources": {}},
                  "options": {"expected": expected[1], "present": options, "empty": empty or [],
-                             "sources": {source: options}}}} | more
+                             "sources": {source: options} if options else {}},
+                 "money": {"expected": expected[1], "present": options if money is None else money}}} | more
     path = store.root / "dq" / "NIFTY" / f"{day}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({k: v for k, v in value.items() if v is not None}))

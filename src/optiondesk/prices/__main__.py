@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Import stopped: {e}", file=sys.stderr)
         return 1
     checked = quality.check(quality.Checker(store), importer.UNDERLYING, changed, say)
+    importer.settled(store)  # only now: an import stopped before this checks its days the next time
     if changed or checked:
         log = importer.read_log(store)
         log["last_change"] = {"at": now.isoformat(timespec="seconds"), "days_changed": len(changed),

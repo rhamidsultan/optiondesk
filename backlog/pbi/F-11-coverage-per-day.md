@@ -32,6 +32,9 @@ so that I know which days a backtest can trust before I run it.
 - `dq_strikes` is 6, see F-10. The strikes come from the strike step (F-02a), because F-07's list of listed contracts is not built
   and there is none for past days.
 - Minutes before the day's first trade of any contract are expected (F-10): a recording that began late is thin.
+- Two more shares decide: `money_pct`, the strike at the money and one on each side, where the straddle is sold (a hole there is
+  small among all options), and `vix_pct`, which can only make a complete day thin. Prices found wrong (F-10) make a complete
+  day thin too, with `faults=<n>` (functional-reviewer and data-reviewer, 29 Dec).
 - A day whose hours are not in the tables (Muhurat, 8 Nov 2026) is `missing` with `["not_known"]`; one such day does not make the
   API refuse a whole range. A range in which the trading days themselves are not known is still refused with 422.
 - The page `/data` and the scripts that bring the prices to a server are part of this PBI.

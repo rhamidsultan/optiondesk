@@ -7,7 +7,7 @@ import pytest
 
 from optiondesk import settings
 from optiondesk.prices.quality import Checker, basis, check, load_events
-from optiondesk.prices.store import Store
+from optiondesk.prices.store import COLUMNS, Store
 from optiondesk.reference import TableError
 from tests.price_files import fill
 
@@ -45,7 +45,9 @@ def test_a_complete_day_has_no_issues(store):
     assert report["issues"] == [] and report["expiry"] == "2026-01-27"
     assert report["coverage"] == {
         "spot": {"expected": 375, "present": 375, "empty": [], "sources": {"truedata": 375}},
-        "options": {"expected": 9_750, "present": 9_750, "empty": [], "sources": {"truedata": 9_750}}}
+        "vix": {"expected": 375, "present": 375, "empty": [], "sources": {"truedata": 375}},
+        "options": {"expected": 9_750, "present": 9_750, "empty": [], "sources": {"truedata": 9_750}},
+        "money": {"expected": 2_250, "present": 2_250}}
 
 
 @pytest.mark.tc("TC-F-10-1")
@@ -134,6 +136,74 @@ def test_a_halt_in_the_table_explains_missing_minutes(store, events):
     assert issues(without, "missing")[-1] == ("NIFTY index", "missing", "fault", 30, "11:00")
     assert with_row["coverage"]["spot"] == {"expected": 345, "present": 345, "empty": [], "sources": {"truedata": 345}}
     assert without["coverage"]["spot"]["empty"] == [["11:00", "11:29"]]
+
+
+CALL = "strike = 23500 AND \"right\" = 'CE'"
+INDEX = "23510 + 3 * (minute(start) % 7)"  # moves by up to 18 points
+FAIR = f"greatest(CASE \"right\" WHEN 'CE' THEN {INDEX} - strike ELSE strike - ({INDEX}) END, 0) + 80"
+
+
+@pytest.mark.parametrize("index, options, kind, count", [
+    (INDEX, FAIR, None, 0),
+    (INDEX, f"CASE WHEN {CALL} AND clock = '11:00' THEN 300 ELSE {FAIR} END", "parity", 1),  # one wild price
+    (INDEX, f"CASE WHEN {CALL} AND clock BETWEEN '11:00' AND '11:09' THEN 40 ELSE {FAIR} END", "parity", 10),
+    (INDEX, FAIR.replace("strike", "(strike + CASE strike WHEN 23600 THEN 50 ELSE 0 END)"), "parity", 375),
+    (INDEX, FAIR.replace("'CE'", "CASE WHEN strike = 23400 THEN 'PE' ELSE 'CE' END"), "parity", 375),  # swapped
+    (f"{INDEX} + CASE clock WHEN '12:00' THEN 490 ELSE 0 END", FAIR, "index_apart", 1),
+    ("23510 + CASE WHEN clock >= '12:00' THEN 100 ELSE 0 END",  # the options do not follow the index any more
+     FAIR.replace(INDEX, "23510"), "index_apart", 15),  # until the new distance is the usual one
+    ("23510 + CASE WHEN clock >= '12:00' THEN hour(start) * 60 + minute(start) - 720 ELSE 0 END",  # they froze, and it
+     FAIR.replace(INDEX, "23510"), "index_apart", 85),                                            # drifts away slowly
+    (INDEX, FAIR.replace("minute(start)", "minute(start - INTERVAL 1 MINUTE)"), "shifted", 375),
+])
+def test_options_that_do_not_fit_each_other_or_the_index(store, index, options, kind, count):
+    fill(store, THURSDAY, price=index)
+    fill(store, THURSDAY, expiry=EXPIRY, price=options)
+    found = issues(Checker(store).day("NIFTY", THURSDAY), "parity", "index_apart", "shifted")
+    assert [(k, n) for _, k, label, n, _ in found] == ([(kind, count)] if kind else [])
+
+
+@pytest.mark.parametrize("change, count", [("high = 500", 1), ("low = 0.05", 1), ("high = high + 15", 0)])
+def test_one_high_or_low_far_beyond_the_prices_around_it(store, change, count):
+    fill(store, THURSDAY)
+    with store.connect() as con:
+        con.execute(f"CREATE TABLE new_bars ({COLUMNS})")
+        con.execute("INSERT INTO new_bars SELECT DATE '2026-01-27', strike, \"right\", "
+                    "start AT TIME ZONE 'Asia/Kolkata', 90, 91, 89, 90, 65, 130, 'truedata' FROM generate_series("
+                    "TIMESTAMP '2026-01-22 09:15', TIMESTAMP '2026-01-22 15:29', INTERVAL 1 MINUTE) t(start), "
+                    "range(23200, 23850, 50) s(strike), (VALUES ('CE'), ('PE')) r(\"right\")")
+        con.execute(f"UPDATE new_bars SET {change} WHERE strike = 23550 AND \"right\" = 'PE' "
+                    "AND strftime(start, '%H:%M') = '13:00'")
+        store.put(con, "options", "NIFTY")
+    assert issues(Checker(store).day("NIFTY", THURSDAY), "spike") == [
+        ("NIFTY 2026-01-27 23550 PE", "spike", "fault", 1, "13:00")][:count]
+
+
+def test_a_bar_without_a_trade_is_no_price(store):
+    fill(store, THURSDAY)
+    fill(store, THURSDAY, expiry=EXPIRY, source="zerodha")
+    with store.connect() as con:
+        path = store.files("options", "NIFTY", THURSDAY, THURSDAY)[0]
+        con.execute(f"CREATE TABLE new_bars AS SELECT * REPLACE (0 AS volume) FROM '{path}' WHERE strike = 23500 "
+                    "AND strftime(start, '%H:%M') BETWEEN '10:00' AND '10:59'")
+        store.put(con, "options", "NIFTY")
+    report = Checker(store).day("NIFTY", THURSDAY)
+    assert report["coverage"]["options"]["present"] == 9_750 - 120
+    assert report["coverage"]["money"] == {"expected": 2_250, "present": 2_130}
+
+
+def test_the_strikes_at_the_money_are_expected_from_the_first_minute(store):
+    good(store, but="NOT (strike = 23500 AND clock < '10:30')")
+    report = Checker(store).day("NIFTY", THURSDAY)
+    assert report["coverage"]["money"] == {"expected": 2_250, "present": 2_250 - 150}
+    assert issues(report)[0] == ("NIFTY 2026-01-27 23500 CE", "missing", "fault", 75, "09:15")
+
+
+def test_no_future_at_all_is_not_a_fault_but_a_hole_in_it_is(store):
+    fill(store, THURSDAY)
+    assert not [i for i in Checker(store).day("NIFTY", THURSDAY)["issues"] if "futures" in i["instrument"]]
+    fill(store, THURSDAY, segment="futures", but="clock <> '10:00'")
+    assert ("NIFTY futures", "missing", "fault", 1, "10:00") in issues(Checker(store).day("NIFTY", THURSDAY))
 
 
 def test_bars_outside_the_session(store):

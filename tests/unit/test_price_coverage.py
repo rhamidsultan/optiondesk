@@ -36,26 +36,28 @@ def state(store: Store, day: date = DAY, **chosen) -> tuple[str, list[str]]:
 def test_a_complete_a_thin_and_an_unreported_day_from_real_files(store):
     for day in (D("2026-01-28"), D("2026-01-29")):
         fill(store, day)
+        fill(store, day, underlying="INDIAVIX", spot=13)
         fill(store, day, expiry=D("2026-02-03"), but="TRUE" if day.day == 28 else "NOT (minute(start) % 10 = 0)")
         Checker(store).save("NIFTY", day)
     status, answer = prices_page.as_json(store, {"from": "2026-01-28", "to": "2026-01-30", "underlying": "NIFTY"})
     assert status == 200 and answer == {"underlying": "NIFTY", "days": [
         {"date": "2026-01-28", "state": "complete", "reasons": []},
-        {"date": "2026-01-29", "state": "thin", "reasons": ["options_pct=90.1"]},  # 37 of 375 minutes are gone
+        {"date": "2026-01-29", "state": "thin", "reasons": ["options_pct=90.1", "money_pct=90.1"]},  # 338 of 375
         {"date": "2026-01-30", "state": "missing", "reasons": ["no_report"]}]}
 
 
 @tc("TC-F-11-2", "TC-F-11-3", "TC-F-11-4")
 @pytest.mark.parametrize("spot, options, expected, complete, want", [
-    (375, 950, (375, 1000), 99, ("thin", ["options_pct=95.0"])),
+    (375, 950, (375, 1000), 99, ("thin", ["options_pct=95.0", "money_pct=95.0"])),
     (375, 950, (375, 1000), 90, ("complete", [])),
     (99, 1000, (100, 1000), 99, ("complete", [])),
     (98, 1000, (100, 1000), 99, ("thin", ["spot_pct=98.0"])),
     (80, 1000, (100, 1000), 99, ("thin", ["spot_pct=80.0"])),
     (79, 1000, (100, 1000), 99, ("missing", ["spot_pct=79.0"])),
     (381, 1000, (385, 1000), 99, ("thin", ["spot_pct=98.9"])),  # 98.96 is not shown as 99.0
-    (70, 500, (100, 1000), 99, ("missing", ["spot_pct=70.0", "options_pct=50.0"])),
-    (0, 0, (375, 0), 99, ("missing", ["spot_pct=0.0", "options_pct=0.0"])),  # no index, so no options are expected
+    (70, 500, (100, 1000), 99, ("missing", ["spot_pct=70.0", "options_pct=50.0", "money_pct=50.0"])),
+    # without the index no options are expected
+    (0, 0, (375, 0), 99, ("missing", ["spot_pct=0.0", "options_pct=0.0", "money_pct=0.0"])),
 ])
 def test_the_exact_share_decides_and_one_decimal_is_shown(store, spot, options, expected, complete, want):
     report(store, DAY, spot=spot, options=options, expected=expected)
@@ -67,13 +69,14 @@ def test_a_halt_and_a_late_first_trade_leave_the_day_complete(store, tmp_path):
     day = D("2026-01-22")
     halt = "(clock < '11:00' OR clock >= '11:30')"
     fill(store, day, but=halt)
+    fill(store, day, but=halt, underlying="INDIAVIX", spot=13)
     fill(store, day, expiry=D("2026-01-27"), but=f"{halt} AND NOT (strike = 23800 AND clock < '12:00')")
     events = tmp_path / "market_events.csv"
     events.write_text("date,exchange,start,end,kind,source\n2026-01-22,NSE,11:00,11:30,halt,made up\n")
     Checker(store, events=events).save("NIFTY", day)
     assert state(store, day) == ("complete", [])
     Checker(store).save("NIFTY", day)
-    assert state(store, day) == ("thin", ["spot_pct=92.0", "options_pct=92.3"])  # 8,700 of 9,420
+    assert state(store, day) == ("thin", ["spot_pct=92.0", "options_pct=92.3", "money_pct=92.0", "vix_pct=92.0"])
 
 
 @tc("TC-F-11-10", "TC-F-11-12")
@@ -96,6 +99,25 @@ def test_only_trading_days_are_listed(store):
 def test_what_the_api_refuses(store, query, status, answer):
     asked = {"from": "2026-01-28", "to": "2026-01-30", "underlying": "NIFTY"} | query
     assert prices_page.as_json(store, asked) == (status, answer)
+
+
+def fault(kind: str, count: int = 1, instrument: str = "NIFTY index", label: str = "fault") -> dict:
+    return {"date": str(DAY), "instrument": instrument, "kind": kind, "label": label, "count": count,
+            "example": f"{DAY} 11:00"}
+
+
+@pytest.mark.parametrize("more, want", [
+    ({"issues": [fault("flat", 165), fault("spike", 2, "NIFTY 2026-02-03 25300 CE")]}, ("thin", ["faults=167"])),
+    ({"issues": [fault("outside_session", 200), fault("missing", 3), fault("flat", 9, label="market_event"),
+                 fault("high_low", 5, "NIFTY futures")]}, ("complete", [])),  # nothing a straddle uses is wrong
+    ({"vix": 0}, ("thin", ["vix_pct=0.0"])),
+    ({"money": 9_600}, ("thin", ["money_pct=98.4"])),  # a hole at the money, small among all options
+    ({"money": 7_000}, ("missing", ["money_pct=71.7"])),
+    ({"options": 5_000, "issues": [fault("parity")]}, ("missing", ["options_pct=51.2", "money_pct=51.2", "faults=1"])),
+])
+def test_wrong_prices_no_vix_or_a_hole_at_the_money_spoil_a_complete_day(store, more, want):
+    report(store, DAY, **more)
+    assert state(store) == want
 
 
 def test_a_day_whose_hours_are_not_known_is_missing_and_says_why(store):
@@ -131,8 +153,8 @@ def autumn(store) -> Store:
     return store
 
 
-def page(store: Store | None, day: str | None = None) -> tuple[int, str, str]:
-    status, body = prices_page.body(store, day)
+def page(store: Store | None, day: str | None = None, today: str = "2026-12-02") -> tuple[int, str, str]:
+    status, body = prices_page.body(store, day, D(today))
     return status, body, " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
 
 
@@ -140,16 +162,19 @@ def test_the_month_shows_each_day_in_words_marks_and_colour(autumn):
     status, body, text = page(autumn, "2026-11-09")
     assert status == 200
     assert "22 trading days: 18 complete, 1 thin, 2 missing, 1 not known." in text
-    cell = re.search(r'<a class="d thin" href="/data\?date=2026-11-09" aria-label="(.*?)" aria-current="date">'
-                     "(.*?)</a>", body)
-    assert cell and cell[1] == "Mon 9 Nov 2026, thin, 93.5%" and "93.5%" in cell[2]
-    assert '<a class="d complete" href="/data?date=2026-11-11" aria-label="Wed 11 Nov 2026, complete">' in body
-    assert 'aria-label="Thu 12 Nov 2026, missing, 0.0%"' in body and 'aria-label="Fri 13 Nov 2026, missing"' in body
-    assert '<a class="d known" href="/data?date=2026-11-08" aria-label="Sun 8 Nov 2026, not known">' in body
+    assert ('<a href="/data?date=2026-11-09#day" class="d thin" aria-label="Mon 9 Nov 2026, thin" aria-current="date">9'
+            "<small>~</small></a>") in body
+    for day, css, state, mark in (("11", "complete", "Wed 11 Nov 2026, complete", "✓"),
+                                  ("12", "missing", "Thu 12 Nov 2026, missing", "✕"),
+                                  ("13", "missing", "Fri 13 Nov 2026, missing", "✕"),
+                                  ("08", "known", "Sun 8 Nov 2026, not known", "?")):
+        assert (f'<a href="/data?date=2026-11-{day}#day" class="d {css}" aria-label="{state}">{int(day)}'
+                f"<small>{mark}</small></a>") in body
+    assert "Missing: Thu 12 Nov 2026 Fri 13 Nov 2026" in text and "Not known: Sun 8 Nov 2026" in text
     assert body.count('<th scope="col">') == 7  # the month has a Sunday session
     assert body.count('class="d closed"') == 30 - 20  # 8 weekend days without the Sunday, and the holidays
-    assert 'href="/data?date=2026-10-30" aria-label="Month before, October 2026"' in body
-    assert 'href="/data?date=2026-12-01" aria-label="Next month, December 2026"' in body
+    assert '<a href="/data?date=2026-10-30">‹ October 2026</a>' in body
+    assert '<a href="/data?date=2026-12-01">December 2026 ›</a>' in body
 
 
 def test_one_day_in_words(autumn):
@@ -157,10 +182,26 @@ def test_one_day_in_words(autumn):
     assert "Mon 9 Nov 2026: thin" in text and "Index All 360 minutes" in text
     assert "Options 93.5% of 10,010 prices" in text and "No option price 09:15–09:29 , 15:30–15:39" in text
     assert "Nearest expiry this day" in text and "Options from 1-second recordings" in text
-    assert "Options near the money: 13 contracts lack a price, 325 minutes in all" in text
-    assert "India VIX index: a price outside trading hours, 1 minute, first at 15:47" in text
+    assert "Options near the money: 325 prices missing, in 13 contracts" in text
+    assert "India VIX index: a price outside trading hours, 1 time, first at 15:47 (not counted)" in text
     assert "15:15" not in text  # what the market explains is not a fault
     assert "Nearest expiry Tue 17 Nov 2026" in page(autumn, "2026-11-11")[2]
+
+
+@pytest.mark.parametrize("today, says", [
+    ("2026-12-02", ""), ("2026-12-03", "1 trading day since then is not here yet."),
+    ("2026-12-29", "18 trading days since then are not here yet.")])  # 2 to 28 December, without Christmas
+def test_days_that_were_not_brought_in_are_counted(autumn, today, says):
+    text = page(autumn, today=today)[2]
+    assert says in text and ("not here yet" in text) == bool(says)
+
+
+def test_a_report_of_an_older_check_is_named(autumn):
+    (autumn.root / "imports.json").write_text('{"units": {}, "last_change": {"at": "2026-12-01T21:40:00+05:30"}}')
+    assert "brought in and checked on Tue 1 Dec 2026, 21:40 IST." in page(autumn)[2]
+    assert "older version" not in page(autumn)[2]
+    report(autumn, D("2026-11-03"), basis="another")
+    assert "An older version of the check was used: run the import again." in page(autumn)[2]
 
 
 def test_days_still_to_come_do_not_look_closed(autumn):
@@ -171,7 +212,7 @@ def test_days_still_to_come_do_not_look_closed(autumn):
 @pytest.mark.parametrize("day, says", [
     ("2026-11-10", "Tue 10 Nov 2026: closed NSE was closed: Diwali Balipratipada"),
     ("2026-11-14", "Sat 14 Nov 2026: closed NSE was closed: weekend"),
-    ("2026-11-13", "Fri 13 Nov 2026: missing No prices of this day were ever brought in"),
+    ("2026-11-13", "Fri 13 Nov 2026: missing Its prices are not here, or not checked yet"),
     ("2026-11-08", "Sun 8 Nov 2026: not known The trading hours of this day are not in the market rules"),
     ("2026-12-02", "No prices of Wed 2 Dec 2026"),
     (None, "Tue 1 Dec 2026: complete"),
@@ -215,4 +256,5 @@ def test_checked_days_without_prices_still_get_a_report(store):
     fill(store, D("2026-01-27"))
     fill(store, D("2026-01-29"))
     check(Checker(store), "NIFTY", set(), lambda _: None)
-    assert state(store, D("2026-01-28")) == ("missing", ["spot_pct=0.0", "options_pct=0.0"])
+    assert state(store, D("2026-01-28")) == (
+        "missing", ["spot_pct=0.0", "options_pct=0.0", "money_pct=0.0", "vix_pct=0.0"])

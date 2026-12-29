@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import html
-from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -10,7 +9,7 @@ from optiondesk import calendar as trading_calendar
 from optiondesk import settings
 from optiondesk.prices import importer
 from optiondesk.prices.coverage import COMPLETE, MISSING, THIN, Day, coverage, cut, share
-from optiondesk.prices.quality import stored_days
+from optiondesk.prices.quality import basis, stored_days
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
@@ -18,10 +17,17 @@ from optiondesk.web.rules_page import day_text, number
 
 INDEX, EXCHANGE = "NIFTY", "NSE"
 UNKNOWN = "not known"
+COMMAND = "bash ~/Trading/optiondesk/deploy/send-prices.command"
 START = '<nav><a href="/">‹ Start</a></nav><h1>Price history</h1>'
+NO_PRICES = ('<p class="status closed"><strong>No prices here yet.</strong> On the Mac, run '
+             f"<code>{COMMAND}</code></p>")
 NAMES = {"zerodha": "Zerodha", "truedata": "TrueData", "from_1s": "1-second recordings"}
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-KINDS = {"missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
+MARKS = {COMPLETE: "✓", THIN: "~", MISSING: "✕", UNKNOWN: "?"}
+KINDS = {"parity": "a price that does not fit the other strikes",
+         "spike": "a high or low far beyond the prices around it",
+         "index_apart": "options and index do not fit each other", "shifted": "the options are a minute early or late",
+         "missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
          "not_positive": "a price of zero or less", "high_low": "a high or low that cannot be",
          "duplicate": "the same minute twice", "below_intrinsic": "a price below what it was worth",
          "closed_day": "prices although the market was closed", "expired": "prices after the contract expired"}
@@ -33,14 +39,13 @@ def _month(day: date, by: int) -> date:
     return date(months // 12, months % 12 + 1, 1)
 
 
-def _shown(day: Day) -> tuple[str, str]:
-    """(state, mark) as the month shows them; the mark is the lower of the two shares, cut to one decimal."""
-    if day.report is None:
-        return MISSING, "none"
-    if "coverage" not in day.report:
-        return UNKNOWN, "?"
-    lowest = min(share(day.report["coverage"][k]) for k in ("spot", "options"))
-    return day.state, "✓" if day.state == COMPLETE else f"{cut(lowest)}%"
+def _shown(day: Day) -> str:
+    """The state as the page shows it: a day whose hours are not known is not simply missing."""
+    return UNKNOWN if day.report is not None and "coverage" not in day.report else day.state
+
+
+def _link(day: date, text: str, attributes: str) -> str:
+    return f'<a href="/data?date={day}#day"{attributes}>{text}</a>'
 
 
 def _cell(day: date, found: Day | None, chosen: date, stored: tuple[date, date]) -> str:
@@ -48,11 +53,10 @@ def _cell(day: date, found: Day | None, chosen: date, stored: tuple[date, date])
         return f'<td><span class="d closed">{day.day}</span></td>'
     if found is None:
         return f'<td><span class="d closed">{day.day}<small aria-label="closed">–</small></span></td>'
-    state, mark = _shown(found)
-    said = f"{day_text(day)}, {state}{f', {mark}' if mark.endswith('%') else ''}"
+    state = _shown(found)
     here = ' aria-current="date"' if day == chosen else ""
-    return (f'<td><a class="d {state.split()[-1]}" href="/data?date={day}" aria-label="{said}"{here}>{day.day}'
-            f"<small>{mark}</small></a></td>")
+    kind = f' class="d {state.split()[-1]}" aria-label="{day_text(day)}, {state}"{here}'
+    return f'<td>{_link(day, f"{day.day}<small>{MARKS[state]}</small>", kind)}</td>'
 
 
 def _grid(first: date, days: list[Day], chosen: date, stored: tuple[date, date]) -> str:
@@ -69,25 +73,46 @@ def _grid(first: date, days: list[Day], chosen: date, stored: tuple[date, date])
     return f'<table class="month"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
-def _summary(days: list[Day]) -> str:
-    count = Counter(_shown(d)[0] for d in days)
-    parts = [f"{number(count[s])} {s}" for s in (COMPLETE, THIN, MISSING, UNKNOWN) if count[s]]
-    return (f'<p>NIFTY, its options and India VIX, minute by minute, {day_text(days[0].date)} to '
-            f'{day_text(days[-1].date)}.</p><p class="status"><strong>{number(len(days))} trading days:</strong> '
-            f'{", ".join(parts)}.</p>')
+def _summary(days: list[Day], today: date) -> str:
+    states = {s: [d.date for d in days if _shown(d) == s] for s in (COMPLETE, THIN, MISSING, UNKNOWN)}
+    parts = [f"{number(len(found))} {s}" for s, found in states.items() if found]
+    out = (f'<p>NIFTY, its options and India VIX, minute by minute, {day_text(days[0].date)} to '
+           f'{day_text(days[-1].date)}.</p><p class="status"><strong>{number(len(days))} trading days:</strong> '
+           f'{", ".join(parts)}.</p>')
+    for state in (MISSING, UNKNOWN):
+        found = states[state]
+        links = " ".join(_link(d, day_text(d), "") for d in found[-SHOWN:])
+        if found:
+            more = f"the last {SHOWN} of {len(found)}" if len(found) > SHOWN else ""
+            out += f'<p class="days">{state.capitalize()}{f", {more}" if more else ""}: {links}</p>'
+    days_open = trading_calendar.current()
+    waiting, day = 0, days[-1].date + timedelta(days=1)
+    try:
+        while day < today:
+            waiting += days_open.is_trading(EXCHANGE, day)
+            day += timedelta(days=1)
+    except RuleMissing:
+        pass  # after the last holiday list nobody can count
+    if waiting:
+        out += (f'<p class="warn"><strong>{number(waiting)} trading day{"s" if waiting != 1 else ""} since then '
+                f"{'are' if waiting != 1 else 'is'} not here yet.</strong> On the Mac, run <code>{COMMAND}</code></p>")
+    return out
 
 
 def _legend() -> str:
     s = settings.prices()
-    rows = ((COMPLETE, "✓", f"Complete: at least {s.coverage_complete_pct:g}% of the prices are there"),
-            (THIN, "%", f"Thin: at least {s.coverage_thin_pct:g}%"), (MISSING, "%", "Missing: less than that"))
-    lines = "".join(f'<dt><span class="d {state}" aria-hidden="true">{mark}</span></dt><dd>{text}</dd>'
-                    for state, mark, text in rows)
+    rows = ((COMPLETE, f"Complete: a backtest can use it. At least {s.coverage_complete_pct:g}% of the prices are "
+                       "there, and none looks wrong"),
+            (THIN, f"Thin: use it with care. At least {s.coverage_thin_pct:g}% are there, or a price looks wrong"),
+            (MISSING, "Missing: a backtest must leave it out"), (UNKNOWN, "The trading hours are not known"))
+    lines = "".join(f'<dt><span class="d {state.split()[-1]}" aria-hidden="true">{MARKS[state]}</span></dt>'
+                    f"<dd>{text}</dd>" for state, text in rows)
     return (f'<dl class="legend">{lines}</dl><p class="small">Counted each minute: the index, and the calls and puts '
-            f"of the nearest expiry, from {s.dq_strikes} strikes below the money to {s.dq_strikes} above.</p>")
+            f"of the nearest expiry, from {s.dq_strikes} strikes below the money to {s.dq_strikes} above. – is a "
+            "closed day; days without a mark are not stored.</p>")
 
 
-def _spans(ranges: list[list[str]]) -> str:
+def spans(ranges: list[list[str]]) -> str:
     return ", ".join(a if a == b else f'<span class="whole">{a}–{b}</span>' for a, b in ranges)
 
 
@@ -111,12 +136,12 @@ def _faults(report: dict[str, Any]) -> str:
             options[0] += 1
             options[1] += count
             continue
-        times = f"{number(count)} minute{'s' if count != 1 else ''}"
+        times = f"{number(count)} time{'s' if count != 1 else ''}"
+        note = " (not counted)" if name.endswith(" futures") or issue["kind"] == "outside_session" else ""
         lines.append(f"<li>{name}: {KINDS.get(issue['kind'], html.escape(issue['kind']))}, {times}, first at "
-                     f"{html.escape(issue['example'][11:])}</li>")
+                     f"{html.escape(issue['example'][11:])}{note}</li>")
     if options[0]:
-        lines.insert(0, f"<li>Options near the money: {options[0]} contracts lack a price, {number(options[1])} "
-                        "minutes in all</li>")
+        lines.append(f"<li>Options near the money: {number(options[1])} prices missing, in {options[0]} contracts</li>")
     if not lines:
         return ""
     more = f"<li>and {len(lines) - SHOWN} more</li>" if len(lines) > SHOWN else ""
@@ -129,38 +154,42 @@ def _detail(day: date, found: Day | None) -> str:
         holiday = trading_calendar.current().holiday(EXCHANGE, day)
         return f"{title}: closed</h2><p>NSE was closed: {html.escape(holiday.name) if holiday else 'weekend'}.</p>"
     if found.report is None:
-        return f"{title}: missing</h2><p>No prices of this day were ever brought in.</p>"
+        return f"{title}: missing</h2><p>Its prices are not here, or not checked yet.</p>"
     report = found.report
     if "coverage" not in report:
         return (f"{title}: not known</h2><p>The trading hours of this day are not in the market rules, so the app "
                 "cannot say which prices it should have.</p>")
     spot, options = report["coverage"]["spot"], report["coverage"]["options"]
     expiry = parse_date(report["expiry"])
-    rows = [("Index", _there(spot, "minutes")), ("Options", _there(options, "prices"))]
+    rows = [("Index", _there(spot, "minutes")), ("Options", _there(options, "prices")),
+            ("At the money", _there(report["coverage"]["money"], "prices")),
+            ("India VIX", _there(report["coverage"]["vix"], "minutes"))]
     if spot["empty"]:
-        rows.append(("No index price", _spans(spot["empty"])))
+        rows.append(("No index price", spans(spot["empty"])))
     if options["empty"]:
-        rows.append(("No option price", _spans(options["empty"])))
+        rows.append(("No option price", spans(options["empty"])))
     rows += [("Nearest expiry", "this day" if expiry == day else day_text(expiry)),
              ("Index from", _sources(spot)), ("Options from", _sources(options))]
     body = "".join(f"<dt>{label}</dt><dd>{value}</dd>" for label, value in rows)
     return f'{title}: {found.state}</h2><dl class="rows">{body}</dl>{_faults(report)}'
 
 
-def _imported(store: Store) -> str:
+def _imported(store: Store, days: list[Day]) -> str:
     last = importer.read_log(store).get("last_change")
     if not last:
         return ""
+    old = any(d.report and d.report.get("basis") != basis() for d in days)
+    note = " An older version of the check was used: run the import again." if old else ""
     at = datetime.fromisoformat(last["at"]).astimezone(INDIA)
-    return f'<p class="small under">Prices last brought in and checked on {day_text(at.date())}, {at:%H:%M} IST.</p>'
+    return (f'<p class="small under">Prices last brought in and checked on {day_text(at.date())}, {at:%H:%M} IST.'
+            f"{note}</p>")
 
 
-def body(store: Store | None, asked: str | None) -> tuple[int, str]:
+def body(store: Store | None, asked: str | None, today: date) -> tuple[int, str]:
     """(status code, the page's content) for `/data?date=<asked>`; without a date it is the last stored day."""
     stored = stored_days(store, INDEX) if store else []
     if not store or not stored:
-        return 200, (f'{START}<p class="status closed"><strong>No prices here yet.</strong> They are sent from the '
-                     "Mac: see “Prices” in docs/STAGING.md.</p>")
+        return 200, START + NO_PRICES
     try:
         chosen = stored[-1] if asked is None else parse_date(asked)
     except ValueError:
@@ -168,23 +197,22 @@ def body(store: Store | None, asked: str | None) -> tuple[int, str]:
                      '<p><a href="/data">Show the last day</a></p>')
     days = coverage(store, INDEX, stored[0], stored[-1])
     if not stored[0] <= chosen <= stored[-1]:
-        return 200, (f'{START}{_summary(days)}<p class="status closed"><strong>No prices of {day_text(chosen)}.'
+        return 200, (f'{START}{_summary(days, today)}<p class="status closed"><strong>No prices of {day_text(chosen)}.'
                      '</strong></p><p><a href="/data">Show the last day</a></p>')
     first = chosen.replace(day=1)
     in_month = [d for d in days if d.date.year == first.year and d.date.month == first.month]
 
-    def step(by: int, text: str, label: str) -> str:
+    def step(by: int, text: str) -> str:
         month = _month(first, by)
         there = [d.date for d in days if (d.date.year, d.date.month) == (month.year, month.month)]
         if not there:
             return "<span></span>"
-        return f'<a href="/data?date={there[-1]}" aria-label="{label}, {month:%B %Y}">{text.format(month)}</a>'
+        return f'<a href="/data?date={there[-1]}">{text.format(month)}</a>'
 
-    nav = (f'<nav class="steps" aria-label="Months">{step(-1, "‹ {:%b %Y}", "Month before")}'
-           f'{step(1, "{:%b %Y} ›", "Next month")}</nav>')
-    parts = [START, _summary(days), f"<h2>{first:%B %Y}</h2>", nav,
+    nav = f'<nav class="steps" aria-label="Months">{step(-1, "‹ {:%B %Y}")}{step(1, "{:%B %Y} ›")}</nav>'
+    parts = [START, _summary(days, today), f"<h2>{first:%B %Y}</h2>", nav,
              _grid(first, in_month, chosen, (stored[0], stored[-1])), _legend(),
-             _detail(chosen, next((d for d in in_month if d.date == chosen), None)), _imported(store)]
+             _detail(chosen, next((d for d in in_month if d.date == chosen), None)), _imported(store, days)]
     return 200, "".join(parts)
 
 
