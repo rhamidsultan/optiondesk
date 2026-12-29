@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -18,10 +19,13 @@ class SettingsError(ValueError):
 @dataclass(frozen=True)
 class Prices:
     source_order: tuple[str, ...]
+    zerodha_index_from: date
 
     def __post_init__(self) -> None:
         if sorted(self.source_order) != sorted(SOURCES):
             raise SettingsError(f"prices.source_order must name each of {', '.join(SOURCES)} once")
+        if type(self.zerodha_index_from) is not date:
+            raise SettingsError("prices.zerodha_index_from must be a day")
 
 
 def load(path: Path = FILE) -> Prices:
