@@ -4,6 +4,7 @@
 #   OD_ENV          test or staging. Never live: live comes only from /etc/optiondesk/env on the live server.
 #                   (A process OD_ENV=live with no root-owned env file stops the app: S0-04.)
 #   OD_DB_PASSWORD  generated per run by CI
+#   OD_PRICES       folder in the container with stored prices (optional; the server overlay sets it)
 #   OD_PORT         host port on 127.0.0.1 (default 8000)
 name: optiondesk
 
@@ -32,6 +33,7 @@ services:
     environment:
       OD_ENV: ${OD_ENV:?set OD_ENV}
       OD_SESSION_HOURS: ${OD_SESSION_HOURS:-12}
+      OD_PRICES: ${OD_PRICES:-}  # a folder of stored prices; CI's test environment makes its own in /tmp
       OD_DATABASE_URL: postgresql://optiondesk:${OD_DB_PASSWORD}@db:5432/optiondesk
     depends_on:
       db:

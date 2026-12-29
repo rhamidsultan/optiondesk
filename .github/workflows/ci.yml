@@ -89,6 +89,7 @@ jobs:
       OD_IMAGE: optiondesk:ci
       OD_ENV: test
       OD_PORT: "8000"
+      OD_PRICES: /tmp/prices
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,6 +143,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Made-up prices of two days, brought in by the app itself
+        run: |
+          app=$(docker ps -q --filter label=com.docker.compose.project=od-ci --filter label=com.docker.compose.service=app)
+          python3 tests/raw_prices.py raw
+          tar -C raw -c . | docker exec -i "$app" sh -c 'mkdir /tmp/raw && tar -x --no-same-owner -C /tmp/raw'
+          docker exec "$app" python -m optiondesk.prices import /tmp/raw /tmp/prices | tee import.txt
+          grep -q "Done: 2 days changed, 2 days checked." import.txt
+          rm -r raw import.txt
 
       - name: End-to-end tests
         env:
@@ -308,19 +318,13 @@ jobs:
           sudo deploy/prices.sh prepare
           in=/var/lib/optiondesk/incoming
           [ "$(stat -c '%U:%a' $in)" = "$USER:755" ]
-          mkdir -p $in/truedata/underlying $in/truedata/options/NIFTY/2026-01-27
-          bars() { echo "timestamp,open,high,low,close,volume,oi"; for i in $(seq 0 374); do
-            echo "$(date -u -d "2026-01-22 09:15 + $i minutes" '+%F %T'),$1,$1,$1,$1,65,130"; done; }  # made-up prices
-          bars 23500 | gzip > $in/truedata/underlying/NIFTY_50_1min.csv.gz
-          bars 13 | gzip > $in/truedata/underlying/INDIA_VIX_1min.csv.gz
-          for k in $(seq 23200 50 23800); do for r in CE PE; do
-            bars 400 | gzip > "$in/truedata/options/NIFTY/2026-01-27/$k$r.csv.gz"; done; done
+          python3 tests/raw_prices.py $in  # made-up prices of two days
           chmod -R go-rwx $in/truedata  # as a Mac may send them
           sudo deploy/prices.sh import | tee import.txt
-          grep -q "9,750 bars of 26 files" import.txt && grep -q "Done: 1 days changed, 1 days checked." import.txt
+          grep -q "25,500 bars of 34 files" import.txt && grep -q "Done: 2 days changed, 2 days checked." import.txt
           sudo deploy/prices.sh import | grep -q "nothing new"
           rm import.txt
-          /tmp/phone/bin/python -m tests.server.client "$WEB" prices 2026-01-22 thin  # it never moves
+          /tmp/phone/bin/python -m tests.server.client "$WEB" prices 2026-01-22 complete
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
           if docker exec "$app" touch /prices/x 2>/dev/null; then echo "::error::the app can write prices"; exit 1; fi
 

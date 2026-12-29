@@ -41,7 +41,7 @@ small { display: block; font-size: 14px; font-weight: 400; color: var(--soft); }
 .pick button { width: auto; padding: 0 22px; }
 input { min-width: 0; min-height: 50px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px;
   font: inherit; background: transparent; color: var(--ink); }
-.steps { display: flex; justify-content: space-between; gap: 12px; }
+.steps { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .pick + #message { margin: 6px 0 2px; }
 .under { margin: 12px 0 0; }
 .status { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; }
