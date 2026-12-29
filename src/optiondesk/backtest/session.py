@@ -20,7 +20,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from optiondesk.backtest.cycle import RIGHTS, Cycle, Prices
-from optiondesk.backtest.leg import REENTERED, STOPPED, Event, down, path, up
+from optiondesk.backtest.leg import REENTERED, STOPPED, Event, down, up
 from optiondesk.settings import Fills
 from optiondesk.spec import Spec
 
@@ -41,6 +41,8 @@ class Trade:
     level: Decimal | None  # the stop or re-entry level, if there was one
     reason: str
     charges: int
+    source: str = ""  # whose price it was
+    high: Decimal | None = None  # of a stop: the highest price of its minute
 
 
 def paise(rupees: Decimal, quantity: int) -> int:
@@ -55,12 +57,13 @@ class Session:
         self.spec, self.fills, self.tick, self.quantity, self.charge = spec, fills, tick, quantity, charge
         self.cycle: Cycle | None = None
         self.trades: list[Trade] = []
-        self.log: list[tuple[datetime, Event]] = []  # stops that moved and limits that were raised
+        self.log: list[tuple[datetime, Event]] = []  # stops that moved
         self.marks: dict[str, Decimal] = {}  # each option's last price
         self.skipped = ""  # why nothing was sold
         self.closing = ""  # why everything is being closed
         self.over = False
         self.waited = 0  # minutes an order waited for a price
+        self.unseen = 0  # minutes in which an option that was sold had no price, so its stop could not be seen
         self._seen_entry_time = False
 
     # --- what it earned, in paise
@@ -98,6 +101,8 @@ class Session:
         if self.over or clock < self.spec.entry_time:
             return
         if self.cycle is None:
+            if clock >= self.spec.last_entry_time:
+                return self.skip(NO_ENTRY_PRICE)
             call, put = (bars.get(r) for r in RIGHTS)
             if not call or not put:
                 self.waited += 1
@@ -110,6 +115,7 @@ class Session:
         if self.closing:
             self._close(at, bars)
         else:
+            self.unseen += any(self.is_open(r) and not bars.get(r) for r in RIGHTS)
             self._walk(at, bars)
         self.marks |= {r: bar.close for r in RIGHTS if (bar := bars.get(r))}
 
@@ -117,7 +123,7 @@ class Session:
         """The day is over: a leg that never found a price to be closed at is closed at its last one."""
         for right in RIGHTS:
             if self.is_open(right):
-                self._buy(at, right, self.marks[right], LAST_PRICE)
+                self._buy(at, right, self.marks[right], LAST_PRICE, "")
         if self.cycle is None and not self.skipped:
             self.skipped = NO_ENTRY_PRICE
         self.over = True
@@ -133,7 +139,7 @@ class Session:
         for right in RIGHTS:
             traded = bars[right].open
             sold[right] = down(traded - self.fills.market_slippage, self.tick)
-            self._record(at, right, SELL, sold[right], traded, None, ENTRY)
+            self._record(at, right, SELL, sold[right], traded, None, ENTRY, bars[right].source)
         self.cycle = Cycle(self.spec, self.fills, self.tick, sold)
         self.marks = {right: bars[right].open for right in RIGHTS}
 
@@ -150,18 +156,19 @@ class Session:
             return bool(self.closing)
 
         for event in self.cycle.minute(bars, at.time() < self.spec.last_entry_time, limit_reached):
-            self._note(at, event)
+            self._note(at, event, bars.get(event.right))
         self._end_if_flat()
 
-    def _note(self, at: datetime, event: Event) -> None:
+    def _note(self, at: datetime, event: Event, bar: Prices | None) -> None:
         if event.kind in (STOPPED, REENTERED):
             side = BUY if event.kind == STOPPED else SELL
-            self._record(at, event.right, side, event.price, event.traded, event.level, event.kind)
+            self._record(at, event.right, side, event.price, event.traded, event.level, event.kind,
+                         bar.source if bar else "", bar.high if bar and side == BUY else None)
         else:
             self.log.append((at, event))
 
     def _close(self, at: datetime, bars: Mapping[str, Prices | None]) -> None:
-        """Buy back what is open at the minute's first price. A stop that is being chased stays the leg's only order."""
+        """Buy back what is open at the minute's first price."""
         assert self.cycle
         for right in RIGHTS:
             leg, bar = self.cycle.legs[right], bars.get(right)
@@ -169,24 +176,20 @@ class Session:
                 leg.close()
             elif not bar:
                 self.waited += 1
-            elif leg.limit is None:
-                self._buy(at, right, bar.open, self.closing)
             else:
-                for price, jump in path(bar.open, bar.high, bar.low, bar.close):
-                    if leg.is_open:
-                        for event in leg.visit(price, jump, False):
-                            self._note(at, event)
+                self._buy(at, right, bar.open, self.closing, bar.source)
         self._end_if_flat()
 
     def _end_if_flat(self) -> None:
         if self.closing and not any(map(self.is_open, RIGHTS)):
             self.over = True
 
-    def _buy(self, at: datetime, right: str, traded: Decimal, reason: str) -> None:
+    def _buy(self, at: datetime, right: str, traded: Decimal, reason: str, source: str) -> None:
         assert self.cycle
-        self._record(at, right, BUY, up(traded + self.fills.market_slippage, self.tick), traded, None, reason)
+        self._record(at, right, BUY, up(traded + self.fills.market_slippage, self.tick), traded, None, reason,
+                     source)
         self.cycle.legs[right].close()
 
     def _record(self, at: datetime, right: str, side: str, price: Decimal, traded: Decimal, level: Decimal | None,
-                reason: str) -> None:
-        self.trades.append(Trade(at, right, side, price, traded, level, reason, self.charge(side, price)))
+                reason: str, source: str, high: Decimal | None = None) -> None:
+        self.trades.append(Trade(at, right, side, price, traded, level, reason, self.charge(side, price), source, high))

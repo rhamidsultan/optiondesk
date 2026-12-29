@@ -9,7 +9,7 @@ from optiondesk.settings import Fills
 from optiondesk.spec import Spec
 
 pytestmark = pytest.mark.req("BT-02", "STR-01")
-FILLS = Fills(D("0.50"), D("0.25"), D("0.25"), D(3), D(2), 3, 5)
+FILLS = Fills(D("0.50"), D("0.25"), D("0.25"), D(3), 5, 5)
 
 
 def cycle(**spec) -> Cycle:

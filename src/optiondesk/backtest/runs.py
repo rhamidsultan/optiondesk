@@ -22,6 +22,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from optiondesk.backtest.engine import Day
+from optiondesk.build import build_info
 from optiondesk.prices import importer
 from optiondesk.prices.quality import basis
 from optiondesk.prices.store import Store
@@ -29,6 +30,8 @@ from optiondesk.spec import Spec, load
 
 WAITING, RUNNING, DONE, FAILED, STOPPED = "waiting", "running", "done", "failed", "stopped"
 MOST_WAITING = 5
+MOST_TRIES = 3  # of one day; after that the run has failed
+STUCK = f"The worker ended {MOST_TRIES} times in the same place without saying why."
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS backtest_runs (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -45,6 +48,7 @@ CREATE TABLE IF NOT EXISTS backtest_runs (
   ended_at timestamptz,
   days_all integer,
   days_done integer NOT NULL DEFAULT 0,
+  tries integer NOT NULL DEFAULT 0,
   net bigint NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS backtest_days (
   run_id bigint NOT NULL REFERENCES backtest_runs ON DELETE CASCADE,
@@ -85,6 +89,11 @@ def price_version(store: Store) -> str:
     """Changes whenever other prices were imported or they were checked in another way."""
     units = {key: unit["sha256"] for key, unit in importer.read_log(store)["units"].items()}
     return hashlib.sha256(json.dumps([basis(), units], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def outdated(run: Run, store: Store) -> bool:
+    """Whether the same question could be answered differently now."""
+    return (run.prices, run.version, run.commit) != (price_version(store), *build_info())
 
 
 def _run(row: dict[str, Any]) -> Run:
@@ -169,11 +178,14 @@ class Runs:
             yield bool(row and row[0])
 
     def take(self) -> Run | None:
-        """The run to work on: one that was interrupted, or the oldest that waits."""
+        """The run to work on: one that was interrupted, or the oldest that waits. One that ends the worker again and
+        again in the same place has failed, or it would keep the others waiting for ever."""
         with self._tx() as cur:
-            cur.execute("UPDATE backtest_runs SET state = %s, started_at = coalesce(started_at, %s) WHERE id = ("
-                        "SELECT id FROM backtest_runs WHERE state IN (%s, %s) ORDER BY state = %s DESC, id LIMIT 1 "
-                        "FOR UPDATE) RETURNING *", (RUNNING, self.now(), RUNNING, WAITING, RUNNING))
+            cur.execute("UPDATE backtest_runs SET state = %s, note = %s, ended_at = %s WHERE state = %s "
+                        "AND tries >= %s", (FAILED, STUCK, self.now(), RUNNING, MOST_TRIES))
+            cur.execute("UPDATE backtest_runs SET state = %s, tries = tries + 1, started_at = coalesce(started_at, %s) "
+                        "WHERE id = (SELECT id FROM backtest_runs WHERE state IN (%s, %s) ORDER BY state = %s DESC, id "
+                        "LIMIT 1 FOR UPDATE) RETURNING *", (RUNNING, self.now(), RUNNING, WAITING, RUNNING))
             row = cur.fetchone()
             return _run(row) if row else None
 
@@ -197,8 +209,8 @@ class Runs:
     def add(self, number: int, day: Day) -> bool:
         """Store a day; False if the run was stopped or deleted meanwhile, and nothing is stored."""
         with self._tx() as cur:
-            cur.execute("UPDATE backtest_runs SET days_done = days_done + 1, net = net + %s WHERE id = %s "
-                        "AND state = %s", (day.net, number, RUNNING))
+            cur.execute("UPDATE backtest_runs SET days_done = days_done + 1, tries = 0, net = net + %s "
+                        "WHERE id = %s AND state = %s", (day.net, number, RUNNING))
             if cur.rowcount != 1:
                 return False
             cur.execute("INSERT INTO backtest_days (run_id, day, result) VALUES (%s, %s, %s)",

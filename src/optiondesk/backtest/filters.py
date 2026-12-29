@@ -53,14 +53,16 @@ def refusal(spec: Spec, morning: Morning) -> Refusal | None:
             return Refusal(f"India VIX {morning.vix:.2f} is above {spec.vix_max:g}")
     if spec.vix_jump_pct > 0:
         if morning.vix is None or not morning.vix_before:
-            return Refusal("India VIX of today or of the day before is not known", False)
+            return Refusal(f"India VIX {'' if morning.vix is None else 'of the day before '}is not known", False)
         jump = _percent(morning.vix, morning.vix_before)
         if jump > Decimal(str(spec.vix_jump_pct)):
-            return Refusal(f"India VIX rose {jump:.1f}% since the close before")
+            return Refusal(f"India VIX rose {jump:.1f}% since the close before, more than the {spec.vix_jump_pct:g}% "
+                           "allowed")
     if spec.max_gap_pct > 0:
         if morning.gap is None:
             return Refusal(f"the {'opening' if morning.opening is None else 'close before'} is not known", False)
         if abs(morning.gap) > Decimal(str(spec.max_gap_pct)):
             side = "above" if morning.gap > 0 else "below"
-            return Refusal(f"{spec.underlying} opened {abs(morning.gap):.2f}% {side} the close before")
+            return Refusal(f"{spec.underlying} opened {abs(morning.gap):.2f}% {side} the close before, more than the "
+                           f"{spec.max_gap_pct:g}% allowed")
     return None

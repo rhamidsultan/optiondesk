@@ -47,6 +47,8 @@ def work(runs: Runs, store: Store, run: Run, build: tuple[str, str] | None = Non
             if day not in finished and not runs.add(run.id, test.day(day)):
                 return  # stopped or deleted
         looked, wrong = differences(store, spec, settings.fills(), runs.days(run.id))
+        if price_version(store) != prices:
+            return  # prices came in meanwhile: `take` gives this run again, from its first day
         bad = sorted({d.day for d in wrong})
         note = f"{looked - len(bad)} of {looked}" + (f"; different: {', '.join(bad)}" if bad else "")
         runs.end(run.id, DONE, note)

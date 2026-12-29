@@ -30,6 +30,7 @@ class Prices:
     high: Decimal
     low: Decimal
     close: Decimal
+    source: str = ""
 
 
 class Cycle:

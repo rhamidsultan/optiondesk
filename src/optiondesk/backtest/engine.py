@@ -8,8 +8,9 @@ nearest to the last index price known at the entry time; the session is then giv
 it is in. Expiry, lot, price step, order size, hours and charges are those of the day, from the dated tables. The same
 prices, spec and settings always give the same result, to the byte.
 
-Only days whose prices were checked are used (`prices.coverage`). A missing day is left alone. A thin one is used if its
-own two options have a price in every minute from entry to exit and nothing was found wrong with them or with the index.
+Only days whose prices were checked are used (`prices.coverage`). A missing day is left alone. So is a day on which the
+check found something wrong with the index or with its own two options, and one on which an option it had sold had no
+price for more than a few minutes; a thin day with neither is used.
 Every day that is left alone is listed with its reason. There are no estimated prices. The day filters (`filters`) see
 what was known at the entry time and the closing prices of the trading day before.
 """
@@ -42,13 +43,14 @@ SEGMENT = "NFO"
 HORIZON = 45  # days in which the nearest expiry falls, also with min_dte
 VIX = "INDIAVIX"
 LATE_OPENING = 5  # minutes: the recordings often lack the first one, and the index is still near its opening price then
+LATE_CLOSE = 2  # minutes that may be missing at the end of the day before
 TRADED, LEFT = "traded", "left"  # a day on which the strategy sold, and one it left alone
 Date = date
 
 
 @dataclass(frozen=True)
 class Move:
-    """A stop that moved, or a limit that was raised."""
+    """A stop that moved."""
     at: datetime
     right: str
     kind: str
@@ -72,7 +74,7 @@ class Day:
     slippage: int = 0
     net: int = 0
     waited: int = 0  # minutes an order had no price to be filled at
-    unseen: int = 0  # minutes between entry and exit in which one of the two options has no price
+    unseen: int = 0  # minutes in which an option that was sold had no price, so its stop could not be seen
     both_crossed: int = 0  # minutes in which both legs were bought or sold: which came first is a guess
     only_touched: int = 0  # re-entries that only the minute's low shows
     sources: dict[str, int] = field(default_factory=dict)  # minutes of the two options from each source
@@ -104,7 +106,8 @@ class Day:
             return None if text is None else Decimal(text)
 
         trades = tuple(Trade(at(t["at"]), t["right"], t["side"], Decimal(t["price"]), Decimal(t["traded"]),
-                             money(t["level"]), t["reason"], t["charges"]) for t in values["trades"])
+                             money(t["level"]), t["reason"], t["charges"], t["source"], money(t["high"]))
+                       for t in values["trades"])
         moves = tuple(Move(at(m["at"]), m["right"], m["kind"], Decimal(m["price"])) for m in values["moves"])
         read: dict[str, Any] = values | {name: money(values[name]) for name in ("index", "vix", "gap")}
         read |= {"date": day, "trades": trades, "moves": moves, "events": tuple(values["events"]),
@@ -174,25 +177,24 @@ class Backtest:
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
         legs = {right: self._bars(Instrument("options", name, expiry, strike, right), day) for right in RIGHTS}
-        held = [m for m in minutes if spec.entry_time <= m.time() < spec.exit_time]
-        unseen = sum(any(m not in bars for bars in legs.values()) for m in held)
-        if checked.state == coverage.THIN:
-            wrong = _wrong(checked, f"{name} {expiry}", strike)
-            if unseen or wrong:
-                why = f"{unseen} minutes without a price of its options" if unseen else f"{wrong} looks wrong"
-                return Day(day, LEFT, f"a thin day: {why}", expiry=expiry, strike=strike, unseen=unseen, **seen)
+        wrong = _wrong(checked, f"{name} {expiry}", strike)
+        if wrong:
+            return Day(day, LEFT, wrong, expiry=expiry, strike=strike, **seen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
 
         session = Session(spec, self.fills, tick, quantity, self._charge(day, quantity))
         for m in minutes:
             session.minute(m, {right: prices[right].get(m) for right in RIGHTS})
         session.finish(minutes[-1])
+        if session.unseen > self.fills.most_unseen_minutes:
+            return Day(day, LEFT, f"no price of an option it had sold for {session.unseen} minutes", expiry=expiry,
+                       strike=strike, unseen=session.unseen, **seen)
         used = Counter(bars[m].source for bars in legs.values() for m in minutes if m in bars)
         cycle = session.cycle
         return Day(day, TRADED if cycle else LEFT, session.skipped, False, expiry, strike, _rupees(index.close),
                    quantity, tuple(session.trades), tuple(Move(at, e.right, e.kind, e.price) for at, e in session.log),
                    session.gross, session.charges, session.slippage, session.net, session.waited,
-                   unseen, cycle.both_crossed if cycle else 0, cycle.only_touched if cycle else 0,
+                   session.unseen, cycle.both_crossed if cycle else 0, cycle.only_touched if cycle else 0,
                    dict(sorted(used.items())), **seen)
 
     def _index(self, name: str, day: date, opening: datetime, now: datetime | None = None, first: bool = False
@@ -215,10 +217,14 @@ class Backtest:
                        self._close(name, before) if before else None, scheduled)
 
     def _close(self, name: str, day: date) -> Decimal | None:
-        """The last price of that day; when the exchange's closing value was stored too, that one."""
+        """The last price of that day; when the exchange's closing value was stored too, that one. None when the day
+        is missing or its prices stop before the close."""
         if (name, day) not in self._closes:
+            close = self.days.session(self._exchange(day), "CM", day).close
             last = self._index(name, day, datetime.combine(day, time(0), INDIA))
-            self._closes[name, day] = _rupees(last.close) if last else None
+            whole = coverage.one_day(self.store, self.spec.underlying, day).state != coverage.MISSING
+            ended = last and last.known_at >= datetime.combine(day, close, INDIA) - BAR * LATE_CLOSE
+            self._closes[name, day] = _rupees(last.close) if last and ended and whole else None
         return self._closes[name, day]
 
     def _bars(self, instrument: Instrument, day: date) -> dict[datetime, Bar]:
@@ -237,8 +243,8 @@ class Backtest:
 
 
 def _why(checked: coverage.Day) -> str:
-    known = {"no_report": "not here, or not checked", "not_known": "of a day whose hours are not known"}
-    return known.get(checked.reasons[0], f"missing ({', '.join(checked.reasons)})")
+    known = {"no_report": "not here, or not checked", "not_known": "of a day whose trading hours are not known"}
+    return known.get(checked.reasons[0], f"missing: {', '.join(coverage.in_words(checked))}")
 
 
 def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
@@ -248,7 +254,10 @@ def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
         ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
         if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
                 and not name.startswith("INDIAVIX") and not name.endswith(" futures")):
-            return f"{name} ({issue['kind']})"
+            what = ("the call and the put do" if name.endswith("CE and PE") else "the call does" if name.endswith("CE")
+                    else "the put does" if name.endswith("PE") else "an option price does" if "options" in name
+                    else "the index does")
+            return f"{what} not look right at {issue['example'][11:]}"
     return ""
 
 
@@ -263,5 +272,7 @@ def _rupees(price: float) -> Decimal:
 
 def _prices(bar: Bar, tick: Decimal) -> Prices:
     """On the price step; a stored price that is off it goes to the nearest one."""
-    return Prices(*((Decimal(str(price)) / tick).to_integral_value() * tick
-                    for price in (bar.open, bar.high, bar.low, bar.close)))
+    def near(price: float) -> Decimal:
+        return (Decimal(str(price)) / tick).to_integral_value() * tick
+
+    return Prices(near(bar.open), near(bar.high), near(bar.low), near(bar.close), bar.source)

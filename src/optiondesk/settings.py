@@ -67,9 +67,8 @@ class Fills:
     reentry_slippage: Decimal
     market_slippage: Decimal
     stop_limit_pct: Decimal
-    chase_step_pct: Decimal
-    chase_tries: int
     entry_wait_minutes: int
+    most_unseen_minutes: int
 
     def __post_init__(self) -> None:
         for f in fields(self):

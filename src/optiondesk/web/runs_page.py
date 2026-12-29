@@ -3,14 +3,27 @@ from __future__ import annotations
 
 import html
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, time
 from typing import Any
 
 from optiondesk.backtest.engine import TRADED, Day
 from optiondesk.backtest.results import Figures, Group, figures
-from optiondesk.backtest.runs import DONE, FAILED, RUNNING, STOPPED, WAITING, CannotRun, Run, Runs, price_version
+from optiondesk.backtest.runs import (
+    DONE,
+    FAILED,
+    RUNNING,
+    STOPPED,
+    WAITING,
+    CannotRun,
+    Run,
+    Runs,
+    outdated,
+    price_version,
+)
 from optiondesk.backtest.session import SELL
+from optiondesk.prices.coverage import COMPLETE, MISSING, THIN, coverage
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.reference import parse_date
@@ -23,6 +36,7 @@ INDEX = "NIFTY"
 LIST = '<nav><a href="/">‹ Start</a></nav><h1>Backtests</h1>'
 ONE = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Backtest</h1>'
 FIXED = ("underlying",)  # NIFTY only until it is live
+CHANGED = "The prices or the app changed since this backtest was made."
 STATES = {WAITING: "waits", RUNNING: "running", DONE: "done", FAILED: "failed", STOPPED: "stopped"}
 
 
@@ -101,7 +115,7 @@ def _list(store: Store | None, runs: Runs) -> str:
 
 def _progress(run: Run, ahead: int) -> str:
     if run.state == WAITING:
-        text = "It starts in a moment." if not ahead else f"{ahead} other{'s' if ahead != 1 else ''} come first."
+        text = f"{_counted(ahead, 'other comes', 'others come')} first." if ahead else "It starts in a moment."
         return (f'<p class="status" id="progress" data-run="{run.id}" data-state="{run.state}">Waiting. {text}</p>'
                 f"{_stop()}")
     if run.state == RUNNING:
@@ -113,7 +127,7 @@ def _progress(run: Run, ahead: int) -> str:
     if run.state == FAILED:
         return f'<p class="warn"><strong>It stopped with a fault:</strong> {html.escape(run.note)}</p>'
     if run.state == STOPPED:
-        return f'<p class="status"><strong>You stopped it</strong> after {number(run.days_done)} days.</p>'
+        return f'<p class="status"><strong>You stopped it</strong> after {_counted(run.days_done, 'day', 'days')}.</p>'
     return ""
 
 
@@ -141,7 +155,7 @@ def _numbers(f: Figures) -> str:
                  ("Best day", signed(f.best[1]) + small(day_text(f.best[0]))),
                  ("Worst day", signed(f.worst[1]) + small(day_text(f.worst[0]))),
                  ("Stops", number(f.stops)),
-                 ("Sold again", f"{number(f.reentries)} times{small(f'these made {signed(f.reentered)}')}")]
+                 ("Sold again", _counted(f.reentries, "time", "times") + small(f"these made {signed(f.reentered)}"))]
         if f.sortino is not None and f.calmar is not None:
             rows.append(("Sortino, Calmar", f"{f.sortino:.2f}, {f.calmar:.2f}"
                                             f"{small('a year set against its losing days and its deepest fall')}"))
@@ -172,6 +186,10 @@ def _chart(f: Figures) -> str:
             f'<line class="cross" x1="0" x2="0" y1="10" y2="230"/></svg></figure>')
 
 
+def _counted(count: int, one: str, more: str) -> str:
+    return f"{number(count)} {one if count == 1 else more}"
+
+
 def _short(day: date) -> str:
     return f"{day.day} {day:%b %Y}"
 
@@ -198,22 +216,32 @@ def _tables(f: Figures) -> str:
 
 
 def _days(run: Run, days: list[Day]) -> str:
-    rows = "".join(
-        f'<tr><td><a href="/backtest?date={d.date}&amp;run={run.id}#result">{day_text(d.date, year=False)}</a></td>'
-        + (f"<td>{sum(t.side == SELL for t in d.trades)} sales</td><td>{signed(d.net)}</td></tr>" if d.state == TRADED
-           else f'<td colspan="2"><small>{html.escape(d.reason)}</small></td></tr>') for d in reversed(days))
-    return f'<details><summary>All {number(len(days))} days</summary><table class="trades">{rows}</table></details>'
+    rows = ""
+    for d in reversed(days):
+        what = f'<td colspan="2"><small>{html.escape(d.reason)}</small></td>'
+        if d.state == TRADED:
+            sold = sum(t.side == SELL for t in d.trades)
+            what = f"<td>{_counted(sold, 'sale', 'sales')}</td><td>{signed(d.net)}</td>"
+        rows += (f'<tr><td><a href="/backtest?date={d.date}&amp;run={run.id}#result">{day_text(d.date, year=False)}</a>'
+                 f"</td>{what}</tr>")
+    count = _counted(len(days), "day", "days")
+    return f'<details><summary>All {count}</summary><table class="trades">{rows}</table></details>'
 
 
-def _doubts(run: Run, f: Figures) -> str:
+def _doubts(run: Run, f: Figures, store: Store | None) -> str:
     sure = f"A second calculation of a sample of days: {html.escape(run.note)} agree."
     out = [sure if ";" not in run.note else f"<strong>{sure} Do not trust this result.</strong>",
            f"On {number(f.guesses)} of {number(f.traded)} days the order of prices inside a minute decided something. "
            "That order is a guess, taken so that it does not flatter the result.",
-           "Orders fill at traded prices with an assumed slippage. Real bids and asks are not used yet."]
+           "Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost more.",
+           "The backtest has not been compared with real days yet. Do not decide with it alone."]
     if f.narrow:
-        out.append(f"{number(f.narrow)} days are priced from TrueData alone. Its highs reach less far, so some stops "
-                   "may be missed there.")
+        out.append(f"{_counted(f.narrow, 'day is', 'days are')} priced from TrueData alone. Its highs reach less far, "
+                   "so some stops may be missed there.")
+    if store:
+        found = Counter(d.state for d in coverage(store, INDEX, run.first, run.last))
+        out.append(f"Prices: {_counted(found[COMPLETE], 'day is', 'days are')} complete, {number(found[THIN])} thin, "
+                   f"{number(found[MISSING])} not there. A thin day is used if its own two options have their prices.")
     return "<h2>How sure is this</h2><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
 
 
@@ -223,14 +251,13 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
             "<p>Changed settings:</p><ul>" + "".join(f"<li>{c}</li>" for c in changed) + "</ul>")
     head = f'<h2 class="day" id="result">{_span(run)}{f": {signed(run.net)}" if run.state == DONE else ""}</h2>{what}'
     out = f"{ONE}{head}{_progress(run, runs.ahead(run.id))}"
-    if run.state == DONE and store and price_version(store) != run.prices:
-        out += ('<p class="status">Prices were brought in or checked again since this run. A new run may come out '
-                "differently.</p>")
+    if run.state == DONE and store and outdated(run, store):
+        out += f'<p class="status">{CHANGED} A new backtest may come out differently.</p>'
     days = runs.days(run.id) if run.state in (DONE, STOPPED, FAILED) else []
     if days:
         f = figures(days)
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
-        sure = _doubts(run, f) if run.state == DONE else ""
+        sure = _doubts(run, f, store) if run.state == DONE else ""
         out += f"{part}{_numbers(f)}{_chart(f)}{sure}{_tables(f)}{_days(run, days)}"
     if run.state not in (WAITING, RUNNING):
         out += '<button id="delete" type="button" class="quiet">Delete this backtest</button>'

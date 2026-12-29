@@ -11,7 +11,10 @@ SHOTS = Path(os.environ.get("OD_E2E_SHOTS", "e2e-logs"))
 
 
 def fits(page) -> None:
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    wide = page.evaluate("""() => [...document.querySelectorAll('main *')].filter((e) =>
+        e.getBoundingClientRect().right > innerWidth + 0.5 && !e.closest('svg, .wide'))
+        .map((e) => e.outerHTML.slice(0, 80))""")
+    assert wide == [] and page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     for box in page.locator("main nav a, main button, main input:visible, main select:visible, main summary").all():
         assert box.bounding_box()["height"] >= 44, box.inner_text()
 
@@ -31,11 +34,12 @@ def test_a_backtest_from_asking_to_deleting(device, width, scheme):  # noqa: F81
     page.select_option("#skip_events", "no")
     page.fill("#reentries", "2.5")
     SHOTS.mkdir(exist_ok=True)
-    page.screenshot(path=str(SHOTS / f"runs-form-{width}-{scheme}.png"), full_page=True)
     fits(page)
     page.click("#ask button")
     page.wait_for_selector("#message:not(:empty)")
     assert page.inner_text("#message").startswith("“Times a stopped leg is sold again” must be a whole number")
+    page.screenshot(path=str(SHOTS / f"runs-form-{width}-{scheme}.png"), full_page=True)
+    page.wait_for_timeout(300)  # the picture moves the page
     page.fill("#reentries", "2")
     page.click("#ask button")
     page.wait_for_url("**/runs?id=*")

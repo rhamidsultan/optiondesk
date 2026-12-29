@@ -30,3 +30,4 @@ As the straddle researcher, I want each day's cycle with every leg, fill, time, 
 - First for one day at a time, `/backtest`, with the default settings: it needs no stored run. The list of a run's days and AC4's header
   come with the runs (B-14, B-18).
 - Days priced from TrueData alone are marked: its highs reach less far than Zerodha's in about two of three minutes (functional-reviewer).
+- The list of a run's days, and AC4's count of complete, thin and missing days, are on the run's page since B-18 (30 Dec 2026).

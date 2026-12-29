@@ -44,18 +44,19 @@ def test_a_day_worked_out_by_hand(tmp_path):
     day = Backtest(prices(tmp_path), any_day()).day(DAY)
     assert (day.state, day.expiry, day.strike, day.index, day.quantity) == ("traded", EXPIRY, 23_500, D("23499.00"), 65)
     told = [(f"{t.at:%H:%M}", t.side, t.right, str(t.price), t.reason) for t in day.trades]
-    # Sold at 100 - 0.25; stops at 129.675 -> 129.70, limit 133.60. At 10:00 the call opens at 135, above that limit; at
-    # its high, 136, the limit is raised to 136.30 (136.272), and it is bought there: 136 + 0.50 would be over it.
-    # At 10:30 it opens at 90, below its first price: sold at 90 - 0.25. The rest at 15:15, 0.25 above the price.
+    # Sold at 100 - 0.25; stops at 129.675 -> 129.70. At 10:00 the call opens at 135: bought there, 0.50 worse; from
+    # 10:01 on the put's stop is at its sold price. At 10:30 the call opens at 90, below its first price: sold at
+    # 90 - 0.25. The rest at 15:15, 0.25 above the price.
     assert told == [("09:20", "sell", "CE", "99.75", "entry"), ("09:20", "sell", "PE", "99.75", "entry"),
-                    ("10:00", "buy", "CE", "136.30", "stopped"), ("10:30", "sell", "CE", "89.75", "sold again"),
+                    ("10:00", "buy", "CE", "135.50", "stopped"), ("10:30", "sell", "CE", "89.75", "sold again"),
                     ("15:15", "buy", "CE", "90.25", "square-off"), ("15:15", "buy", "PE", "60.25", "square-off")]
     assert [(f"{m.at:%H:%M}", m.right, m.kind, str(m.price)) for m in day.moves] == [
-        ("10:00", "CE", "stop limit raised", "136.30"), ("10:00", "PE", "stop moved", "99.75")]
-    assert day.gross == 65 * (9975 + 9975 - 13630 + 8975 - 9025 - 6025) == 15_925
+        ("10:00", "PE", "stop moved", "99.75")]
+    assert day.gross == 65 * (9975 + 9975 - 13550 + 8975 - 9025 - 6025) == 21_125
     by_hand = costs([(side, price) for _, side, _, price, _ in told], 65)
     assert day.charges == pytest.approx(by_hand * 100, abs=12) and day.net == day.gross - day.charges
-    assert day.slippage == 65 * (25 + 25 + 30 + 25 + 25 + 25)
+    assert day.slippage == 65 * (25 + 25 + 50 + 25 + 25 + 25)
+    assert {t.source for t in day.trades} == {"truedata"} and day.trades[2].high == 136
     assert all(type(n) is int for n in (day.gross, day.charges, day.slippage, day.net))
     assert (day.waited, day.unseen, day.both_crossed, day.only_touched) == (0, 0, 0, 0)
     assert day.sources == {"truedata": 750}
@@ -94,13 +95,13 @@ def test_a_contract_is_followed_to_its_own_close(tmp_path, expiry, last):
     fill(store, day, price="25250")
     for e in ("2026-12-29", "2027-01-05"):
         fill(store, day, expiry=date.fromisoformat(e), last="15:44", strikes=range(25_250, 25_300, 50), price="100",
-             but="clock < '15:00' OR clock > '15:28'")
+             but="clock < '15:26' OR clock > '15:28'")
     report(store, day)
     spec = any_day(min_dte=0 if expiry == "2026-12-29" else 1, exit_time=time(15, 28))
     found = Backtest(store, spec).day(day)
     assert str(found.expiry) == expiry and found.trades[-1].reason == "square-off"
     assert f"{found.trades[-1].at:%H:%M}" == "15:29"
-    assert sum(found.sources.values()) == 2 * (346 if last == "15:29" else 361)
+    assert sum(found.sources.values()) == 2 * (372 if last == "15:29" else 387)
 
 
 @tc("TC-B-04-3")

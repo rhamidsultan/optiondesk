@@ -28,5 +28,6 @@ Eight days written by hand; every figure is worked out in the test.
 ## Decided when built (29 Dec 2026)
 - `optiondesk.backtest.results`; the command line prints it. The page comes with the stored runs (B-18, #41).
 - Sortino is yearly, from the days' rupees; Calmar is the average day times 252 over the deepest fall. Neither needs the capital.
-- Return on margin, peak and average margin and unfunded entries need the margin model (B-13, #36). The index's move during a cycle comes
-  with the page. Until then AC2 is partly open.
+- Return on margin, peak and average margin and unfunded entries need the margin model (B-13, #36). The index's move during a cycle is
+  not shown yet. Until then AC2 is partly open.
+- The page is the one of a stored run, `/runs?id=…` (30 Dec 2026, with B-18).
