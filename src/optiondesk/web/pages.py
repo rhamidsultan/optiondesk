@@ -19,6 +19,7 @@ BASE = """<!doctype html>
 
 NOT_LIVE_BAR = '<div class="bar not-live" data-env-bar="not-live" role="status">{label}: not live, no real orders</div>'
 LIVE_BAR = '<div class="bar live" data-env-bar="live" role="status">LIVE: real money</div>'
+INDIA = ZoneInfo("Asia/Kolkata")
 _SCRIPT = '<script src="/static/app.js" defer></script>'
 
 
@@ -47,13 +48,20 @@ def enrol(environment: Environment) -> str:
 <p><a href="/signin">Sign in instead</a></p>''', ' data-page="enrol"', script=True)
 
 
+def signed_in(environment: Environment, title: str, body: str, name: str, expires_at: datetime) -> str:
+    """A page that leaves by itself when the sign-in ends (static/app.js)."""
+    return page(environment, title, body, f' data-page="{name}" data-expires="{int(expires_at.timestamp())}"',
+                script=True)
+
+
 def home(environment: Environment, version: str, device: str, expires_at: datetime) -> str:
-    until = expires_at.astimezone(ZoneInfo("Asia/Kolkata"))
-    return page(environment, "Start", f'''<h1>optiondesk</h1>
+    until = expires_at.astimezone(INDIA)
+    return signed_in(environment, "Start", f'''<h1>optiondesk</h1>
 <dl><dt>Environment</dt><dd>{environment.name.upper()}</dd><dt>Version</dt><dd>{html.escape(version)}</dd>
 <dt>Signed in on</dt><dd>{html.escape(device)}</dd><dt>Until</dt><dd>{until:%d %b %Y, %H:%M} IST</dd></dl>
+<p><a class="button" href="/rules">Market rules</a></p>
 <button id="sign-out" type="button" class="quiet">Sign out</button>
-<p id="message" role="alert"></p>''', f' data-page="home" data-expires="{int(expires_at.timestamp())}"', script=True)
+<p id="message" role="alert"></p>''', "home", expires_at)
 
 
 def message(environment: Environment, title: str, text: str) -> str:

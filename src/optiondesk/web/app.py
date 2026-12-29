@@ -25,7 +25,7 @@ from optiondesk import env as _env
 from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
-from optiondesk.web import pages
+from optiondesk.web import pages, rules_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -245,5 +245,12 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     def home(request: Request) -> str:
         session = request.state.session
         return pages.home(environ, version, session.device, session.expires_at)
+
+    @app.get("/rules", response_class=HTMLResponse)
+    def market_rules(request: Request) -> Response:
+        today = passkeys.store.now().astimezone(pages.INDIA).date()
+        status, content = rules_page.body(request.query_params.get("date"), today)
+        return HTMLResponse(pages.signed_in(environ, "Market rules", content, "rules",
+                                            request.state.session.expires_at), status)
 
     return app

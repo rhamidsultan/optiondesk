@@ -25,7 +25,11 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   A note rounds STT and stamp duty to whole rupees; when and per what is to be learnt from the notes. Assumed for all of
   2023-2026 because the page gives no start date: brokerage of Rs 20 per order and per expired, exercised or assigned
   contract, GST, SEBI fee and stamp duty at today's rates. Sensex (BFO) has no rates yet and raises.
-- Next, NIFTY only: a page to look all of this up.
+- F-19 (#185): **Market rules** page (`/rules`, behind the sign-in): pick a day and see hours, the next six expiries, lot,
+  order limit, charges and the source of each. It says when the tables were last checked (`reference_data/checked.csv`,
+  move that date only after checking) and warns from 15 days later. The environment bar now stays on screen while a page
+  scrolls.
+- Next: price history (function 3).
 
 ## Phone access and sign-in (27 Dec 2026)
 - 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).

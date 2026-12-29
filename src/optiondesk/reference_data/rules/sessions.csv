@@ -1,12 +1,12 @@
 name,key,value,type,basis,valid_from,valid_to,traded_from,traded_to,source
-session_pre_open,NSE|CM,09:00,time,trade_date,2023-01-01,,,,NSE circular NSE/CMTR/72349 2026-01-16
-session_open,NSE|CM,09:15,time,trade_date,2023-01-01,,,,NSE circular NSE/CMTR/72349 2026-01-16
-session_close,NSE|CM,15:30,time,trade_date,2023-01-01,2026-08-02,,,NSE circular NSE/CMTR/72349 2026-01-16
+session_pre_open,NSE|CM,09:00,time,trade_date,2023-01-01,,,,NSE circular NSE/CMTR/72349 2026-01-16; start date assumed
+session_open,NSE|CM,09:15,time,trade_date,2023-01-01,,,,NSE circular NSE/CMTR/72349 2026-01-16; start date assumed
+session_close,NSE|CM,15:30,time,trade_date,2023-01-01,2026-08-02,,,NSE circular NSE/CMTR/72349 2026-01-16; start date assumed
 session_close,NSE|CM,15:15,time,trade_date,2026-08-03,,,,NSE circular NSE/CMTR/75479 as reported by Outlook Money https://www.outlookmoney.com/invest/nse-extended-fo-timings-and-new-closing-auction-session-rules-explained
 session_auction_open,NSE|CM,15:15,time,trade_date,2026-08-03,,,,NSE circular NSE/CMTR/75479 as reported by Outlook Money https://www.outlookmoney.com/invest/nse-extended-fo-timings-and-new-closing-auction-session-rules-explained
 session_auction_close,NSE|CM,15:35,time,trade_date,2026-08-03,,,,NSE circular NSE/CMTR/75479 as reported by Outlook Money https://www.outlookmoney.com/invest/nse-extended-fo-timings-and-new-closing-auction-session-rules-explained
-session_open,NSE|FO,09:15,time,trade_date,2023-01-01,,,,NSE circular NSE/FAOP/72352 2026-01-16
-session_close,NSE|FO,15:30,time,trade_date,2023-01-01,2026-08-02,,,NSE circular NSE/FAOP/72352 2026-01-16
+session_open,NSE|FO,09:15,time,trade_date,2023-01-01,,,,NSE circular NSE/FAOP/72352 2026-01-16; start date assumed
+session_close,NSE|FO,15:30,time,trade_date,2023-01-01,2026-08-02,,,NSE circular NSE/FAOP/72352 2026-01-16; start date assumed
 session_close,NSE|FO,15:40,time,trade_date,2026-08-03,,,,NSE circular NSE/FAOP/74467 2026-05-29
 square_off,zerodha|FO,15:26,time,trade_date,2026-10-22,,,,Zerodha support page Intraday auto square-off timings read 2026-10-22
 square_off,zerodha|CM,15:25,time,trade_date,2026-10-22,,,,Zerodha support page Intraday auto square-off timings read 2026-10-22

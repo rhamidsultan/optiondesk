@@ -1,5 +1,5 @@
 "use strict";
-// Passkey sign-in (PBI B-19). Binary fields travel as base64url text.
+// Passkey sign-in (PBI B-19) and the day picker of the rules page (F-19). Binary fields travel as base64url text.
 const page = document.body.dataset.page;
 const message = document.getElementById("message");
 const say = (text, waiting = false) => { message.textContent = text; message.classList.toggle("wait", waiting); };
@@ -78,8 +78,14 @@ if (page === "sign-in") {
   onTap("sign-in", signIn, "Signing in…");
 }
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
-if (page === "home") {
-  onTap("sign-out", signOut, "Signing out…");
+if (page === "home") onTap("sign-out", signOut, "Signing out…");
+if (page === "rules") {
+  document.getElementById("pick").addEventListener("submit", (e) => {
+    e.preventDefault();
+    location.assign("/rules?date=" + encodeURIComponent(document.getElementById("day").value));
+  });
+}
+if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between
   const check = () => { if (Date.now() / 1000 >= Number(document.body.dataset.expires)) location.replace("/signin#ended"); };
   setInterval(check, 15000);
