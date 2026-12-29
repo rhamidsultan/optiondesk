@@ -22,5 +22,14 @@ As the straddle researcher, I want each day's lot size, expiry, session and char
 - AC5 Given test data with Tue 10 Nov 2026 a holiday in F-03, When the nearest expiry at least min_dte days away is picked on Fri 6 and Mon 9 Nov, Then it is the 9 Nov contract from F-04; with min_dte 1 on 9 Nov it is the next expiry.
 - AC6 Given a leg open at the contract's own close on its expiry day, When the day ends, Then it settles at the store's settlement price with F-05's STT on exercised options, and the day is flagged "settled at expiry".
 
+## Notes
+What the stored prices are (functional-reviewer, 29 Dec 2026; `src/optiondesk/prices/store.py`):
+- A `missing` or `not known` day is skipped with that reason. A `thin` day is traded only if every gap lies after the exit time or
+  before the entry; otherwise it is skipped with the coverage reason (Claude, to confirm).
+- Coverage looks at the nearest expiry, six strikes on each side of the money. The run also checks the minutes of the strikes it
+  holds, and of its own expiry when `min_dte` is 1 or more.
+- A bar with volume 0 is no price. Bars outside the session are not read. Nothing is used before its `known_at`.
+- The run says which source each fill came from and counts days that mix sources.
+
 ## Test cases
 Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.

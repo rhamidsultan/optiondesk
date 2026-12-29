@@ -170,7 +170,8 @@ def test_the_month_shows_each_day_in_words_marks_and_colour(autumn):
                                   ("08", "known", "Sun 8 Nov 2026, not known", "?")):
         assert (f'<a href="/data?date=2026-11-{day}#day" class="d {css}" aria-label="{state}">{int(day)}'
                 f"<small>{mark}</small></a>") in body
-    assert "Missing: Thu 12 Nov 2026 Fri 13 Nov 2026" in text and "Not known: Sun 8 Nov 2026" in text
+    assert "Missing: 12, 13 Nov 2026" in text and "Not known: 8 Nov 2026" in text
+    assert '<a href="/data?date=2026-11-12#day" aria-label="Thu 12 Nov 2026">12,</a>' in body
     assert body.count('<th scope="col">') == 7  # the month has a Sunday session
     assert body.count('class="d closed"') == 30 - 20  # 8 weekend days without the Sunday, and the holidays
     assert '<a href="/data?date=2026-10-30">‹ October 2026</a>' in body
@@ -201,7 +202,7 @@ def test_a_report_of_an_older_check_is_named(autumn):
     assert "brought in and checked on Tue 1 Dec 2026, 21:40 IST." in page(autumn)[2]
     assert "older version" not in page(autumn)[2]
     report(autumn, D("2026-11-03"), basis="another")
-    assert "An older version of the check was used: run the import again." in page(autumn)[2]
+    assert "An older version of the check was used. On the Mac, run bash ~/Trading" in page(autumn)[2]
 
 
 @pytest.mark.parametrize("content", ["", "{", "[]", '{"coverage": {"spot": {"expected": 1}}}'])
@@ -209,6 +210,21 @@ def test_a_damaged_or_older_report_is_no_report(autumn, content):
     (autumn.root / "dq" / "NIFTY" / "2026-11-03.json").write_text(content)
     assert state(autumn, D("2026-11-03")) == ("missing", ["no_report"])
     assert "Tue 3 Nov 2026: missing Its prices are not here, or not checked yet" in page(autumn, "2026-11-03")[2]
+
+
+def test_a_day_whose_prices_changed_since_its_check_has_no_verdict(autumn):
+    """An import that was stopped, or is still running."""
+    assert state(autumn, D("2026-11-03")) == ("complete", [])
+    (autumn.root / "imports.json").write_text('{"units": {}, "to_check": ["2026-11-03", "2026-11-04"]}')
+    found = {str(d.date): (d.state, *d.reasons) for d in coverage(autumn, "NIFTY", D("2026-11-03"), D("2026-11-05"))}
+    assert found == {"2026-11-03": ("missing", "no_report"), "2026-11-04": ("missing", "no_report"),
+                     "2026-11-05": ("complete",)}
+    assert state(autumn, D("2026-11-03")) == ("missing", ["no_report"])
+
+
+def test_dates_name_their_month_once():
+    found = [D(d) for d in ("2025-10-30", "2025-10-31", "2026-10-31", "2026-11-02")]
+    assert re.sub("<.*?>", "", prices_page._dates(found)) == "30, 31 Oct 2025 31 Oct 2026 2 Nov 2026"
 
 
 def test_days_still_to_come_do_not_look_closed(autumn):
