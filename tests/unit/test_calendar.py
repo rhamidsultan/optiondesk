@@ -74,6 +74,24 @@ def test_times_across_7_december_2026():
     assert new.close_expiring is None
 
 
+def test_when_one_contract_stops(make):
+    def stop(expiry, day):
+        return cal.contract_close("NSE", D(expiry), D(day))
+
+    assert [stop("2026-12-29", d) for d in ("2026-12-04", "2026-12-28", "2026-12-29")] == [
+        T("15:40"), T("15:45"), T("15:30")]
+    assert stop("2027-01-05", "2026-12-29") == T("15:45") and stop("2026-12-01", "2026-12-01") == T("15:40")
+    with pytest.raises(ValueError, match="no longer exists"):
+        stop("2026-12-22", "2026-12-23")
+    with pytest.raises(cal.NotTradingDay):
+        stop("2026-12-29", "2026-12-25")
+    c = make(times=["session_open,TST|FO,09:15,time,trade_date,2025-01-01,,,,s",
+                    "session_close,TST|FO,15:45,time,trade_date,2025-01-01,,,,s"])
+    assert c.contract_close("TST", D("2025-03-04"), D("2025-03-03")) == T("15:45")
+    with pytest.raises(RuleMissing, match="close_expiring"):
+        c.contract_close("TST", D("2025-03-03"), D("2025-03-03"))
+
+
 def test_an_expiring_close_outside_the_session_is_refused(make):
     for close in ("09:15", "15:31"):
         c = make(times=["session_open,TST|FO,09:15,time,trade_date,2025-01-01,,,,s",

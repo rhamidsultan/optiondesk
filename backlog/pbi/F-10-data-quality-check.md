@@ -16,8 +16,8 @@ As a researcher, I want each day's data checked before I use it, with real marke
 so that a backtest never silently trades on bad prices.
 
 ## Acceptance criteria
-- AC1 Given a day's bars, When the check runs, Then it reports: missing minutes against the F-03 session for spot, futures and options within ATM±`settings.dq_strikes` (for an option, only minutes after its first trade that day); duplicate bars; prices ≤ 0; bars outside the session; and option closes below intrinsic value by more than `settings.dq_intrinsic_tol` (default ₹1).
-- AC2 Given a holiday, a special session, a halt listed in `reference/market_events.csv` (columns date, exchange, start, end, kind, source; created by this PBI, loaded through F-01), or the index frozen after 15:15 on or after 2026-08-03, When the check runs, Then those are labelled `market_event`, not `fault`.
+- AC1 Given a day's bars, When the check runs, Then it reports: missing minutes against the F-03 session (for a contract: `calendar.contract_close`, earlier on its expiry day) for spot, futures and options within ATM±`settings.dq_strikes` (for an option, only minutes after its first trade that day); duplicate bars; prices ≤ 0; bars outside the session; and option closes below intrinsic value by more than `settings.dq_intrinsic_tol` (default ₹1).
+- AC2 Given a holiday, a special session, a halt listed in `reference/market_events.csv` (columns date, exchange, start, end, kind, source; created by this PBI, loaded through F-01), or the index frozen in F-03's closing auction (from 15:15 between 2026-08-03 and 2026-12-04, from 15:30 since 2026-12-07), When the check runs, Then those are labelled `market_event`, not `fault`.
 - AC3 Given the check ends, When its report is written, Then each issue has day, instrument, kind, count and an example timestamp, saved as `dq/<date>.json`.
 - AC4 Given the same input, When the check runs twice, Then the report is byte-identical.
 

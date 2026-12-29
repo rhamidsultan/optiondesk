@@ -9,12 +9,13 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - F-03 (#3): `optiondesk.calendar`, NSE only: trading days 2023-2027, special sessions and session times. A year without a
   holiday list raises (2028 is not in yet). Muhurat on 29 Oct 2027 has no times yet: that day is a plain holiday until NSE gives them. Not confirmed, so they raise: cash-market times on 18 May 2024 and 8 Nov 2026.
   Rows still resting on a news or broker page, not an NSE circular: 22 Jan 2024, most special-session times and the closing
-  auction. Normal hours before 2026 cite a 2026 circular. Zerodha's square-off times start on 22 Oct 2026, when they were
-  read. BSE is not in yet (needed for Sensex), so #3 stays open for it. The days
+  auction. Normal hours before 2026 cite a 2026 circular. Zerodha's F&O square-off (15:26) starts on 3 Aug 2026 and the
+  one for shares (15:25) on 7 Dec 2026: from August to then it closed shares in the auction earlier. BSE is not in yet (needed for Sensex), so #3 stays open for it. The days
   are still to be compared with stored prices (price history, #8-#12).
 - 29 Dec 2026, F-03 corrected: NSE's times changed on **7 Dec 2026** and the first table missed it. F&O now trades to
   15:45, index contracts to 15:30 on their expiry day; the closing auction is 15:30-15:40 (was 15:15-15:35). Nothing had
-  used the wrong rows yet. When a rule is looked up, look for changes *after* the newest one found as well.
+  used the wrong rows yet. Anything that prices, fills or records a contract asks `calendar.contract_close`. Still to be
+  seen in recorded prices: on 8, 15, 22 and 29 Dec the expiring contract should stop at 15:30, the next at 15:45. When a rule is looked up, look for changes *after* the newest one found as well.
 - F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
   dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
   3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.

@@ -18,7 +18,7 @@ so that no backtest or session trades on a closed day or outside the hours that 
 ## Acceptance criteria
 - AC1 Given a date and exchange (NSE or BSE), When `calendar.is_trading(ex, d)` is called, Then it is false on weekends, on that year's holidays and on mock-session dates, and true on dates in the special-session table of kinds `budget`, `muhurat` and `other`.
 - AC2 Given a trading day, When `calendar.session(ex, seg, d)` is called with `seg` CM or FO, Then it returns pre-open, open, close and any closing-auction window valid that day, each from a dated row.
-- AC3 Given 2026-08-03 or later, When the sessions are read, Then CM shows the closing auction 15:15–15:35 with the index frozen from 15:15, and FO closes at 15:40. On 2026-07-31 neither is present.
+- AC3 Given 2026-08-03 or later, When the sessions are read, Then CM shows the closing auction 15:15–15:35 with the index frozen from 15:15, and FO closes at 15:40. On 2026-07-31 neither is present. From 2026-12-07 the auction is 15:30–15:40 with the index frozen from 15:30, FO closes at 15:45, and an index contract stops at 15:30 on its expiry day.
 - AC4 Given a date and segment, When `square_off("zerodha", seg, d)` is called, Then it returns the dated table value with its source, or raises `RuleMissing`.
 - AC5 Given a year with no holiday list, When any lookup for that year runs, Then it raises `RuleMissing`, not "trading day".
 
