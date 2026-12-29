@@ -69,6 +69,7 @@ def test_every_kind_of_truedata_file_lands_with_its_source(incoming, store):
 @pytest.mark.tc("TC-F-09a-2")
 def test_the_same_files_again_change_nothing(incoming, store):
     importer.run(incoming, store, NOW, quiet)
+    importer.settled(store)
     before = contents(store)
     said = []
     assert importer.run(incoming, store, NOW + timedelta(days=1), said.append) == set()
@@ -78,10 +79,13 @@ def test_the_same_files_again_change_nothing(incoming, store):
 @pytest.mark.req("DATA-03")
 def test_a_file_that_grew_is_imported_again_and_only_that_part(incoming, store):
     importer.run(incoming, store, NOW, quiet)
+    importer.settled(store)
     folder = incoming / "truedata" / "options" / "NIFTY" / "2026-01-27"
     raw(folder / "23500CE.csv.gz", HEAD, minutes("2026-01-22", 4, 100) + minutes("2026-01-27", 5, 5))
     said = []
-    assert importer.run(incoming, store, NOW, said.append) == {date(2026, 1, 22), date(2026, 1, 27)}
+    changed = importer.run(incoming, store, NOW, said.append)
+    assert changed == {date(2026, 1, 22), date(2026, 1, 23), date(2026, 1, 27)}
+    assert store.days("options", "NIFTY") == [date(2024, 10, 15), date(2026, 1, 22), date(2026, 1, 27)]  # 23 is gone
     assert len(said) == 2 and "2026-01-27" in said[1]
     assert len(store.read(CALL, date(2026, 1, 22), date(2026, 1, 22)).bars) == 4  # as the file says now
 
@@ -106,7 +110,22 @@ def test_twenty_samples_of_each_kind_are_compared_with_the_raw_files(incoming, s
     other = Store(store.root.with_name("other"))
     with pytest.raises(importer.ImportFailed, match="the file has"):
         importer.run(incoming, other, NOW, quiet)
-    assert importer.read_log(other) == {"units": {}}  # so the next run tries it again
+    assert importer.read_log(other)["units"] == {}  # so the next run tries it again
+
+
+@pytest.mark.req("DATA-03")
+def test_an_import_stopped_half_way_remembers_the_days_it_changed(incoming, store):
+    importer.run(incoming, store, NOW, quiet)
+    importer.settled(store)
+    under, options = incoming / "truedata" / "underlying", incoming / "truedata" / "options" / "NIFTY"
+    raw(under / "NIFTY_50_1min.csv.gz", HEAD, minutes("2024-10-15", 2, 25_000) + minutes("2026-01-22", 3, 23_500))
+    broken = raw(options / "2026-01-27" / "23500PE.csv.gz", HEAD, ["2026-01-22 09:15:00,1,1,1,abc,0,0"])
+    with pytest.raises(importer.ImportFailed):
+        importer.run(incoming, store, NOW, quiet)
+    raw(broken, HEAD, minutes("2026-01-22", 5, 80))
+    assert date(2024, 10, 15) in importer.run(incoming, store, NOW, quiet)
+    importer.settled(store)
+    assert importer.run(incoming, store, NOW, quiet) == set()
 
 
 @pytest.mark.req("DATA-01")
@@ -115,6 +134,8 @@ def test_twenty_samples_of_each_kind_are_compared_with_the_raw_files(incoming, s
     ("23600CE.csv.gz", "time,price", ["2026-01-22 09:15:00,5"], "unexpected columns"),
     ("23600CE.csv.gz", HEAD, ["2026-01-22 09:15:00,abc,1,1,1,0,0"], "23600CE"),
     ("23600CE.csv.gz", HEAD, ["2026-01-22 09:15:00,1,1"], "23600CE"),
+    ("23600CE.csv.gz", HEAD, ["2026-01-22 09:15:00,1,1,1,,0,0"], "without a price"),
+    ("23600CE.csv.gz", HEAD, ["2026-01-22 09:15:00,1,nan,1,1,0,0"], "without a price"),
 ])
 def test_a_file_that_cannot_be_read_stops_the_import(incoming, store, name, header, rows, message):
     raw(incoming / "truedata" / "options" / "NIFTY" / "2026-01-27" / name, header, rows)

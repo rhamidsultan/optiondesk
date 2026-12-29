@@ -8,6 +8,9 @@
 They are read in units (a file, or one expiry's folder). A unit whose content was imported before is skipped, known by
 its hash in `<store>/imports.json`. After each unit SAMPLES bars per kind of file are drawn and looked up again, reading
 the raw file with other code; a difference stops the import, and that unit is not marked as imported.
+
+The days a unit is about to change are noted in the log before anything is written, and stay there until `settled` is
+called: whoever checks the days learns of them even if this import was stopped half way.
 """
 from __future__ import annotations
 
@@ -107,6 +110,13 @@ def read_log(store: Store) -> dict[str, Any]:
     return out
 
 
+def settled(store: Store) -> None:
+    """The days that changed have been looked at."""
+    log = read_log(store)
+    if log.pop("to_check", None) is not None:
+        write_json(log_path(store), log)
+
+
 def write_json(path: Path, value: Any) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}")
     temporary.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n")
@@ -150,6 +160,10 @@ def _load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
             SELECT expiry, strike, "right", {unit.time_column} AT TIME ZONE 'Asia/Kolkata', {values}, '{unit.source}'
             FROM read_csv([{', '.join(quoted(p) for p in paths)}], header = true, delim = ',', filename = true,
                           columns = {{{types}}}) JOIN names USING (filename)""")
+    empty = con.execute("SELECT count(*), min(start) FROM new_bars WHERE NOT isfinite(open + high + low + close) "
+                        "OR open + high + low + close IS NULL").fetchall()[0]
+    if empty[0]:
+        raise ImportFailed(f"{unit.key}: {empty[0]} bars without a price, the first at {empty[1]:%Y-%m-%d %H:%M}")
 
 
 def _raw_bars(unit: Unit, path: Path) -> list[Bar]:
@@ -157,10 +171,13 @@ def _raw_bars(unit: Unit, path: Path) -> list[Bar]:
     def whole(row: dict[str, str], name: str) -> int | None:
         return round(float(row[name])) if row.get(name) else None
 
-    with _open(path) as f:
-        return [Bar(datetime.fromisoformat(r[unit.time_column]).replace(tzinfo=INDIA), float(r["open"]),
-                    float(r["high"]), float(r["low"]), float(r["close"]), whole(r, "volume"), whole(r, "oi"),
-                    unit.source) for r in csv.DictReader(f)]
+    try:
+        with _open(path) as f:
+            return [Bar(datetime.fromisoformat(r[unit.time_column]).replace(tzinfo=INDIA), float(r["open"]),
+                        float(r["high"]), float(r["low"]), float(r["close"]), whole(r, "volume"), whole(r, "oi"),
+                        unit.source) for r in csv.DictReader(f)]
+    except ValueError as e:
+        raise ImportFailed(f"{path}: {e}") from e
 
 
 def compare(store: Store, unit: Unit, count: int, draw: random.Random) -> int:
@@ -190,28 +207,46 @@ def _share(all_units: Sequence[Unit]) -> dict[str, int]:
     return out
 
 
+def _forget(store: Store, unit: Unit, written: Sequence[Path]) -> set[date]:
+    """Remove the files of days that the unit's raw files no longer have; those days."""
+    segment, underlying = unit.place
+    first = next(iter(unit.files.values()))
+    name = f"{f'{first.expiry}.' if first.expiry else ''}{unit.source}.parquet"
+    gone = set(store.folder(segment, underlying).glob(f"*/*/*/{name}")) - set(written)
+    for path in gone:
+        path.unlink()
+    return {date.fromisoformat(p.parent.name) for p in gone}
+
+
 def run(incoming: Path, store: Store, now: datetime, say: Say = print) -> set[date]:
-    """Import what is new; the days that changed."""
+    """Import what is new; every day that changed since `settled` was last called."""
     log = read_log(store)
     new = [(u, h) for u in units(incoming) if log["units"].get(u.key, {}).get("sha256") != (h := fingerprint(u))]
     say(f"{len(new)} new or changed parts to import")
-    share, changed = _share([u for u, _ in new]), set()
+    share, changed = _share([u for u, _ in new]), {date.fromisoformat(d) for d in log.get("to_check", [])}
+
+    def note(days: set[date]) -> None:
+        nonlocal changed
+        changed |= days
+        log["to_check"] = sorted(map(str, changed))
+        write_json(log_path(store), log)
+
+    store.root.mkdir(parents=True, exist_ok=True)
     for number, (unit, digest) in enumerate(new, 1):
         with store.connect() as con:
             try:
                 _load(con, unit)
+                note({d for (d,) in con.execute("SELECT DISTINCT CAST(start AS DATE) FROM new_bars").fetchall()})
                 written = store.put(con, *unit.place, whole=True)
             except (duckdb.Error, StoreError) as e:
                 raise ImportFailed(f"{unit.key}: {e}") from e
             found = con.execute("SELECT count(*), CAST(min(start) AS DATE), CAST(max(start) AS DATE) FROM new_bars")
             rows, first, last = found.fetchall()[0]
+        note(_forget(store, unit, written))
         compared = compare(store, unit, share[unit.key], random.Random(f"{SEED} {unit.key}"))
-        days = {date.fromisoformat(p.parent.name) for p in written}
-        changed |= days
         log["units"][unit.key] = {"sha256": digest, "source": unit.source, "files": len(unit.files), "bars": rows,
                                   "first_day": str(first), "last_day": str(last), "samples_compared": compared,
                                   "imported_at": now.isoformat(timespec="seconds")}
-        store.root.mkdir(parents=True, exist_ok=True)
         write_json(log_path(store), log)
         say(f"{number}/{len(new)} {unit.key}: {rows:,} bars of {len(unit.files)} files, {first} to {last}")
     return changed
