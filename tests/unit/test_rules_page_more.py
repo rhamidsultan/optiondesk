@@ -336,7 +336,8 @@ def test_a_repeated_or_misspelt_date_never_mixes_days(phone):
 @pytest.mark.parametrize("method", ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"])
 def test_other_methods_show_no_rule(w, phone, method):  # noqa: F811
     r = phone.request(method, "/rules")
-    assert r.status_code == 405 and "₹" not in r.text
+    # newer FastAPI versions answer HEAD, with the headers only
+    assert r.status_code == 405 and "₹" not in r.text or method == "HEAD" and (r.status_code, r.text) == (200, "")
     for origin, code in ((ORIGIN, 303), (None, 303 if method == "HEAD" else 403)):
         r = w.browser(origin=origin).request(method, "/rules")
         assert r.status_code == code and "Market rules" not in r.text and "₹" not in r.text
