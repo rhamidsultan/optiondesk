@@ -93,8 +93,11 @@ class Spec:
     def __post_init__(self) -> None:
         for f in fields(self):
             _check(f.name, getattr(self, f.name))
-        if not self.entry_time < self.last_entry_time <= self.exit_time:
-            raise SpecError("entry_time must be before last_entry_time, and that not after exit_time")
+        first, last, end = (f"{t:%H:%M}" for t in (self.entry_time, self.last_entry_time, self.exit_time))
+        if first >= last:
+            raise SpecError(f"entry_time ({first}) must be before last_entry_time ({last})")
+        if last > end:
+            raise SpecError(f"last_entry_time ({last}) must not be after exit_time ({end})")
         if self.vix_min >= self.vix_max:
             raise SpecError("vix_min must be below vix_max")
 
@@ -155,6 +158,14 @@ def load(text: str) -> Spec:
     if unknown:
         raise SpecError(f"{', '.join(unknown)}: there is no such setting")
     return Spec(**{k: _READ.get(FIELDS[k].kind, lambda _, v: v)(k, v) for k, v in values.items()})
+
+
+def check_for_trading(spec: Spec, most_lots: int) -> None:
+    """Raises SpecError unless the spec may run on paper or live; any other is for research only (B-03, #26)."""
+    if not (spec.leg_stop_pct > 0 and spec.day_stop > 0):
+        raise SpecError("A leg stop and a day loss limit are required for paper and live")
+    if spec.lots > most_lots:
+        raise SpecError(f"lots ({spec.lots}) must not be more than {most_lots} on paper and live")
 
 
 def read(path: Path) -> Spec:

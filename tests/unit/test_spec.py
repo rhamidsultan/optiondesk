@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from optiondesk import spec
+from optiondesk import settings, spec
 from optiondesk.spec import FIELDS, Spec, SpecError, load
 
 ROOT = Path(__file__).parents[2]
@@ -61,8 +61,8 @@ def test_a_stop_or_target_says_who_watches_it_and_on_what():
     ({"entry_time": "9:20"}, "entry_time must be a time like 09:20"),
     ({"entry_time": 920}, "entry_time must be a time"),
     ({"entry_time": "24:00"}, "entry_time must be a time"), ({"underlying": "nifty"}, "underlying must be the name"),
-    ({"entry_time": "14:00"}, "entry_time must be before last_entry_time"),
-    ({"last_entry_time": "15:16"}, "entry_time must be before last_entry_time, and that not after exit_time"),
+    ({"entry_time": "14:00"}, "entry_time (14:00) must be before last_entry_time (14:00)"),
+    ({"last_entry_time": "15:16"}, "last_entry_time (15:16) must not be after exit_time (15:15)"),
     ({"vix_min": 25}, "vix_min must be below vix_max"),
     ({"reentry_drop_pct": 96}, "reentry_drop_pct must be from 0 to 95"),
 ])
@@ -91,3 +91,22 @@ def test_a_spec_made_in_code_is_checked_too(wrong):
 def test_only_one_module_reads_spec_files():
     others = [p for p in (ROOT / "src").rglob("*.py") if p != Path(spec.__file__)]
     assert others and not [str(p) for p in others if ".spec.json" in p.read_text() or spec.STRATEGY in p.read_text()]
+
+
+@pytest.mark.req("STR-03")
+@pytest.mark.tc("TC-B-03-1", "TC-B-03-3")
+@pytest.mark.parametrize("change, says", [
+    ({}, "A leg stop and a day loss limit are required for paper and live"),
+    ({"day_stop": 4000, "lots": 6}, r"lots \(6\) must not be more than 5 on paper and live")])
+def test_what_may_not_run_on_paper_or_live(change, says):
+    chosen = load(text(**change))  # for research it is allowed
+    with pytest.raises(SpecError, match=says):
+        spec.check_for_trading(chosen, 5)
+
+
+@pytest.mark.req("STR-03")
+@pytest.mark.tc("TC-B-03-1")
+def test_what_may_run_on_paper():
+    spec.check_for_trading(load(text(day_stop=4000)), settings.trading().most_lots)
+    with pytest.raises(settings.SettingsError):
+        settings.Trading(0)

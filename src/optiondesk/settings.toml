@@ -45,3 +45,7 @@ stop_limit_pct = 3.0
 entry_wait_minutes = 5
 # A day in which an option that was sold had no price for more minutes than this is left out: its stop could not be seen.
 most_unseen_minutes = 5
+
+[trading]
+# Paper and live only: most lots of one leg in a session. Chosen low on purpose; the owner's own sessions sell one lot.
+most_lots = 5

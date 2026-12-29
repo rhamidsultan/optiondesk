@@ -81,6 +81,16 @@ class Fills:
                 raise SettingsError(f"fills.{f.name} must be a number, 0 or more")
 
 
+@dataclass(frozen=True)
+class Trading:
+    """What a session on paper or live may do at most."""
+    most_lots: int
+
+    def __post_init__(self) -> None:
+        if type(self.most_lots) is not int or self.most_lots < 1:
+            raise SettingsError("trading.most_lots must be a whole number, 1 or more")
+
+
 def _section[T](path: Path, name: str, kind: type[T], parse_float: Callable[[str], Any] = float) -> T:
     with path.open("rb") as f:
         values: dict[str, Any] = tomllib.load(f, parse_float=parse_float).get(name, {})
@@ -106,6 +116,11 @@ def load_fills(path: Path = FILE) -> Fills:
 @lru_cache(maxsize=1)
 def fills() -> Fills:
     return load_fills()
+
+
+@lru_cache(maxsize=1)
+def trading() -> Trading:
+    return _section(FILE, "trading", Trading)
 
 
 @lru_cache(maxsize=1)

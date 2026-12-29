@@ -7,6 +7,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   `docs/STRATEGY.md` with its unit and limits, anything else refused by name. It has the two rules Hamid gave his live straddle on
   28 Dec, off by default: the stop counted from the leg's lowest price, and the re-entry a set % below the high since the stop.
   Nothing trades on it yet.
+- B-03 (#26): a spec without a day loss limit, or with more than 5 lots a leg, is for research only; paper and live will refuse it.
 - B-06 (#29): `optiondesk.backtest.leg` and `.cycle` are the straddle's rules inside a minute: open, nearer extreme, other extreme,
   close; a stop at its level plus slippage, or at the price it jumped to; stops before re-entries; the other leg's stop to cost
   from the next minute on. What is a guess is counted. The slippages in `settings.toml` are provisional.

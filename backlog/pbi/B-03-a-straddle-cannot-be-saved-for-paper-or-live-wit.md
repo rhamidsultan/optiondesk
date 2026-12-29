@@ -22,4 +22,11 @@ As the straddle trader, I want saving for paper or live refused without a leg st
 - AC4 Given a research-only save, When it has no stop, Then it is allowed and labelled "research only".
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit.
+- TC-B-03-1 (AC1, AC4, unit) Without a day loss limit a spec is good for research and refused for paper and live, in the words of AC1.
+- TC-B-01-3 (AC2, unit) Times in the wrong order are refused; the message names both settings and both times.
+- TC-B-03-3 (AC3, unit) More lots than the limit are refused, naming it.
+
+## Decided when built (30 Dec 2026)
+- `spec.check_for_trading`; the start of a paper session asks it (P-03, #90). A spec's leg stop can never be 0 (at least 1%).
+- The limit is 5 lots a leg (`[trading] most_lots` in `settings.toml`, Claude's choice, on the low side) until the risk layer (B-12, L-35).
+- The label "research only" comes with the start button on a backtest's page (P-03).
