@@ -55,10 +55,10 @@ FIELDS: dict[str, Field] = {
     "reentries": Field("Times a stopped leg is sold again", "per leg a day", int, 0, 20),
     "reentry_drop_pct": Field("Sell it again this much below its high since the stop; 0 = at its first sold price",
                               "%", float, 0, 95),
-    "day_stop": Field("Close for the day at this loss; 0 = off", "net rupees", float, 0, 1e9, APP, "net rupees"),
-    "day_target": Field("Close for the day at this profit; 0 = off", "net rupees", float, 0, 1e9, APP, "net rupees"),
+    "day_stop": Field("Close for the day at this loss; 0 = off", "net rupees", float, 0, 1e7, APP, "net rupees"),
+    "day_target": Field("Close for the day at this profit; 0 = off", "net rupees", float, 0, 1e7, APP, "net rupees"),
     "vix_min": Field("Trade only if India VIX is at least", "VIX points", float, 0, 100),
-    "vix_max": Field("and at most", "VIX points", float, 0, 100),
+    "vix_max": Field("Trade only if India VIX is at most", "VIX points", float, 0, 100),
     "vix_jump_pct": Field("Skip the day if VIX rose more than this since yesterday's close; 0 = off", "%", float,
                           0, 100),
     "max_gap_pct": Field("Skip the day if NIFTY opened further than this from yesterday's close; 0 = off", "%", float,
@@ -114,11 +114,15 @@ def _check(name: str, value: Any) -> None:
     if isinstance(value, bool):
         return
     if isinstance(value, int | float) and not (math.isfinite(value) and f.least <= value <= f.most):
-        raise SpecError(f"{name} must be from {f.least:g} to {f.most:g} ({f.unit}), not {value!r}")
+        raise SpecError(f"{name} must be from {_plain(f.least)} to {_plain(f.most)} ({f.unit}), not {value!r}")
     if isinstance(value, str) and not re.fullmatch(r"[A-Z][A-Z0-9]*", value):
         raise SpecError(f"{name} must be the name of an index, like NIFTY, not {value!r}")
     if isinstance(value, time) and (value.second or value.microsecond or value.tzinfo):
         raise SpecError(f"{name} must be a whole minute in India time, like 09:20")
+
+
+def _plain(limit: float) -> str:
+    return f"{limit:,.0f}" if limit == int(limit) else f"{limit:g}"
 
 
 _KINDS = {int: "a whole number", float: "a number", bool: "true or false", time: "a time like 09:20", str: "text"}

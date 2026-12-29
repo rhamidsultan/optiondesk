@@ -19,7 +19,7 @@ import psycopg
 from optiondesk import settings
 from optiondesk.backtest.engine import Backtest
 from optiondesk.backtest.recheck import differences
-from optiondesk.backtest.runs import DONE, FAILED, Run, Runs, price_version
+from optiondesk.backtest.runs import DIFFERENT, DONE, FAILED, Run, Runs, price_version
 from optiondesk.build import build_info
 from optiondesk.prices.store import Store
 from optiondesk.rules import RuleMissing
@@ -50,7 +50,7 @@ def work(runs: Runs, store: Store, run: Run, build: tuple[str, str] | None = Non
         if price_version(store) != prices:
             return  # prices came in meanwhile: `take` gives this run again, from its first day
         bad = sorted({d.day for d in wrong})
-        note = f"{looked - len(bad)} of {looked}" + (f"; different: {', '.join(bad)}" if bad else "")
+        note = f"{looked - len(bad)} of {looked}" + (DIFFERENT + ", ".join(bad) if bad else "")
         runs.end(run.id, DONE, note)
     except (RuleMissing, SpecError) as e:
         runs.end(run.id, FAILED, str(e))

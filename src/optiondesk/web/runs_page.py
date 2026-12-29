@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import date, datetime, time
 from typing import Any
 
-from optiondesk.backtest.engine import TRADED, Day
+from optiondesk.backtest.engine import TRADED, Backtest, Day
 from optiondesk.backtest.results import Figures, Group, figures
 from optiondesk.backtest.runs import (
     DONE,
@@ -27,61 +27,34 @@ from optiondesk.prices.coverage import COMPLETE, MISSING, THIN, coverage
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.reference import parse_date
-from optiondesk.spec import FIELDS, STRATEGY, Spec, SpecError, load
+from optiondesk.rules import RuleMissing
+from optiondesk.spec import STRATEGY, Spec, SpecError, load
+from optiondesk.web import spec_view
 from optiondesk.web.prices_page import NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import WIDTH, Panel, signed
 
 INDEX = "NIFTY"
+FEW_DAYS = 60  # with fewer the yearly figures are mostly luck
 LIST = '<nav><a href="/">‹ Start</a></nav><h1>Backtests</h1>'
 ONE = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Backtest</h1>'
-FIXED = ("underlying",)  # NIFTY only until it is live
 CHANGED = "The prices or the app changed since this backtest was made."
 STATES = {WAITING: "waits", RUNNING: "running", DONE: "done", FAILED: "failed", STOPPED: "stopped"}
-
-
-def shown(value: object) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    return f"{value:%H:%M}" if isinstance(value, time) else f"{value:g}" if isinstance(value, float) else str(value)
 
 
 def _span(run: Run) -> str:
     return f"{day_text(run.first)[4:]} to {day_text(run.last)[4:]}"
 
 
-def _changed(spec: Spec) -> list[str]:
-    """The settings that are not the usual ones, in words."""
-    usual = Spec()
-    return [f"{f.label}: {shown(getattr(spec, name))} (usually {shown(getattr(usual, name))})"
-            for name, f in FIELDS.items() if getattr(spec, name) != getattr(usual, name)]
-
-
 # --- the list, and asking for a run
 
-def _input(name: str, value: object) -> str:
-    f, extra = FIELDS[name], f'id="{name}" data-setting="{name}"'
-    if f.kind is bool:
-        options = "".join(f"<option{' selected' if shown(value) == o else ''}>{o}</option>" for o in ("yes", "no"))
-        return f'<select {extra} data-kind="bool">{options}</select>'
-    if f.kind is time:
-        return f'<input {extra} data-kind="time" type="time" required value="{shown(value)}">'
-    return (f'<input {extra} data-kind="number" type="number" inputmode="decimal" step="any" required '
-            f'value="{shown(value)}">')
-
-
 def _form(stored: list[date]) -> str:
-    spec = Spec()
-    plain = ("name", "yes or no", "HH:MM, India time")
-    fields = "".join(
-        f'<div><label for="{name}">{f.label}{"" if f.unit in plain else f" <small>{f.unit}</small>"}</label>'
-        f"{_input(name, getattr(spec, name))}</div>" for name, f in FIELDS.items() if name not in FIXED)
     limits = f'min="{stored[0]}" max="{stored[-1]}" required'
     return (f'<h2>New backtest</h2><form id="ask" class="pick two" novalidate><div><label for="from">From</label>'
             f'<input id="from" type="date" {limits} value="{stored[0]}"></div><div><label for="to">To</label>'
             f'<input id="to" type="date" {limits} value="{stored[-1]}"></div>'
-            f'<details class="wide-cell"><summary>Settings</summary><div class="settings">{fields}</div></details>'
-            '<button type="submit">Start</button></form><p id="message" role="alert"></p>')
+            f'<details class="wide-cell"><summary>Settings</summary>{spec_view.form(Spec())}</details>'
+            '<button type="submit">Start backtest</button></form><p id="message" role="alert"></p>')
 
 
 def _line(run: Run) -> str:
@@ -89,7 +62,9 @@ def _line(run: Run) -> str:
     if run.state == RUNNING:
         state = f"day {number(run.days_done)} of {number(run.days_all or 0)}"
     result = signed(run.net) if run.state == DONE else state
-    changes = len(_changed(run.spec))
+    if run.state == DONE and run.second[1]:
+        result += "<small>do not trust</small>"
+    changes = len(spec_view.changed(run.spec))
     what = "the usual settings" if not changes else f"{changes} setting{'s' if changes != 1 else ''} changed"
     return (f'<a href="/runs?id={run.id}"><span>{_span(run)}<small>{what}, asked {_moment(run.asked_at)}</small></span>'
             f"<strong>{result}</strong></a>")
@@ -97,7 +72,7 @@ def _line(run: Run) -> str:
 
 def _moment(at: datetime) -> str:
     local = at.astimezone(INDIA)
-    return f"{day_text(local.date(), year=False)}, {local:%H:%M}"
+    return f"{day_text(local.date(), year=False)}, {local:%H:%M} IST"
 
 
 def _list(store: Store | None, runs: Runs) -> str:
@@ -125,14 +100,16 @@ def _progress(run: Run, ahead: int) -> str:
                 f'<progress id="bar" max="{total}" value="{run.days_done}" aria-label="Days done"></progress></p>'
                 f"{_stop()}")
     if run.state == FAILED:
-        return f'<p class="warn"><strong>It stopped with a fault:</strong> {html.escape(run.note)}</p>'
+        return ('<p class="warn"><strong>This backtest could not be finished.</strong> Start it again. If it fails '
+                f'again, tell Claude what it says here:<small>{html.escape(run.note)}</small></p>')
     if run.state == STOPPED:
         return f'<p class="status"><strong>You stopped it</strong> after {_counted(run.days_done, 'day', 'days')}.</p>'
     return ""
 
 
 def _stop() -> str:
-    return '<button id="stop" type="button" class="quiet">Stop it</button>'
+    return ('<button id="stop" type="button" class="quiet">Stop this backtest</button>'
+            '<p class="small">It cannot go on afterwards; the days that are done stay.</p>')
 
 
 def _numbers(f: Figures) -> str:
@@ -156,7 +133,9 @@ def _numbers(f: Figures) -> str:
                  ("Worst day", signed(f.worst[1]) + small(day_text(f.worst[0]))),
                  ("Stops", number(f.stops)),
                  ("Sold again", _counted(f.reentries, "time", "times") + small(f"these made {signed(f.reentered)}"))]
-        if f.sortino is not None and f.calmar is not None:
+        if f.traded < FEW_DAYS:
+            rows.append(("Sortino, Calmar", "not yet" + small(f"they say nothing before {FEW_DAYS} traded days")))
+        elif f.sortino is not None and f.calmar is not None:
             rows.append(("Sortino, Calmar", f"{f.sortino:.2f}, {f.calmar:.2f}"
                                             f"{small('a year set against its losing days and its deepest fall')}"))
     return '<dl class="rows">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in rows) + "</dl>"
@@ -169,10 +148,11 @@ def _chart(f: Figures) -> str:
     values = [v for _, v in points]
     low, high = min(0.0, *values), max(0.0, *values)
     room = max(high - low, 1) * 0.06
-    panel = Panel(points[0][0], points[-1][0], low - room, high + room, 230, 10)
+    panel = Panel(points[0][0], points[-1][0], low - room, high + room, 230, 10, WIDTH - 78)
     zero = panel.y(0)
     line = "L".join(f"{panel.x(at)},{panel.y(v)}" for at, v in points)
-    body = (panel.frame(False) + f'<line class="limit" x1="0" x2="{panel.x(points[-1][0])}" y1="{zero}" y2="{zero}"/>'
+    body = (panel.frame(False, _short_rupees)
+            + f'<line class="limit" x1="0" x2="{panel.x(points[-1][0])}" y1="{zero}" y2="{zero}"/>'
             f'<path class="line both" d="M{line}"/><text x="0" y="250">{_short(f.running[0][0])}</text>'
             f'<text x="{panel.x(points[-1][0])}" y="250" text-anchor="end">{_short(f.running[-1][0])}</text>')
     nets = [f.running[0][1]] + [b - a for (_, a), (_, b) in zip(f.running, f.running[1:], strict=False)]
@@ -184,6 +164,15 @@ def _chart(f: Figures) -> str:
             'role="status">Touch the chart, or use the arrow keys, to see a day.</p>'
             f'<svg viewBox="0 0 {WIDTH} 256" role="img" aria-label="Running total in rupees">{body}'
             f'<line class="cross" x1="0" x2="0" y1="10" y2="230"/></svg></figure>')
+
+
+def _short_rupees(value: float) -> str:
+    """For the axis: −₹50,000, −₹7.5 lakh, ₹1.2 crore."""
+    size, sign = abs(value), "−" if value < 0 else ""
+    for unit, name in ((1e7, "crore"), (1e5, "lakh")):
+        if size >= unit:
+            return f"{sign}₹{size / unit:g} {name}"
+    return f"{sign}₹{number(round(size))}" if size == round(size) else f"{sign}₹{size:g}"
 
 
 def _counted(count: int, one: str, more: str) -> str:
@@ -229,8 +218,11 @@ def _days(run: Run, days: list[Day]) -> str:
 
 
 def _doubts(run: Run, f: Figures, store: Store | None) -> str:
-    sure = f"A second calculation of a sample of days: {html.escape(run.note)} agree."
-    out = [sure if ";" not in run.note else f"<strong>{sure} Do not trust this result.</strong>",
+    second = "A second calculation was not made, because the backtest did not reach its end."
+    if run.state == DONE:
+        looked, different = run.second
+        second = f"A second calculation agrees on {number(looked - len(different))} of {number(looked)} days looked at."
+    out = [second,
            f"On {number(f.guesses)} of {number(f.traded)} days the order of prices inside a minute decided something. "
            "That order is a guess, taken so that it does not flatter the result.",
            "Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost more.",
@@ -245,26 +237,35 @@ def _doubts(run: Run, f: Figures, store: Store | None) -> str:
     return "<h2>How sure is this</h2><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
 
 
+def _disputed(run: Run) -> str:
+    if run.state != DONE or not run.second[1]:
+        return ""
+    looked, different = run.second
+    which = ", ".join(_short(d) for d in different[:5]) + (" and more" if len(different) > 5 else "")
+    return (f'<p class="warn"><strong>Do not trust this result.</strong> A second calculation comes to something else '
+            f"on {number(len(different))} of {_counted(looked, 'day', 'days')}: {which}. Tell Claude.</p>")
+
+
 def _one(runs: Runs, run: Run, store: Store | None) -> str:
-    changed = _changed(run.spec)
+    changed = spec_view.changed(run.spec)
     what = ("<p>With the usual settings.</p>" if not changed else
             "<p>Changed settings:</p><ul>" + "".join(f"<li>{c}</li>" for c in changed) + "</ul>")
-    head = f'<h2 class="day" id="result">{_span(run)}{f": {signed(run.net)}" if run.state == DONE else ""}</h2>{what}'
-    out = f"{ONE}{head}{_progress(run, runs.ahead(run.id))}"
+    head = (f'<h2 class="day" id="result">{_span(run)}{f": {signed(run.net)}" if run.state == DONE else ""}</h2>'
+            f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
+    out = f"{ONE}{head}{_disputed(run)}{_progress(run, runs.ahead(run.id))}"
     if run.state == DONE and store and outdated(run, store):
         out += f'<p class="status">{CHANGED} A new backtest may come out differently.</p>'
     days = runs.days(run.id) if run.state in (DONE, STOPPED, FAILED) else []
     if days:
         f = figures(days)
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
-        sure = _doubts(run, f, store) if run.state == DONE else ""
-        out += f"{part}{_numbers(f)}{_chart(f)}{sure}{_tables(f)}{_days(run, days)}"
+        out += f"{part}{_numbers(f)}{_chart(f)}{_doubts(run, f, store)}{_tables(f)}{_days(run, days)}"
     if run.state not in (WAITING, RUNNING):
         out += '<button id="delete" type="button" class="quiet">Delete this backtest</button>'
     out += f'<p id="message" role="alert" data-run="{run.id}"></p>'
     if run.ended_at and run.started_at:
         seconds = round((run.ended_at - run.started_at).total_seconds())
-        out += (f'<p class="small under">Asked {_moment(run.asked_at)} IST, took {seconds // 60} min {seconds % 60} s, '
+        out += (f'<p class="small under">Asked {_moment(run.asked_at)}, took {seconds // 60} min {seconds % 60} s, '
                 f"version {html.escape(run.version)}.</p>")
     return out
 
@@ -298,20 +299,18 @@ def ask(store: Store | None, runs: Runs, data: dict[str, Any], version: str, com
     if first < stored[0] or last > stored[-1]:
         raise CannotRun(f"The stored prices go from {day_text(stored[0])} to {day_text(stored[-1])}.")
     chosen = data.get("settings", {})
-    if not isinstance(chosen, dict) or set(chosen) & {*FIXED, "strategy"}:
+    if not isinstance(chosen, dict) or set(chosen) & {*spec_view.FIXED, "strategy"}:
         raise CannotRun("These are not settings.")
     try:
         spec = load(json.dumps({"strategy": STRATEGY} | chosen))
     except SpecError as e:
-        raise CannotRun(_in_words(str(e))) from e
+        raise CannotRun(spec_view.in_words(str(e))) from e
+    try:
+        if not Backtest(store, spec).trading_days(first, last):
+            raise CannotRun("The market was closed on all of these days.")
+    except RuleMissing as e:
+        raise CannotRun("The market's calendar does not reach these days yet.") from e
     return runs.ask(spec, first, last, prices=price_version(store), version=version, commit=commit)
-
-
-def _in_words(message: str) -> str:
-    """The spec's message with the page's label in place of the setting's name."""
-    for name, f in sorted(FIELDS.items(), key=lambda item: -len(item[0])):
-        message = message.replace(name, f"“{f.label}”")
-    return message[0].upper() + message[1:] + "."
 
 
 def state(runs: Runs, asked: str) -> dict[str, Any] | None:
