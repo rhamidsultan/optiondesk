@@ -25,7 +25,7 @@ NAMES = {"zerodha": "Zerodha", "truedata": "TrueData", "from_1s": "1-second reco
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MARKS = {COMPLETE: "✓", THIN: "~", MISSING: "✕", UNKNOWN: "?"}
 KINDS = {"parity": "a price that does not fit the other strikes",
-         "spike": "a high or low far beyond the prices around it",
+         "spike": "a price far from the ones around it",
          "index_apart": "options and index do not fit each other", "shifted": "the options are a minute early or late",
          "missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
          "not_positive": "a price of zero or less", "high_low": "a high or low that cannot be",
@@ -124,6 +124,8 @@ def spans(ranges: list[list[str]]) -> str:
 
 
 def _there(part: dict[str, Any], what: str) -> str:
+    if not part["expected"]:
+        return "none could be expected: there is no index price"
     whole = part["present"] == part["expected"]
     return f"{'All' if whole else f'{cut(share(part))}% of'} {number(part['expected'])} {what}"
 
@@ -203,6 +205,8 @@ def body(store: Store | None, asked: str | None, today: date) -> tuple[int, str]
         return 400, (f'{START}<p class="status closed"><strong>That is not a day.</strong></p>'
                      '<p><a href="/data">Show the last day</a></p>')
     days = coverage(store, INDEX, stored[0], stored[-1])
+    if not days:  # only prices of a closed day
+        return 200, START + NO_PRICES
     if not stored[0] <= chosen <= stored[-1]:
         return 200, (f'{START}{_summary(days, today)}<p class="status closed"><strong>No prices of {day_text(chosen)}.'
                      '</strong></p><p><a href="/data">Show the last day</a></p>')

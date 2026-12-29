@@ -20,6 +20,7 @@ dq_intrinsic_tol = 5.0     # rupees an option's best price in a minute may be be
 dq_parity_tol = 20.0       # strike + call - put of one strike against the other strikes
 dq_index_tol = 50.0        # that forward less the index, against the half hour before (twice this against the day)
 dq_spike_tol = 20.0        # a high or low this far, and half as much again, beyond the prices around it
+dq_index_spike_pct = 2.0   # an index price this far from both the one before and the one after it is wrong
 dq_flat_minutes = 10       # an index that does not move this long is a fault, unless the market explains it
 dq_settling_minutes = 30   # at the end of its last day an option follows the settlement average, not the index of now
 dq_closing_minutes = 10    # the index's closing value is published up to this long after the close

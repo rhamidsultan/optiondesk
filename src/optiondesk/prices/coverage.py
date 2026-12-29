@@ -66,7 +66,7 @@ def classify(report: Report, chosen: Prices) -> tuple[str, list[str]]:
     if "coverage" not in report:
         return MISSING, ["not_known"]  # the hours of that day are not in the tables, so nothing can be expected
     shares = {name: share(report["coverage"][name]) for name in (*PARTS, "vix")}
-    complete, thin = Fraction(chosen.coverage_complete_pct), Fraction(chosen.coverage_thin_pct)
+    complete, thin = (Fraction(str(p)) for p in (chosen.coverage_complete_pct, chosen.coverage_thin_pct))
     lowest, faults = min(shares[name] for name in PARTS), wrong(report)
     state = COMPLETE if lowest >= complete else THIN if lowest >= thin else MISSING
     if state == COMPLETE and (faults or shares["vix"] < complete):

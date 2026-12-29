@@ -141,8 +141,11 @@ def check(checker: Checker, underlying: str, changed: set[date], say: Say = prin
     wanted, day = set(stored), stored[0]
     while day <= stored[-1]:
         exchange = str(checker.table.get("index_exchange", underlying, on=day))
-        if checker.days.is_trading(exchange, day):
-            wanted.add(day)
+        try:
+            if checker.days.is_trading(exchange, day):
+                wanted.add(day)
+        except RuleMissing:  # after the last holiday list only the days with prices can be named
+            break
         day += timedelta(days=1)
     todo = [d for d in sorted(wanted) if d in changed or not _current(checker, underlying, d)]
     for number, d in enumerate(todo, 1):
@@ -199,8 +202,11 @@ class _Day:
                 return out | {"trading": False, "issues": self.issues}
             cm = self.c.days.session(self.exchange, "CM", self.day)
             fo = self.c.days.session(self.exchange, "FO", self.day)
-            expiry = expiries(self.underlying, on=self.day, horizon_days=self.horizon(), table=self.c.table,
-                              days=self.c.days)[0].date
+            near = expiries(self.underlying, on=self.day, horizon_days=self.horizon(), table=self.c.table,
+                            days=self.c.days)
+            if not near:
+                return out | {"trading": True, "unknown": "no expiry before the last holiday list ends", "issues": []}
+            expiry = near[0].date
             stop = self.c.days.contract_close(self.exchange, expiry, self.day)
             step = atm_strike_step(self.underlying, on=self.day, table=self.c.table)
         except RuleMissing as e:
@@ -257,6 +263,7 @@ class _Day:
         self.prices(name, view)
         if check_flat:
             self.flat(name)
+            self.jumps(name)
         counted = [m for m in minutes if not self.halted(m)]
         gone = [m for m in absent if not self.halted(m)]
         return {"expected": len(counted), "present": len(counted) - len(gone), "empty": _ranges(gone, minutes),
@@ -264,14 +271,31 @@ class _Day:
                                          "GROUP BY 1 ORDER BY 1"))}
 
     def flat(self, name: str) -> None:
-        """Runs of bars without any move inside the session."""
-        for count, first in self.ask(
+        """Runs of bars without any move inside the session; a halt explains only its own minutes."""
+        least = self.c.settings.dq_flat_minutes
+        for (run,) in self.ask(
                 "WITH b AS (SELECT start, (open, high, low, close) IS NOT DISTINCT FROM lag((open, high, low, close)) "
                 "OVER (ORDER BY start) AS still FROM index_bars SEMI JOIN wanted ON start = m), "
                 "r AS (SELECT *, count(*) FILTER (NOT still) OVER (ORDER BY start) AS run FROM b) "
-                "SELECT count(*), min(start) FROM r GROUP BY run HAVING count(*) >= ? ORDER BY 2",
-                [self.c.settings.dq_flat_minutes]):
-            self.add(name, "flat", EVENT if self.halted(first.astimezone(INDIA)) else FAULT, count, first)
+                "SELECT list(start ORDER BY start) FROM r GROUP BY run HAVING count(*) >= ? ORDER BY min(start)",
+                [least]):
+            halted = [m for m in run if self.halted(m.astimezone(INDIA))]
+            other = [m for m in run if not self.halted(m.astimezone(INDIA))]
+            if halted:
+                self.add(name, "flat", EVENT, len(halted), halted[0])
+            if len(other) >= least:
+                self.add(name, "flat", FAULT, len(other), other[0])
+
+    def jumps(self, name: str) -> None:
+        """Index prices far from both the price before and the one after them."""
+        far = self.c.settings.dq_index_spike_pct / 100
+        count, first = self.ask(
+            "WITH a AS (SELECT start, high, low, greatest(lag(close) OVER w, lead(open) OVER w) AS top, "
+            "least(lag(close) OVER w, lead(open) OVER w) AS bottom FROM index_bars SEMI JOIN wanted ON start = m "
+            "WINDOW w AS (ORDER BY start)) "
+            "SELECT count(*), min(start) FROM a WHERE high > top * (1 + ?) OR low < bottom * (1 - ?)", [far, far])[0]
+        if count:
+            self.add(name, "spike", FAULT, count, first)
 
     def future(self, cm: Session, fo: Session, stop: time) -> None:
         if not self.files["futures"]:
@@ -288,7 +312,7 @@ class _Day:
         at = moment.astimezone(INDIA).time()
         before_open = cm.pre_open is not None and cm.pre_open <= at < own.open
         auction = cm.auction is not None and own is cm and cm.auction[0] <= at <= cm.auction[1]
-        last_trade = at in (stop, *(end for _, end in own.windows))  # stamped with the close itself
+        last_trade = at in (stop, *(end for _, end in own.windows if end <= stop))  # stamped with the close itself
         after = moment - datetime.combine(self.day, own.close, INDIA)
         closing_value = own is cm and timedelta(0) <= after <= timedelta(minutes=self.c.settings.dq_closing_minutes)
         return before_open or auction or last_trade or closing_value or self.halted(moment.astimezone(INDIA))
@@ -316,9 +340,11 @@ class _Day:
         self.con.execute(f"""CREATE OR REPLACE TEMP TABLE near AS
             WITH money AS (SELECT m, s.close AS spot, s.high AS highest, s.low AS lowest, s.start = m AS now,
                                   CAST(floor(s.close / {step} + 0.5) AS INTEGER) * {step} AS atm
-                           FROM wanted ASOF JOIN (SELECT * FROM index_bars WHERE start >= ?) s ON s.start <= m),
+                           FROM wanted ASOF JOIN (SELECT * FROM index_bars WHERE start >= ? AND close > 0) s
+                                ON s.start <= m),
                  wide AS (SELECT m, spot, highest, lowest, now, atm, atm + n * {step} AS strike, r AS "right"
-                          FROM money, range(-{each}, {each} + 1) t(n), (VALUES ('CE'), ('PE')) v(r)),
+                          FROM money, range(-{each}, {each} + 1) t(n), (VALUES ('CE'), ('PE')) v(r)
+                          WHERE atm + n * {step} > 0),
                  first AS (SELECT strike, "right", min(start) AS first FROM near_bars SEMI JOIN wanted ON start = m
                            WHERE coalesce(volume, 1) > 0 GROUP BY ALL)
             SELECT w.*, abs(w.strike - w.atm) <= {step} AS core,

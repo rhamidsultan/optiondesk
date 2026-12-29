@@ -20,6 +20,10 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   after 15:30, where the recorder stops and Zerodha's candles were not on the Mac; the others are short outages of TrueData.
   **To repeat:** this run was made before the last checks were added (spikes, prices that do not fit the other strikes, a hole at
   the money), so a few of the 509 may turn out thin.
+- The tester's cases (`tests/unit/test_price_*_more.py`, 29 Dec) count 14 real calendar days a second time in plain Python, draw random
+  recordings, stop imports half way and feed damaged files. Mended because of them: an index price of 0 stopped every later check, a
+  second recorded twice stopped the import, a second folder of an expiry replaced the first, and running the import again could
+  take the files away from one that was still going.
 - F-11 (#12): the **Price history** page (`/data`) shows each day as complete, thin or missing, a month at a time, and one day in
   words; `/api/data/coverage` gives the same as JSON. The Mac sends the raw files with `deploy/send-prices.command`, the server brings
   them in with `deploy/prices.sh import` (in the image of the running version, without network); the app can only read them. Not
