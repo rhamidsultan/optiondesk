@@ -215,7 +215,8 @@ class Store:
         order = "[" + ", ".join(f"'{s}'" for s in self._sources(sources)) + "]"
         paths = ", ".join(map(quoted, files))
         con.execute(f"CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM read_parquet([{paths}]) "
-                    f"QUALIFY row_number() OVER (PARTITION BY {KEY} ORDER BY list_position({order}, source)) = 1")
+                    f"QUALIFY row_number() OVER (PARTITION BY {KEY} ORDER BY list_position({order}, source), "
+                    "close, high, low, open, volume) = 1")  # should a file have a bar twice, always the same one
 
     def read(self, instrument: Instrument, first: date, last: date, *, as_of: datetime | None = None,
              sources: Sequence[str] | None = None) -> Read:
