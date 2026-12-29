@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     except importer.ImportFailed as e:
         print(f"Import stopped: {e}", file=sys.stderr)
         return 1
+    importer.settled(store)
     print(f"Done: {len(changed)} days changed." if changed else "Done: nothing new.")
     return 0
 
