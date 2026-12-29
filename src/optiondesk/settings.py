@@ -1,0 +1,39 @@
+"""The app's own settings, from `settings.toml` in the package: a version runs with the settings it was tested with."""
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+FILE = Path(__file__).parent / "settings.toml"
+SOURCES = ("zerodha", "truedata", "from_1s")
+
+
+class SettingsError(ValueError):
+    """The settings file is wrong; the message names the setting."""
+
+
+@dataclass(frozen=True)
+class Prices:
+    source_order: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if sorted(self.source_order) != sorted(SOURCES):
+            raise SettingsError(f"prices.source_order must name each of {', '.join(SOURCES)} once")
+
+
+def load(path: Path = FILE) -> Prices:
+    with path.open("rb") as f:
+        values: dict[str, Any] = tomllib.load(f).get("prices", {})
+    values = {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
+    try:
+        return Prices(**values)
+    except TypeError as e:
+        raise SettingsError(f"{path.name}: [prices]: {e}") from e
+
+
+@lru_cache(maxsize=1)
+def prices() -> Prices:
+    return load()

@@ -1,0 +1,6 @@
+# Choices that are ours, not the market's: the market's rules live in reference_data/. Read by optiondesk.settings.
+
+[prices]
+# When two sources have the same minute, the first one here is used. Zerodha is first: where both have a minute, its
+# highs and lows contain TrueData's almost always, and are wider in two of three (Sep-Oct 2026, stored files).
+source_order = ["zerodha", "truedata", "from_1s"]

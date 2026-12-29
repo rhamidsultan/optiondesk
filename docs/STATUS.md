@@ -2,7 +2,18 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Price history (29 Dec 2026)
+- F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
+  read with DuckDB. A bar is known only at its end (`as_of`), every bar keeps its source, and a reader can ask for one source
+  only. Which source wins when two have the same minute is in `src/optiondesk/settings.toml`, the file for our own choices
+  (not market rules). Nothing is imported yet.
+
 ## Market rules (27 Dec 2026)
+- 29 Dec: `0.1.0-rc.3` runs on staging, with the Market rules page; the owner checked it on his iPhone.
+- 29 Dec: the hours of F-03 agree with the owner's own recordings. The index stood still from 15:15 on 27 Nov, 30 Nov, 3 and
+  4 Dec and moved until 15:30 on 7, 8, 9, 28 and 29 Dec; Zerodha's option candles end at 15:39 up to 4 Dec, also for the contract
+  that expired on 1 Dec, and at 15:44 on 7 Dec. Not seen yet: an expiring contract stopping at 15:30 (the recorder itself
+  stops at 15:30 and the Mac has no Zerodha candles after 7 Dec).
 - F-01a (#1): `optiondesk.rules` reads rules by trade date, or by contract and trade date, from CSV tables with a source on
   every row; a missing rule raises, nothing is guessed. The tables live in the package (`src/optiondesk/reference_data/rules/`,
   not `reference/rules/`), so the image carries exactly the version it was tested with.
@@ -14,8 +25,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   are still to be compared with stored prices (price history, #8-#12).
 - 29 Dec 2026, F-03 corrected: NSE's times changed on **7 Dec 2026** and the first table missed it. F&O now trades to
   15:45, index contracts to 15:30 on their expiry day; the closing auction is 15:30-15:40 (was 15:15-15:35). Nothing had
-  used the wrong rows yet. Anything that prices, fills or records a contract asks `calendar.contract_close`. Still to be
-  seen in recorded prices: on 8, 15, 22 and 29 Dec the expiring contract should stop at 15:30, the next at 15:45. When a rule is looked up, look for changes *after* the newest one found as well.
+  used the wrong rows yet. Anything that prices, fills or records a contract asks `calendar.contract_close`. When a rule is looked up, look for changes *after* the newest one found as well.
 - F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
   dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
   3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
@@ -34,7 +44,6 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   (`reference_data/checked.csv`: move a date only after checking that group, also for changes announced for later) and
   warns from 15 days after it, so all four need a check before 13 Jan 2027. The environment bar now stays on screen while a page
   scrolls.
-- Next: price history (function 3).
 
 ## Phone access and sign-in (27 Dec 2026)
 - 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).
