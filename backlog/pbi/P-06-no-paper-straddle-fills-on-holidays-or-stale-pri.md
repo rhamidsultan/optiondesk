@@ -19,4 +19,8 @@ As the straddle trader, I want paper to refuse fills on holidays and stale price
 - AC2 Given a day the owner excludes, When results are shown, Then its cycles are labelled "excluded: <reason>" and left out of totals but not deleted.
 
 ## Test cases
-Written by test-designer when release v0.4 is refined. Expected levels: unit.
+- TC-P-06-1 (AC1, unit) Closed days; no price, no fill; a day with more than 5 minutes without a price of a sold option does not count; a day
+  whose prices stop is closed the next day; what the page says about the prices.
+
+## Built with P-03 (30 Dec 2026)
+- AC1 but the alert (P-12). The page warns when prices are more than 2 minutes behind. AC2, setting a day aside by hand, is open.

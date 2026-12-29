@@ -24,7 +24,7 @@ from tests.unit.test_sign_in import url  # noqa: F401  (fixture)
 from tests.wild_days import DAY as WILD_DAY
 from tests.wild_days import FILLS, store_of
 
-pytestmark = pytest.mark.req("TRD-01", "TRD-02")
+pytestmark = pytest.mark.req("PAP-01", "PAP-06")
 tc = pytest.mark.tc
 BUILD = {"version": "1.0", "commit": "c" * 40}
 

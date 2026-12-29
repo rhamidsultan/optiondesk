@@ -47,11 +47,12 @@ def listed(spec: Spec) -> str:
     return f'<details><summary>The settings</summary><dl class="rows">{rows}</dl></details>'
 
 
-def form(spec: Spec) -> str:
+def form(spec: Spec, without: tuple[str, ...] = ()) -> str:
     """A field for each setting; static/app.js reads them (`data-setting`)."""
     return '<div class="settings">' + "".join(
         f'<div><label for="{name}">{f.label}{"" if f.unit in PLAIN else f" <small>{f.unit}</small>"}</label>'
-        f"{_input(name, getattr(spec, name))}</div>" for name, f in FIELDS.items() if name not in FIXED) + "</div>"
+        f"{_input(name, getattr(spec, name))}</div>" for name, f in FIELDS.items()
+        if name not in FIXED + without) + "</div>"
 
 
 def _input(name: str, value: object) -> str:

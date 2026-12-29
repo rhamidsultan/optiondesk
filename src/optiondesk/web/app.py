@@ -8,6 +8,7 @@ import ipaddress
 import json
 import logging
 import os
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,8 +28,10 @@ from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
 from optiondesk.backtest.worker import Helper
 from optiondesk.build import build_info
+from optiondesk.paper.sessions import Refused as PaperRefused
+from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import backtest_page, pages, prices_page, rules_page, runs_page, straddle_page
+from optiondesk.web import backtest_page, pages, paper_page, prices_page, rules_page, runs_page, straddle_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -82,11 +85,13 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         if auth:
             await run_in_threadpool(auth.store.create_schema)
             await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
-        helper = Helper(auth.settings.database_url, prices) if auth and prices else None
-        if helper:
+            await run_in_threadpool(Sessions(auth.settings.database_url).create_schema)
+        helpers = [Helper(auth.settings.database_url, prices, [sys.executable, "-m", module])
+                   for module in ("optiondesk.backtest.worker", "optiondesk.paper.runner")] if auth and prices else []
+        for helper in helpers:
             helper.start()
         yield
-        if helper:
+        for helper in helpers:
             await run_in_threadpool(helper.end)
 
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
@@ -156,6 +161,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         return app
     passkeys = auth
     runs = Runs(auth.settings.database_url, auth.store.now)
+    papers = Sessions(auth.settings.database_url)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -316,6 +322,37 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             return JSONResponse({"error": str(e)}, 400)
         if not await run_in_threadpool(action, runs, data["id"]):
             return JSONResponse({"error": "That is not possible any more. Load the page again."}, 409)
+        return JSONResponse({"ok": True})
+
+    @app.get("/paper", response_class=HTMLResponse)
+    def paper(request: Request) -> Response:
+        status, content = paper_page.body(price_store, runs, papers, auth.store.now, dict(request.query_params))
+        return HTMLResponse(pages.signed_in(environ, "Paper trading", content, "paper",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/api/paper")
+    def paper_state() -> Response:
+        return JSONResponse(paper_page.state(papers))
+
+    @app.post("/api/paper")
+    async def start_paper(request: Request) -> Response:
+        try:
+            data = await body(request, "name")
+            started = await run_in_threadpool(paper_page.start, price_store, papers, auth.store.now, data, version,
+                                              commit)
+        except (Refused, PaperRefused) as e:
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"id": started})
+
+    @app.post("/api/paper/{what}")
+    async def change_paper(request: Request, what: str) -> Response:
+        if what not in ("close", "stop"):
+            raise HTTPException(404)
+        try:
+            data = await body(request, "id")
+            await run_in_threadpool(paper_page.act, price_store, papers, auth.store.now, what, data)
+        except (Refused, PaperRefused) as e:
+            return JSONResponse({"error": str(e)}, 400)
         return JSONResponse({"ok": True})
 
     @app.get("/api/data/coverage")

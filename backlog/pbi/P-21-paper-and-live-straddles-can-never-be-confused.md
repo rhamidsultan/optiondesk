@@ -22,4 +22,4 @@ As the straddle trader, I want paper and live shown in different colours, labels
 - AC4 Given any alert, report or export, When it names a session, Then PAPER or LIVE is in its first line.
 
 ## Test cases
-Written by test-designer when release v0.4 is refined. Expected levels: e2e.
+- TC-P-21-2 (AC1, unit) PAPER stands on every card and on a session's page; the day's sum counts paper sessions only.

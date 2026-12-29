@@ -10,7 +10,7 @@ from optiondesk.backtest.engine import TRADED, Backtest, Day, Move
 from optiondesk.backtest.leg import REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.runs import Run, outdated
-from optiondesk.backtest.session import DAY_STOP, DAY_TARGET, ENTRY, LAST_PRICE, SELL, SQUARE_OFF, Trade
+from optiondesk.backtest.session import BY_HAND, DAY_STOP, DAY_TARGET, ENTRY, LAST_PRICE, SELL, SQUARE_OFF, Trade
 from optiondesk.prices.coverage import THIN, one_day
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import Store
@@ -62,7 +62,7 @@ def _why(t: Trade, spec: Spec) -> str:
         since = f"{spec.reentry_drop_pct:g}% below its high" if spec.reentry_drop_pct else "back at its first price"
         return f"{since}, {level}"
     return {ENTRY: "", SQUARE_OFF: "exit time", DAY_STOP: "the day's loss limit", DAY_TARGET: "the day's profit target",
-            LAST_PRICE: "no later price was there"}[t.reason]
+            LAST_PRICE: "no later price was there", BY_HAND: "you closed it"}[t.reason]
 
 
 def _lines(day: Day) -> list[Trade | Move]:
@@ -70,7 +70,7 @@ def _lines(day: Day) -> list[Trade | Move]:
     return sorted([*day.trades, *day.moves], key=lambda line: line.at)
 
 
-def _trades(day: Day, spec: Spec) -> str:
+def trades_table(day: Day, spec: Spec) -> str:
     out = ""
     for line in _lines(day):
         leg = LEGS[line.right]
@@ -214,7 +214,7 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
                  f"what the strategy would have done with {_whose(run)}.</p>"
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
                  f"{points(float(day.index))} at {spec.entry_time:%H:%M}.{_small(seen)}</p>"
-                 f"{_trades(day, spec)}{_money(day)}"
+                 f"{trades_table(day, spec)}{_money(day)}"
                  f'<p><a href="/backtest.csv?date={chosen}{_of(run)}" download="backtest-{chosen}.csv">Trades as a file'
                  "</a></p>"
                  f'{charts(p, marks)}<p class="small">All times are India\'s (IST).</p>'

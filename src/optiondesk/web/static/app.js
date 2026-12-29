@@ -118,24 +118,27 @@ if (page === "straddle" && document.getElementById("pick")) {
     go("/straddle?" + new URLSearchParams(asked) + "#result");
   });
 }
+const act = async (button, what) => {
+  button.disabled = true;
+  say("");
+  try { await what(); } catch (e) { say(e.message); button.disabled = false; }
+};
+const readSettings = (form) => {
+  const settings = {};
+  for (const field of form.querySelectorAll("[data-setting]")) {
+    const kind = field.dataset.kind;
+    if (field.value === "") throw new Error(`Fill in “${field.labels[0].textContent}” first.`);
+    settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
+      : field.value.slice(0, 5);
+  }
+  return settings;
+};
 if (page === "runs") {
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
-  const act = async (button, what) => {
-    button.disabled = true;
-    say("");
-    try { await what(); } catch (e) { say(e.message); button.disabled = false; }
-  };
   if (ask) ask.addEventListener("submit", (e) => {
     e.preventDefault();
     act(ask.querySelector("button"), async () => {
-      const settings = {};
-      for (const field of ask.querySelectorAll("[data-setting]")) {
-        const kind = field.dataset.kind;
-        if (field.value === "") throw new Error("Fill in every setting first.");
-        settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
-          : field.value.slice(0, 5);
-      }
-      const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings });
+      const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) });
       say("Starting…", true);
       location.assign("/runs?id=" + id);
     });
@@ -176,6 +179,59 @@ if (page === "runs") {
     };
     setTimeout(look, 1000);
   }
+}
+if (page === "paper") {
+  const start = document.getElementById("start");
+  if (start) start.addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(start.querySelector("button"), async () => {
+      const { id } = await post("/api/paper", { name: document.getElementById("name").value, settings: readSettings(start) });
+      say("Starting…", true);
+      location.assign("/paper?id=" + id);
+    });
+  });
+  // Close and Stop ask once: a second tap within 5 seconds, but not a double tap, does it.
+  let sure = null, asked = 0;
+  document.querySelector("main").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-act]");
+    if (!button) return;
+    const wish = button.dataset.act + button.dataset.rights;
+    if (Date.now() - asked < 600) return;
+    asked = Date.now();
+    if (sure !== wish) {
+      sure = wish;
+      const text = button.textContent;
+      button.textContent = `Tap again to ${text[0].toLowerCase()}${text.slice(1)}`;
+      setTimeout(() => { if (sure === wish) sure = null; button.textContent = text; }, 5000);
+      return;
+    }
+    sure = null;
+    act(button, async () => {
+      await post("/api/paper/" + button.dataset.act, { id: document.getElementById("now").dataset.id, rights: button.dataset.rights });
+      say(button.dataset.act === "stop" ? "Stopped. What is open is closed at the next price."
+        : "It is closed at the next minute's price.", true);
+      if (button.dataset.act === "stop") location.reload();
+    });
+  });
+  // The part that changes during the day is fetched again when there are new prices; the rest of the page stays.
+  let seen = new Date(), lost = false;
+  const look = async () => {
+    const now = document.getElementById("now");
+    const r = await fetch("/api/paper").catch(() => null);
+    if (r && r.status === 401) { location.replace("/signin#ended"); return; }
+    const state = r && r.ok ? await r.json().catch(() => null) : null;
+    if (state && lost) say("");
+    if (state) seen = new Date();
+    else say(`No connection. This is how it stood at ${seen.toTimeString().slice(0, 5)}.`);
+    lost = !state;
+    if (state && state.seen !== now.dataset.seen && sure === null) {
+      const text = await fetch(location.href).then((p) => (p.ok ? p.text() : "")).catch(() => "");
+      const fresh = text && new DOMParser().parseFromString(text, "text/html").getElementById("now");
+      if (fresh) now.replaceWith(fresh);
+    }
+    setTimeout(look, 2000);
+  };
+  if (document.getElementById("now")) setTimeout(look, 2000);
 }
 const chart = document.getElementById("chart");
 if (chart) {

@@ -28,7 +28,7 @@ from optiondesk import calendar as trading_calendar
 from optiondesk import events, rules, settings
 from optiondesk.backtest.cycle import RIGHTS, Prices
 from optiondesk.backtest.filters import Morning, refusal
-from optiondesk.backtest.session import LATE, Session, Trade
+from optiondesk.backtest.session import LATE, STOPPED_BEFORE, Session, Trade
 from optiondesk.calendar import Calendar
 from optiondesk.charges import Order, order_charges
 from optiondesk.contracts import at_the_money, atm_strike_step, freeze_qty, lot_size, price_step
@@ -189,6 +189,8 @@ class Backtest:
             return left("these options were not traded at the entry time", expiry=expiry)
         if since and since > entry:
             return left(LATE, expiry=expiry)
+        if {right for order in by_hand if order.at <= entry for right in order.rights} >= set(RIGHTS):
+            return left(STOPPED_BEFORE, expiry=expiry)
         if now and now < entry + BAR:
             return Day(day, BEFORE, expiry=expiry), None
 

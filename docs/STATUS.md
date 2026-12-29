@@ -2,6 +2,13 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Paper trading (30 Dec 2026)
+- P-03 (#90), with parts of P-05, P-06 and P-21: the **Paper trading** page (`/paper`): start a session with any settings (it needs a day loss
+  limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.
+  Each day is worked out from the stored minutes with the backtest's engine, so a restart changes nothing, and after the day the
+  backtest is compared with it. No order is placed anywhere.
+- **It has no live prices yet.** Which program brings them is Hamid's choice (`docs/DECISIONS.md`). Until then sessions wait.
+
 ## Straddle backtest (30 Dec 2026)
 - B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of
   `docs/STRATEGY.md` with its unit and limits, anything else refused by name. It has the two rules Hamid gave his live straddle on

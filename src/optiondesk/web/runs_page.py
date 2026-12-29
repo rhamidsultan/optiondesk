@@ -260,6 +260,9 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
         f = figures(days)
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
         out += f"{part}{_numbers(f)}{_chart(f)}{_doubts(run, f, store)}{_tables(f)}{_days(run, days)}"
+    if run.state == DONE:
+        out += (f'<p><a href="/paper?run={run.id}#new">Trade these settings on paper</a></p>' if run.spec.day_stop else
+                "<p>These settings are for research only: they have no day loss limit, which paper and live need.</p>")
     if run.state not in (WAITING, RUNNING):
         out += '<button id="delete" type="button" class="quiet">Delete this backtest</button>'
     out += f'<p id="message" role="alert" data-run="{run.id}"></p>'
