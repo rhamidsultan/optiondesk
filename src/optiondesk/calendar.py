@@ -5,9 +5,10 @@
     calendar.session("NSE", "FO", d).windows      # ((09:15, 15:40),); two windows on a split session
 
 A year without a holiday list, or a session whose times are not in the tables, raises RuleMissing: "not known" is never
-taken for "open". CM times are those of the stocks in NIFTY (all have F&O): from 3 Aug 2026 they stop at 15:15 and go
-into the closing auction, so the index is frozen from then. The F&O pre-open is for futures only and is not in
-the tables.
+taken for "open". CM times are those of the stocks in NIFTY (all have F&O): from 3 Aug 2026 they stop before the
+closing auction (at 15:15, from 7 Dec 2026 at 15:30), and the index is frozen from then. An index contract stops earlier
+than the others on the day it expires: `close_expiring`, 15:30 from 7 Dec 2026. The F&O pre-open is for futures only and
+is not in the tables.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ class Session:
     pre_open: time | None = None  # start of the pre-open; None = not in the tables, not "there is none"
     auction: Window | None = None  # closing auction
     index_frozen_from: time | None = None
+    close_expiring: time | None = None  # F&O: when index contracts that expire this day stop; None = not in the tables
 
     @property
     def open(self) -> time:
@@ -168,8 +170,11 @@ class Calendar:
         in_order = [t for t in times if t is not None]
         if in_order != sorted(in_order) or times[1] == times[2] or auction and start == end:
             raise TableError(f"sessions of {key} on {day} are out of order: {', '.join(map(str, in_order))}")
+        expiring = maybe("session_close_expiring")
+        if expiring and not at("session_open") < expiring <= at("session_close"):
+            raise TableError(f"session_close_expiring of {key} on {day} is {expiring}, outside the session")
         return Session("regular", ((at("session_open"), at("session_close")),), times[0], auction,
-                       auction[0] if auction else None)
+                       auction[0] if auction else None, expiring)
 
     def previous_trading_day(self, exchange: str, day: date) -> date:
         """The last trading day before `day`."""
