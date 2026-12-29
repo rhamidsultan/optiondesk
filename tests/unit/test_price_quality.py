@@ -45,7 +45,7 @@ def test_a_complete_day_has_no_issues(store):
     assert report["issues"] == [] and report["expiry"] == "2026-01-27"
     assert report["coverage"] == {
         "spot": {"expected": 375, "present": 375, "empty": [], "sources": {"truedata": 375}},
-        "options": {"expected": 15_750, "present": 15_750, "empty": [], "sources": {"truedata": 15_750}}}
+        "options": {"expected": 9_750, "present": 9_750, "empty": [], "sources": {"truedata": 9_750}}}
 
 
 @pytest.mark.tc("TC-F-10-1")
@@ -60,15 +60,26 @@ def test_a_gap_a_duplicate_and_a_zero_price_are_three_issues(store):
         ("NIFTY index, truedata", "duplicate", "fault", 1, "09:15")]
 
 
+WORTH = "greatest(CASE \"right\" WHEN 'CE' THEN {0} - strike ELSE strike - {0} END, 0)"
+
+
 @pytest.mark.tc("TC-F-10-3")
-@pytest.mark.parametrize("below, count", [(20, 1), (1.5, 1), (1.0, 0), (0.5, 0)])
-def test_an_option_below_its_value_now(store, below, count):
+@pytest.mark.parametrize("contract, below, count", [
+    ("23300 CE", 20, 1), ("23300 CE", 9, 1), ("23300 CE", 5, 0), ("23300 CE", 0.5, 0), ("23700 PE", 20, 1)])
+def test_an_option_below_what_it_is_worth(store, contract, below, count):
+    # each made-up bar runs from 1 below to 1 above its close, so its best price is 2 above the least it is worth
     fill(store, THURSDAY, price="23510")
-    worth = "greatest(CASE \"right\" WHEN 'CE' THEN 23510 - strike ELSE strike - 23510 END, 0)"
-    fill(store, THURSDAY, expiry=EXPIRY, price=f"{worth} + CASE WHEN strike = 23300 AND \"right\" = 'CE' AND "
-                                               f"clock = '10:15' THEN -{below} ELSE 5 END")
+    strike, right = contract.split()
+    fill(store, THURSDAY, expiry=EXPIRY, price=f"{WORTH.format(23510)} + CASE WHEN strike = {strike} AND "
+                                               f"\"right\" = '{right}' AND clock = '10:15' THEN -{below} ELSE 5 END")
     found = issues(Checker(store).day("NIFTY", THURSDAY), "below_intrinsic")
-    assert found == [("NIFTY 2026-01-27 23300 CE", "below_intrinsic", "fault", 1, "10:15")][:count]
+    assert found == [(f"NIFTY 2026-01-27 {contract}", "below_intrinsic", "fault", 1, "10:15")][:count]
+
+
+def test_a_put_may_be_worth_less_than_strike_minus_index_before_expiry(store):
+    fill(store, THURSDAY, price="23510")
+    fill(store, THURSDAY, expiry=EXPIRY, price=f"{WORTH.format(23540)} + 5")  # all priced on a forward 30 points higher
+    assert not issues(Checker(store).day("NIFTY", THURSDAY), "below_intrinsic")
 
 
 def test_on_its_last_day_an_option_may_leave_the_index_in_the_last_half_hour(store):
@@ -80,18 +91,25 @@ def test_on_its_last_day_an_option_may_leave_the_index_in_the_last_half_hour(sto
 
 @pytest.mark.tc("TC-F-10-6")
 def test_an_option_counts_from_its_first_trade(store):
-    far = "strike = 24000 AND \"right\" = 'CE'"
+    far = "strike = 23700 AND \"right\" = 'CE'"
     good(store, but=f"NOT ({far} AND clock < '11:00') AND NOT ({far} AND clock = '13:00')")
     report = Checker(store).day("NIFTY", THURSDAY)
-    assert issues(report) == [("NIFTY 2026-01-27 24000 CE", "missing", "fault", 1, "13:00")]
-    assert report["coverage"]["options"]["expected"] == 15_750 - 105
+    assert issues(report) == [("NIFTY 2026-01-27 23700 CE", "missing", "fault", 1, "13:00")]
+    assert report["coverage"]["options"]["expected"] == 9_750 - 105
+
+
+def test_a_recording_that_began_late_is_missing_for_every_option(store):
+    good(store, first="09:30")
+    report = Checker(store).day("NIFTY", THURSDAY)
+    assert report["coverage"]["options"] == {"expected": 9_750, "present": 9_750 - 15 * 26,
+                                             "empty": [["09:15", "09:29"]], "sources": {"truedata": 9_360}}
 
 
 def test_an_option_that_never_traded_is_missing_all_day(store):
-    good(store, but="strike <> 23000")
+    good(store, but="strike <> 23400")
     report = Checker(store).day("NIFTY", THURSDAY)
-    assert issues(report) == [(f"NIFTY 2026-01-27 23000 {r}", "missing", "fault", 375, "09:15") for r in ("CE", "PE")]
-    assert report["coverage"]["options"]["present"] == 15_750 - 750
+    assert issues(report) == [(f"NIFTY 2026-01-27 23400 {r}", "missing", "fault", 375, "09:15") for r in ("CE", "PE")]
+    assert report["coverage"]["options"]["present"] == 9_750 - 750
 
 
 @pytest.mark.tc("TC-F-10-2")
@@ -121,6 +139,7 @@ def test_a_halt_in_the_table_explains_missing_minutes(store, events):
 def test_bars_outside_the_session(store):
     day = date(2026, 12, 29)  # an expiry day under the hours since 7 December
     fill(store, day, first="09:07", last="15:31")  # pre-open, and the auction
+    fill(store, day, first="15:50", last="15:51")  # the closing value comes up to ten minutes after the close
     fill(store, day, first="03:35", last="03:44")
     fill(store, day, expiry=day, last="15:31", strikes=range(23_500, 23_550, 50))
     fill(store, day, expiry=date(2027, 1, 5), last="15:46", strikes=range(23_500, 23_550, 50))
@@ -130,7 +149,7 @@ def test_bars_outside_the_session(store):
         ("NIFTY 2026-12-29 options", "outside_session", "market_event", 2, "15:30"),  # stamped with the close
         ("NIFTY 2027-01-05 options", "outside_session", "fault", 2, "15:46"),
         ("NIFTY 2027-01-05 options", "outside_session", "market_event", 2, "15:45"),
-        ("NIFTY index", "outside_session", "fault", 10, "03:35"),
+        ("NIFTY index", "outside_session", "fault", 12, "03:35"),
         ("NIFTY index", "outside_session", "market_event", 10, "09:07")]
 
 
@@ -145,11 +164,11 @@ def test_options_are_expected_until_their_own_close(store, day, expiry, until, o
     fill(store, day)
     fill(store, day, expiry=expiry, last=until)
     report = Checker(store).day("NIFTY", day)
-    assert report["coverage"]["options"]["expected"] == report["coverage"]["options"]["present"] == options * 42
+    assert report["coverage"]["options"]["expected"] == report["coverage"]["options"]["present"] == options * 26
     if options > 375:
         fill(store, day, expiry=expiry, last=until, source="zerodha", but="clock < '10:00'")  # both are counted once
         assert Checker(store).day("NIFTY", day)["coverage"]["options"]["sources"] == {
-            "truedata": (options - 45) * 42, "zerodha": 45 * 42}
+            "truedata": (options - 45) * 26, "zerodha": 45 * 26}
 
 
 @pytest.mark.parametrize("spot, atm", [(23_524.95, 23_500), (23_525.0, 23_550)])
@@ -187,7 +206,7 @@ def test_bars_on_a_closed_day_and_a_day_whose_hours_are_not_known(store):
 
 @pytest.mark.tc("TC-F-10-5", "TC-F-10-4")
 def test_the_saved_report_has_all_fields_and_the_same_bytes_every_time(store):
-    good(store, but="strike <> 23000 AND clock <> '12:00'")
+    good(store, but="strike <> 23400 AND clock <> '12:00'")
     checker = Checker(store)
     path = checker.save("NIFTY", THURSDAY)
     first = path.read_bytes()

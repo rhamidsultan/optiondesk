@@ -24,13 +24,15 @@ class Prices:
     dq_intrinsic_tol: float
     dq_flat_minutes: int
     dq_settling_minutes: int
+    dq_closing_minutes: int
 
     def __post_init__(self) -> None:
         if sorted(self.source_order) != sorted(SOURCES):
             raise SettingsError(f"prices.source_order must name each of {', '.join(SOURCES)} once")
         if type(self.zerodha_index_from) is not date:
             raise SettingsError("prices.zerodha_index_from must be a day")
-        for name in ("dq_strikes", "dq_intrinsic_tol", "dq_flat_minutes", "dq_settling_minutes"):
+        for name in ("dq_strikes", "dq_intrinsic_tol", "dq_flat_minutes", "dq_settling_minutes",
+                     "dq_closing_minutes"):
             value = getattr(self, name)
             if not isinstance(value, int | float) or isinstance(value, bool) or value < 0:
                 raise SettingsError(f"prices.{name} must be a number, 0 or more")

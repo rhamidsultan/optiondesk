@@ -3,14 +3,19 @@
     report = Checker(store).day("NIFTY", date(2026, 12, 29))      # a dict; save() writes dq/NIFTY/2026-12-29.json
 
 Every issue has day, instrument, kind, label, count and an example time. The label is `market_event` where the market
-itself explains it (pre-open price, closing auction, a halt in market_events.csv, the last trade stamped at the close)
-and `fault` otherwise. The report also says how many of the expected prices are there; F-11 turns that into complete,
-thin or missing:
+itself explains it (pre-open price, closing auction, a halt in market_events.csv, the last trade stamped at the close,
+the index's closing value) and `fault` otherwise. The report also says how many of the expected prices are there; F-11
+turns that into complete, thin or missing:
 
 - the index: one bar for each minute of its session;
 - the options: for each minute, the calls and puts at the money and `dq_strikes` strikes on each side, of the nearest
   expiry, until that contract stops. The money is the index's last close, at that minute or before, rounded to the
-  strike step. A contract counts from its first trade of the day; one that never traded counts as missing all day.
+  strike step. A contract counts from its first trade of the day, but minutes before the day's first trade of any
+  contract count for all (the recording began late); one that never traded counts as missing all day.
+
+An option is `below_intrinsic` when even its highest price in a minute is more than `dq_intrinsic_tol` under the least
+it was worth in that minute: by the index's low (calls) or high (puts), and by the forward that the pair at the money
+implies, because before expiry a put in the money is worth less than strike minus index.
 
 The strikes come from the strike step, not from a list of the contracts that existed: that list is F-07, not built yet.
 The same bars, rules and settings always give the same bytes.
@@ -119,8 +124,8 @@ def stored_days(store: Store, underlying: str) -> list[date]:
 
 
 def check(checker: Checker, underlying: str, changed: set[date], say: Say = print) -> list[date]:
-    """Make the reports that are not there, were made with other rules, or are of days that changed. Trading days without
-    any price, between the first and the last stored day, get a report too. The days checked, in order."""
+    """Make the reports that are not there, were made with other rules, or are of days that changed. Trading days
+    without any price, between the first and the last stored day, get a report too. The days checked, in order."""
     stored = stored_days(checker.store, underlying)
     if not stored:
         return []
@@ -273,7 +278,9 @@ class _Day:
         before_open = cm.pre_open is not None and cm.pre_open <= at < own.open
         auction = cm.auction is not None and own is cm and cm.auction[0] <= at <= cm.auction[1]
         last_trade = at in (stop, *(end for _, end in own.windows))  # stamped with the close itself
-        return before_open or auction or last_trade or self.halted(moment.astimezone(INDIA))
+        after = moment - datetime.combine(self.day, own.close, INDIA)
+        closing_value = own is cm and timedelta(0) <= after <= timedelta(minutes=self.c.settings.dq_closing_minutes)
+        return before_open or auction or last_trade or closing_value or self.halted(moment.astimezone(INDIA))
 
     def outside(self, name: str, view: str, cm: Session, own: Session, stop: time) -> None:
         """Bars that are not in the table `wanted`."""
@@ -296,17 +303,17 @@ class _Day:
         each = self.c.settings.dq_strikes
         self.minutes_table("wanted", minutes)
         self.con.execute(f"""CREATE OR REPLACE TEMP TABLE near AS
-            WITH money AS (SELECT m, s.close AS spot, s.start = m AS now, CAST(floor(s.close / {step} + 0.5) AS INTEGER)
-                                  * {step} AS atm
+            WITH money AS (SELECT m, s.close AS spot, s.high AS highest, s.low AS lowest, s.start = m AS now,
+                                  CAST(floor(s.close / {step} + 0.5) AS INTEGER) * {step} AS atm
                            FROM wanted ASOF JOIN (SELECT * FROM index_bars WHERE start >= ?) s ON s.start <= m),
-                 wide AS (SELECT m, spot, now, atm + n * {step} AS strike, r AS "right"
+                 wide AS (SELECT m, spot, highest, lowest, now, atm, atm + n * {step} AS strike, r AS "right"
                           FROM money, range(-{each}, {each} + 1) t(n), (VALUES ('CE'), ('PE')) v(r)),
                  first AS (SELECT strike, "right", min(start) AS first FROM near_bars SEMI JOIN wanted ON start = m
                            GROUP BY ALL)
-            SELECT w.*, b.start IS NOT NULL AS there, b.close, b.source, f.first
+            SELECT w.*, b.start IS NOT NULL AS there, b.high, b.close, b.source
             FROM wide w LEFT JOIN near_bars b ON b.start = w.m AND b.strike = w.strike AND b."right" = w."right"
                         LEFT JOIN first f ON f.strike = w.strike AND f."right" = w."right"
-            WHERE f.first IS NULL OR w.m >= f.first""", [opening])
+            WHERE f.first IS NULL OR w.m >= f.first OR w.m < (SELECT min(first) FROM first)""", [opening])
 
         def name(strike: int, right: str) -> str:
             return str(Instrument("options", self.underlying, expiry, strike, right))
@@ -330,11 +337,14 @@ class _Day:
         until: datetime = self.ask("SELECT max(m) FROM wanted")[0][0] + BAR
         if expiry == self.day:
             until -= timedelta(minutes=self.c.settings.dq_settling_minutes)
-        worth = "greatest(CASE WHEN \"right\" = 'CE' THEN spot - strike ELSE strike - spot END, 0)"
         for strike, right, count, first in self.ask(
-                f'SELECT strike, "right", count(*), min(m) FROM near WHERE there AND now AND m < ? '
-                f"AND close < {worth} - ? GROUP BY ALL ORDER BY ALL",
-                [until, self.c.settings.dq_intrinsic_tol]):
+                """WITH forward AS (SELECT m, any_value(atm - spot) + max(close) FILTER ("right" = 'CE')
+                                              - max(close) FILTER ("right" = 'PE') AS basis
+                                    FROM near WHERE there AND strike = atm GROUP BY m)
+                SELECT strike, "right", count(*), min(m) FROM near JOIN forward USING (m)
+                WHERE there AND now AND m < ? AND high < greatest(0, CASE "right"
+                    WHEN 'CE' THEN lowest + least(basis, 0) - strike ELSE strike - highest - greatest(basis, 0) END) - ?
+                GROUP BY ALL ORDER BY ALL""", [until, self.c.settings.dq_intrinsic_tol]):
             self.add(name(strike, right), "below_intrinsic", FAULT, count, first)
 
     def every_option(self, cm: Session, fo: Session) -> None:

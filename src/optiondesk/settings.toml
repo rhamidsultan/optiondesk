@@ -9,8 +9,11 @@ source_order = ["zerodha", "truedata", "from_1s"]
 # Only the days from here on are taken from it, as Zerodha's.
 zerodha_index_from = 2026-10-22
 
-# The quality check of a day (F-10) and its coverage (F-11).
-dq_strikes = 10            # strikes on each side of the money that must have a price every minute
-dq_intrinsic_tol = 1.0     # rupees an option may close below its value if exercised now
+# The quality check of a day (F-10) and its coverage (F-11). Chosen on the owner's own files, Oct 2024 to Dec 2026: near the
+# money no minute is missing, but from 7 strikes in the money on an option is not traded every minute (1.6% of minutes
+# there without a price, 21% at 10 strikes), which says nothing about the data.
+dq_strikes = 6             # strikes on each side of the money that must have a price every minute (300 points)
+dq_intrinsic_tol = 5.0     # rupees an option's best price in a minute may be below the least it was worth in it
 dq_flat_minutes = 10       # an index that does not move this long is a fault, unless the market explains it
 dq_settling_minutes = 30   # at the end of its last day an option follows the settlement average, not the index of now
+dq_closing_minutes = 10    # the index's closing value is published up to this long after the close
