@@ -123,18 +123,18 @@ def charts(p: Pair) -> str:
     minutes = p.minutes
     first, last = minutes[0].at - BAR, minutes[-1].at
     prices = [v for m in minutes for v in (m.both, m.call, m.put) if v is not None]
-    traded = [t.at for t in (p.sold, p.bought) if t]
+    traded = [t.at for t in (p.sold, p.bought) if t] if p.sold else []
     options = Panel(first, last, 0, max(prices) * 1.04, 230, 26)
     body = options.frame(False, "₹") + "".join(map(options.mark, traded))
     body += options.line(minutes, lambda m: m.call, "call") + options.line(minutes, lambda m: m.put, "put")
     body += options.line(minutes, lambda m: m.both, "both")
     for trade in (p.sold, p.bought):
-        if trade:
+        if trade and p.sold:
             body += f'<circle class="dot" cx="{options.x(trade.at)}" cy="{options.y(trade.both)}" r="5"/>'
     x, end = options.x(p.entry), options.x(p.exit)
     if p.sold:
         body += f'<text x="{max(x, 0)}" y="15" text-anchor="{"start" if x < PLOT - 60 else "end"}">sold</text>'
-    if p.bought and end - x > 110:
+    if p.sold and p.bought and end - x > 110:
         body += f'<text x="{end}" y="15" text-anchor="end">bought back</text>'
     known = [m.index for m in minutes if m.index is not None]
     out = _svg(options, body, f"Price of the {number(p.strike)} call and put, and both together", 4)
@@ -145,7 +145,7 @@ def charts(p: Pair) -> str:
         y = index.y(p.strike)
         body = (index.frame(True) + f'<line class="limit" x1="0" x2="{PLOT - 8}" y1="{y}" y2="{y}"/>'
                 + "".join(map(index.mark, traded)) + index.line(minutes, lambda m: m.index, "index"))
-        still = f"; it stands still from {p.frozen:%H:%M}, in the closing auction" if p.frozen else ""
+        still = f". NIFTY stands still from {p.frozen:%H:%M}, in the closing auction" if p.frozen else ""
         out += ('<p class="legend-line"><span class="key index"></span>NIFTY <span class="key limit"></span>'
                 f"strike {number(p.strike)}{still}</p>"
                 + _svg(index, body, "NIFTY through the day, with the strike", 26))
@@ -172,6 +172,8 @@ def _result(p: Pair) -> str:
     rows = [(f"If sold at {p.entry:%H:%M}", _trade(p.sold, f", NIFTY {points(p.index)}{old}" if p.index else "")),
             (f"If bought back at {p.exit:%H:%M}" if left else "If bought back",
              _trade(p.bought) if left else "no minute was left that day")]
+    if not p.sold:
+        rows.pop()
     gross, costs = p.gross, p.charges()
     if gross is not None and costs is not None:
         word = "lost" if gross < costs else "made"
@@ -204,16 +206,17 @@ def _table(p: Pair) -> str:
 
 
 def _choices(asked: Asked, p: Pair, step: int) -> str:
-    def strike(value: int, text: str, label: str) -> str:
-        return asked.link(text, f' aria-label="{label} {number(value)}"', strike=value)
+    def strike(value: int, text: str) -> str:
+        return asked.link(text, f' aria-label="Strike {number(value)}"', strike=value)
 
+    # only ‹ and › choose a strike; otherwise it follows the money at every time and expiry
     middle = ("<span>at the money</span>" if p.strike == p.money else "<span></span>" if p.money is None
-              else strike(p.money, "at the money", "Strike at the money,"))
+              else asked.link(f"at the money: {number(p.money)}", strike=None))
     lower, higher = (p.strike - 1) // step * step, (p.strike // step + 1) * step
-    out = (f'<nav class="steps" aria-label="Strikes">{strike(lower, f"‹ {number(lower)}", "Strike")}{middle}'
-           f'{strike(higher, f"{number(higher)} ›", "Strike")}</nav>')
-    links = [asked.link(f"{day_text(e, year=False)}", ' aria-current="true"' if e == p.expiry else "", expiry=e,
-                        strike=p.strike) for e in p.expiries]
+    out = (f'<nav class="steps" aria-label="Strikes">{strike(lower, f"‹ {number(lower)}")}{middle}'
+           f'{strike(higher, f"{number(higher)} ›")}</nav>')
+    links = [asked.link(f"{day_text(e, year=False)}", ' aria-current="true"' if e == p.expiry else "", expiry=e)
+             for e in p.expiries]
     return f'{out}<nav class="steps choice" aria-label="Expiries"><span>Expiry</span>{"".join(links)}</nav>'
 
 
