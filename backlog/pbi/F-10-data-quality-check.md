@@ -41,3 +41,7 @@ Spot vs futures vs options consistency (a separate PBI for v0.2).
   money: 32 in the same prices. In the last 30 minutes of its last day it is not compared (it follows the settlement average).
 - `dq_strikes` is 6, not 10: from 7 strikes in the money an option is not traded every minute, which is no fault of the data.
 - The report is `dq/<underlying>/<date>.json`; the index's closing value, published up to 10 minutes after the close, is a market event.
+- Prices that are there but wrong (data-reviewer, 29 Dec): strike + call - put compared between strikes and with the index, a day
+  shifted by a minute, a lone high or low; each limit widens by the index's range in the minute. A bar with volume 0 is no price.
+  The strikes at the money are expected from the first minute of the session, traded or not.
+- The near future is checked only on days that have it: Zerodha's files and the recordings do not.
