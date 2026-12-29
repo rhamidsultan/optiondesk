@@ -19,7 +19,7 @@ As the straddle researcher, I want one event loop that feeds the straddle bars a
 - AC2 Given the strategy asks for a leg's price or open P&L, When it is answered, Then it uses the price at the clock's simulated moment, never a later bar's price.
 - AC3 Given money values, When they are computed, Then they are integer paise; prices are decimals rounded to tick size; no floats in P&L.
 - AC4 Given two runs with the same inputs, When their outputs are compared, Then they are byte-identical.
-- AC5 Given a day on or after the date F-03 starts the closing auction, When the loop runs after the index freeze, Then option legs still price and fill until F-03's FO close, the frozen index is not counted as stale, and any use of it is labelled "index frozen".
+- AC5 Given a day on or after the date F-03 starts the closing auction, When the loop runs after the index freeze, Then option legs still price and fill until the contract's own close (`calendar.contract_close`: 15:30 on its expiry day since 7 Dec 2026), the frozen index is not counted as stale, and any use of it is labelled "index frozen".
 
 ## Test cases
 Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.

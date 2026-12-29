@@ -2,12 +2,14 @@
 
     from optiondesk import calendar
     calendar.is_trading("NSE", d)
-    calendar.session("NSE", "FO", d).windows      # ((09:15, 15:40),); two windows on a split session
+    calendar.session("NSE", "FO", d).windows      # ((09:15, 15:45),) today; two windows on a split session
+    calendar.contract_close("NSE", expiry, d)     # when an index contract stops that day: earlier on its expiry day
 
 A year without a holiday list, or a session whose times are not in the tables, raises RuleMissing: "not known" is never
-taken for "open". CM times are those of the stocks in NIFTY (all have F&O): from 3 Aug 2026 they stop at 15:15 and go
-into the closing auction, so the index is frozen from then. The F&O pre-open is for futures only and is not in
-the tables.
+taken for "open". CM times are those of the stocks in NIFTY (all have F&O): from 3 Aug 2026 they stop before the
+closing auction (at 15:15, from 7 Dec 2026 at 15:30), and the index is frozen from then. An index contract stops earlier
+than the others on the day it expires: `close_expiring`, 15:30 from 7 Dec 2026. The F&O pre-open is for futures only and
+is not in the tables.
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ class Session:
     pre_open: time | None = None  # start of the pre-open; None = not in the tables, not "there is none"
     auction: Window | None = None  # closing auction
     index_frozen_from: time | None = None
+    close_expiring: time | None = None  # F&O: when index contracts that expire this day stop; None = not in the tables
 
     @property
     def open(self) -> time:
@@ -168,8 +171,23 @@ class Calendar:
         in_order = [t for t in times if t is not None]
         if in_order != sorted(in_order) or times[1] == times[2] or auction and start == end:
             raise TableError(f"sessions of {key} on {day} are out of order: {', '.join(map(str, in_order))}")
+        expiring = maybe("session_close_expiring")
+        if expiring and not at("session_open") < expiring <= at("session_close"):
+            raise TableError(f"session_close_expiring of {key} on {day} is {expiring}, outside the session")
         return Session("regular", ((at("session_open"), at("session_close")),), times[0], auction,
-                       auction[0] if auction else None)
+                       auction[0] if auction else None, expiring)
+
+    def contract_close(self, exchange: str, expiry: date, day: date) -> time:
+        """When the index contract expiring on `expiry` stops trading on `day`. Anything that prices, fills or records a
+        contract asks this, not the F&O close: since 7 Dec 2026 a contract stops 15 minutes earlier on its last day."""
+        if day > expiry:
+            raise ValueError(f"on {day} the contract expiring {expiry} no longer exists")
+        session = self.session(exchange, "FO", day)
+        if day < expiry or session.kind != "regular":
+            return session.close
+        if session.close_expiring is None:
+            raise RuleMissing("session_close_expiring", f"{exchange}|FO", day)
+        return session.close_expiring
 
     def previous_trading_day(self, exchange: str, day: date) -> date:
         """The last trading day before `day`."""
@@ -205,6 +223,10 @@ def is_holiday(exchange: str, day: date) -> bool:
 
 def session(exchange: str, segment: str, day: date) -> Session:
     return current().session(exchange, segment, day)
+
+
+def contract_close(exchange: str, expiry: date, day: date) -> time:
+    return current().contract_close(exchange, expiry, day)
 
 
 def previous_trading_day(exchange: str, day: date) -> date:

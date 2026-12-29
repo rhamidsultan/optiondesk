@@ -59,6 +59,58 @@ def test_times_across_3_august_2026():
     assert cal.session("NSE", "FO", D("2026-07-31")).close == T("15:30")
 
 
+def test_times_across_7_december_2026():
+    """NSE/FAOP/77356, NSE/CMTR/77355: a later, shorter auction; F&O to 15:45, expiring index contracts to 15:30."""
+    def fo(d):
+        s = cal.session("NSE", "FO", D(d))
+        return s.close, s.close_expiring
+
+    assert [fo(d) for d in ("2026-07-31", "2026-08-03", "2026-12-04", "2026-12-07", "2026-12-29")] == [
+        (T("15:30"), T("15:30")), (T("15:40"), T("15:40")), (T("15:40"), T("15:40")),
+        (T("15:45"), T("15:30")), (T("15:45"), T("15:30"))]
+    old, new = (cal.session("NSE", "CM", D(d)) for d in ("2026-12-04", "2026-12-07"))
+    assert (old.close, old.auction) == (T("15:15"), (T("15:15"), T("15:35")))
+    assert (new.close, new.auction, new.index_frozen_from) == (T("15:30"), (T("15:30"), T("15:40")), T("15:30"))
+    assert new.close_expiring is None
+
+
+def test_when_one_contract_stops(make):
+    def stop(expiry, day):
+        return cal.contract_close("NSE", D(expiry), D(day))
+
+    assert [stop("2026-12-29", d) for d in ("2026-12-04", "2026-12-28", "2026-12-29")] == [
+        T("15:40"), T("15:45"), T("15:30")]
+    assert stop("2027-01-05", "2026-12-29") == T("15:45") and stop("2026-12-01", "2026-12-01") == T("15:40")
+    with pytest.raises(ValueError, match="no longer exists"):
+        stop("2026-12-22", "2026-12-23")
+    with pytest.raises(cal.NotTradingDay):
+        stop("2026-12-29", "2026-12-25")
+    c = make(times=["session_open,TST|FO,09:15,time,trade_date,2025-01-01,,,,s",
+                    "session_close,TST|FO,15:45,time,trade_date,2025-01-01,,,,s"])
+    assert c.contract_close("TST", D("2025-03-04"), D("2025-03-03")) == T("15:45")
+    with pytest.raises(RuleMissing, match="close_expiring"):
+        c.contract_close("TST", D("2025-03-03"), D("2025-03-03"))
+
+
+def test_an_expiring_close_outside_the_session_is_refused(make):
+    for close in ("09:15", "15:31"):
+        c = make(times=["session_open,TST|FO,09:15,time,trade_date,2025-01-01,,,,s",
+                        "session_close,TST|FO,15:30,time,trade_date,2025-01-01,,,,s",
+                        f"session_close_expiring,TST|FO,{close},time,trade_date,2025-01-01,,,,s"])
+        with pytest.raises(TableError, match="outside the session"):
+            c.session("TST", "FO", D("2025-03-03"))
+
+
+def test_zerodhas_closing_times():
+    def at(segment, d):
+        return cal.square_off("zerodha", segment, D(d)).value
+
+    assert at("FO", "2026-08-03") == at("FO", "2026-12-29") == T("15:26") and at("CM", "2026-12-07") == T("15:25")
+    for segment, d in (("FO", "2026-07-31"), ("CM", "2026-12-04")):  # shares in the auction closed earlier then
+        with pytest.raises(RuleMissing):
+            at(segment, d)
+
+
 @pytest.mark.req("MKT-11")
 @tc("TC-F-03-3")
 def test_square_off_has_a_source_and_no_guess(make):
