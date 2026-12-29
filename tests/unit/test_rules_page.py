@@ -231,9 +231,9 @@ def test_age_of_the_rules_and_a_day_to_come():
     checked = min(dates.values())
     for days, warns in ((0, False), (14, False), (15, True), (16, True)):
         p = Page(today=date.fromordinal(checked.toordinal() + days))
-        assert ("May be out of date:" in p.text) is warns
-        assert f"last checked on {rules_page.day_text(checked)}" in p.text
-        assert p.text.count(f"checked {days} days ago") == (4 if warns else 0)
+        on = rules_page.day_text(checked)
+        assert (f"may be out of date: last checked {days} days ago, on {on}. Ask Claude" in p.text) is warns
+        assert (f"last checked on {on}" in p.text) is not warns
     for day, note in (("2026-12-28", False), ("2026-12-29", False), ("2026-12-30", True), ("2027-03-15", True)):
         assert ("NSE can still change" in Page(day).text) is note
 

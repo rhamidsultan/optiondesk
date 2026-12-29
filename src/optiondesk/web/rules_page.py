@@ -110,7 +110,7 @@ class Sheet:
             text = _windows(session) if session else None
             if session and segment == "FO" and expiring:
                 stop = _clock(session.close_expiring) if session.close_expiring else UNKNOWN
-                text = f"{text}<br><small>Contracts expiring this day stop at {stop}.</small>"
+                text = f"{text}<br>Contracts expiring this day stop at {stop}."
             rows.append((label, text))
             if session:
                 self.sources[f"Hours, {label}"] = days.session_source(EXCHANGE, segment, day)
@@ -285,9 +285,13 @@ def _age(day: date, today: date) -> str:
         text = f'<p class="small">Last checked: {each}.</p>'
     old = [f"{_e(group)}, checked {(today - d).days} days ago" for group, d in dates.items()
            if (today - d).days > CHECK_AFTER]
-    if old:
+    if len(old) == len(dates) and len(set(dates.values())) == 1:
+        days = (today - min(dates.values())).days
+        text = (f'<p class="warn"><strong>These rules may be out of date:</strong> last checked {days} days ago, on '
+                f"{day_text(min(dates.values()))}. Ask Claude for a rules check and a new version.</p>")
+    elif old:
         text += (f'<p class="warn"><strong>May be out of date:</strong> {"; ".join(old)}. Ask Claude for a rules '
-                 "check; the date moves with the next version.</p>")
+                 "check and a new version.</p>")
     if day > today:
         text += '<p class="small">This day is still to come: NSE can still change its rules.</p>'
     return text
@@ -313,6 +317,7 @@ def body(asked: str | None, today: date) -> tuple[int, str]:
     status, hours, contracts = sheet.status(), sheet.hours(expiring), sheet.contracts(found, last)
     lot = sheet.lot(found[0].date) if found else None
     parts = [title, status, _age(day, today), hours, contracts, sheet.orders(lot), sheet.costs(lot),
-             '<p class="small under">Not on this page yet: order types, price steps, circuit limits, event days.</p>',
+             '<p class="small under">Not on this page yet: order types, price steps, circuit limits, event days, '
+             "the settlement price at expiry.</p>",
              sheet.source_list()]
     return 200, "".join(parts)

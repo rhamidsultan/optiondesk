@@ -16,22 +16,22 @@ As the owner, I want to pick a day on my phone and see NIFTY's trading hours, ex
 for it, so that I can check what the app will use before any result or order depends on it.
 
 ## Acceptance criteria
-- AC1 Given a signed-in device, When "Market rules" is opened from the start page, Then it shows, for NIFTY and for today's date in India: whether NSE trades; the option and index hours, any closing auction and Zerodha's square-off time; the next six expiries, each weekly or monthly with its lot size; the strike step; the most units in one order, also in whole lots of the nearest expiry; the charge rates; and what one lot at ₹100 costs to sell, to buy and to sell and buy back.
+- AC1 Given a signed-in device, When "Market rules" is opened from the start page, Then it shows, for NIFTY and for today's date in India: whether NSE trades; the option and index hours, on an expiry day when the expiring contracts stop, any closing auction and Zerodha's square-off time; the next six expiries, each weekly or monthly with its lot size; the strike step; the most units in one order, also in whole lots of the nearest expiry; the charge rates; and what one lot at ₹100 costs to sell, to buy and to sell and buy back.
 - AC2 Given the page, When another day is chosen, or the previous or next trading day is tapped, Then every value is the one valid on that day.
 - AC3 Given a day on which NSE is closed, When it is shown, Then the page says so with the reason (weekend, or the holiday's name) and names the next trading day.
 - AC4 Given an expiry that a holiday moved, When it is listed, Then the page says from which day.
 - AC5 Given a value that is not in the rule tables, When the page is shown, Then it says "Not known" in that place and never shows a neighbouring value; a day outside the years covered says which years are.
 - AC6 Given any value, When "Sources" is opened, Then its source is named, and a start date that is only assumed is marked as assumed.
-- AC7 Given the page, Then it says on which day the tables were last checked; from 15 days after that day it says so as a warning; a day after today says that NSE can still change the rules.
+- AC7 Given the page, Then it says on which day each group of rules (hours; holidays and expiry days; lot size and order limit; charges) was last checked; from 15 days after that day it warns, naming the group; a day after today says that NSE can still change the rules.
 - AC8 Given a device that is not signed in, When the page is opened, Then the sign-in page is shown and no rule; given a date that is not a date, Then the page asks for one and does not repeat the text.
 
 ## Test cases
 Written by test-designer on 29 Dec 2026 from the criteria and the tables. "Unit" is the page for a fixed today, 29 Dec 2026.
-- TC-F-19-1 (AC1, unit) 29 Dec 2026 in full: hours, auction, 15:26, six expiries (25 Jan moved from 26 Jan), 1,800 units = 27 lots, rates, ₹36.09, ₹26.54 and ₹62.63 (each part rounded per order, as F-05 AC1 says).
+- TC-F-19-1 (AC1, unit) 29 Dec 2026 in full: hours (15:45, expiring contracts 15:30), auction, 15:26, six expiries (25 Jan moved from 26 Jan), 1,800 units = 27 lots, rates, ₹36.09, ₹26.54 and ₹62.63 (each part rounded per order, as F-05 AC1 says).
 - TC-F-19-2 (AC1, unit) 18:29:59 UTC is still 29 Dec in India, 18:30:00 is 30 Dec.
 - TC-F-19-3 (AC1, AC2, unit) Lot and cost on both sides of 26 Apr 2024, 26 Dec 2024 and 30 Dec 2025.
 - TC-F-19-4 (AC2, unit) Order limit on 1, 5 and 30 Oct and 2 Nov 2026.
-- TC-F-19-5 (AC1, AC5, unit) Hours on 31 Jul and 3 Aug 2026; square-off not known before 22 Oct 2026.
+- TC-F-19-5 (AC1, AC5, unit) Hours on 31 Jul and 3 Aug 2026; 15:26 square-off from 3 Aug 2026, not known before.
 - TC-F-19-6 (AC4, unit) Moved expiries of Oct and Nov 2026; none moved around 28 Aug 2025.
 - TC-F-19-7 (AC3, unit) Christmas, weekends, Republic Day, Diwali 2027: reason and next trading day.
 - TC-F-19-8 (AC1, AC5, unit) Muhurat 2025 and 2026 (index hours not known), the split Saturday of 2 Mar 2024.

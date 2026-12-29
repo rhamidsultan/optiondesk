@@ -69,6 +69,9 @@ def test_it_says_what_it_is_doing(device):  # noqa: F811
     assert page.evaluate(tap, ".steps a:last-child") == "Loading…"
     page.wait_for_url("**/rules?date=2026-12-28")
     assert page.inner_text("#message") == ""
+    page.go_back()                                                    # the date field names the day that is shown
+    page.wait_for_url("**/rules?date=2026-12-24")
+    page.wait_for_function("document.getElementById('day').value === '2026-12-24'")
     page.fill("#day", "2029-01-01")                                   # outside the tables: the page itself explains it
     page.click("#pick button")
     page.locator(".status").filter(has_text="The rules here cover").wait_for()
