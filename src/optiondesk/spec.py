@@ -107,8 +107,9 @@ def _check(name: str, value: Any) -> None:
     f = FIELDS[name]
     if type(value) is not f.kind:
         raise SpecError(f"{name} must be {_KINDS[f.kind]}, not {value!r}")
-    number = isinstance(value, int | float) and not isinstance(value, bool)
-    if number and not (math.isfinite(value) and f.least <= value <= f.most):
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int | float) and not (math.isfinite(value) and f.least <= value <= f.most):
         raise SpecError(f"{name} must be from {f.least:g} to {f.most:g} ({f.unit}), not {value!r}")
     if isinstance(value, str) and not re.fullmatch(r"[A-Z][A-Z0-9]*", value):
         raise SpecError(f"{name} must be the name of an index, like NIFTY, not {value!r}")
