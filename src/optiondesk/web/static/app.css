@@ -69,6 +69,7 @@ summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; 
 .d[aria-current] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .d:focus-visible { outline-offset: 5px; }
 .days { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; margin: 0; }
+.days a { min-width: 44px; }
 .warn code { display: block; margin-top: 4px; }
 .menu { margin: 0 0 24px; border-top: 1px solid var(--line); }
 .menu a { display: flex; justify-content: space-between; padding: 14px 2px; border-bottom: 1px solid var(--line);
@@ -87,7 +88,7 @@ li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .choice span { color: var(--soft); }
 .choice [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
 #chart { margin: 14px 0 0; touch-action: pan-y; border-radius: 8px; }
-/* the numbers belong to the drawing and grow with it; larger text has the table below */
+/* larger text would push the numbers over the lines; the readout and the table below do grow */
 #chart svg { display: block; width: 100%; height: auto; overflow: visible; -webkit-text-size-adjust: none;
   text-size-adjust: none; }
 #chart text { font-size: 15px; fill: var(--soft); font-variant-numeric: tabular-nums; }
