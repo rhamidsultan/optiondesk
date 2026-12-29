@@ -22,4 +22,12 @@ As the straddle researcher, I want one event loop that feeds the straddle bars a
 - AC5 Given a day on or after the date F-03 starts the closing auction, When the loop runs after the index freeze, Then option legs still price and fill until the contract's own close (`calendar.contract_close`: 15:30 on its expiry day since 7 Dec 2026), the frozen index is not counted as stale, and any use of it is labelled "index frozen".
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
+Prices are made up and simple enough to work the day out by hand; days, hours, expiries, lots and charges come from the tables.
+- TC-B-04-1 (AC1, AC2, unit) A whole day by hand; the session gets the bars of one minute at a time, also of one without a price.
+- TC-B-04-3 (AC3, unit) Every amount is a whole number of paise; an order above the exchange's limit goes out in parts.
+- TC-B-04-4 (AC4, unit) Two runs, and a store written in another order, give the same bytes.
+- TC-B-04-5 (AC5, unit) On 29 Dec 2026 the expiring contract is followed to 15:30 and the next one to 15:45.
+
+## Decided when built (29 Dec 2026)
+- The index is used once, at the entry time, so no decision can rest on a frozen index unless `entry_time` is that late (AC5).
+- `python -m optiondesk.backtest <store> --from ... --to ...` runs it and prints a line for each day.

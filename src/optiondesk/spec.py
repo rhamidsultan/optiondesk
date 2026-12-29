@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from datetime import time
+from pathlib import Path
 from typing import Any
 
 STRATEGY = "short_straddle"
@@ -154,3 +155,7 @@ def load(text: str) -> Spec:
     if unknown:
         raise SpecError(f"{', '.join(unknown)}: there is no such setting")
     return Spec(**{k: _READ.get(FIELDS[k].kind, lambda _, v: v)(k, v) for k, v in values.items()})
+
+
+def read(path: Path) -> Spec:
+    return load(path.read_text())
