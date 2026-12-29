@@ -1,4 +1,5 @@
 """The bar store (PBI F-08, #8). Prices here are made up."""
+import re
 from datetime import UTC, date, datetime, timedelta
 
 import duckdb
@@ -169,13 +170,15 @@ def test_a_bar_that_does_not_fit_is_refused(store, bars, message):
 
 
 @pytest.mark.req("DATA-03")
-@pytest.mark.parametrize("text, message", [
-    ('[prices]\nzerodha_index_from = 2026-10-22\nsource_order = ["zerodha", "truedata"]', "from_1s"),
-    ('[prices]\nzerodha_index_from = 2026-10-22\nsource_order = ["zerodha", "truedata", "from_1s", "zerodha"]', "once"),
-    ('[prices]\nzerodha_index_from = "22 Oct"\nsource_order = ["zerodha", "truedata", "from_1s"]', "must be a day"),
-    ("[prices]", "source_order"),
+@pytest.mark.parametrize("line, instead, message", [
+    ("source_order = .*", 'source_order = ["zerodha", "truedata"]', "from_1s"),
+    ("source_order = .*", 'source_order = ["zerodha", "truedata", "from_1s", "zerodha"]', "once"),
+    ("source_order = .*", "", "source_order"),
+    ("zerodha_index_from = .*", 'zerodha_index_from = "22 Oct"', "must be a day"),
 ])
-def test_wrong_settings_stop_the_start(tmp_path, text, message):
+def test_wrong_settings_stop_the_start(tmp_path, line, instead, message):
+    text, changed = re.subn(line, instead, settings.FILE.read_text())
+    assert changed == 1
     (tmp_path / "settings.toml").write_text(text)
     with pytest.raises(settings.SettingsError, match=message):
         settings.load(tmp_path / "settings.toml")
