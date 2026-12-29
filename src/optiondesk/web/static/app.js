@@ -98,7 +98,7 @@ if ((page === "rules" || page === "backtest") && document.getElementById("pick")
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
 }
-if (message) document.querySelectorAll(".steps a").forEach((a) => {
+if (message) document.querySelectorAll(".steps a, .menu a").forEach((a) => {
   a.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
     a.classList.add("busy");

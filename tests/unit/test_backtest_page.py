@@ -38,9 +38,9 @@ def test_every_line_of_the_day_with_its_reason(store):
         "10:00 Stop of the put moved to its sold price, because the other one stopped 99.75",
         "10:30 Sold the call again back at its first price, ₹99.75 89.75",
         "15:15 Bought back the call exit time 90.25", "15:15 Bought back the put exit time 60.25"]
-    assert "Thu 22 Jan 2026: −₹" in text  # 159.25 before charges, less than what six orders cost
+    assert "Backtest, Thu 22 Jan 2026: −₹" in text  # 159.25 before charges, less than what six orders cost
     assert "+₹159.25 before ₹" in text and "of charges at Zerodha for 6 orders" in text
-    assert "23,500 straddle, 1 lot of 65, expires Tue 27 Jan 2026. NIFTY stood at 23,499.00." in text
+    assert "23,500 straddle, 1 lot of 65, expires Tue 27 Jan 2026. NIFTY stood at 23,499.00 at 09:20." in text
     assert "No order was placed." in text and "A second calculation makes the same trades." in text
     assert body.count('<circle class="dot call sold"') == 2 and body.count('<circle class="dot put bought"') == 1
 
@@ -77,7 +77,7 @@ def test_the_file_has_the_lines_of_the_page(store):
 
 
 @pytest.mark.parametrize("day, status, says", [
-    ("2026-01-26", 200, "Mon 26 Jan 2026: nothing sold Its prices are not here. Stored are"),
+    ("2026-01-26", 200, "Mon 26 Jan 2026: none Its prices are not here. Stored are"),
     ("soon", 400, "That is not a day."), ("<b>", 400, "That is not a day."),
     ("2028-01-03", 200, "Its prices are not here.")])
 def test_a_day_without_a_backtest(store, day, status, says):

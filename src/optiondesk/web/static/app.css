@@ -108,7 +108,8 @@ li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .dot.bought.call { stroke: var(--call); }
 .dot.bought.put { stroke: var(--put); }
 .ring { display: inline-block; width: 11px; height: 11px; border: 2.5px solid var(--soft); border-radius: 50%;
-  margin: 0 5px 0 12px; vertical-align: -1px; }
+  margin: 0 6px 0 14px; vertical-align: -1px; }
+.ring:first-child { margin-left: 0; }
 .ring.sold { background: var(--soft); }
 .trades td:first-child, .trades td:last-child, .trades th { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trades .note td { color: var(--soft); }

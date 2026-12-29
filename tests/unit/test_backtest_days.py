@@ -58,7 +58,8 @@ def test_closed_days_are_not_listed_and_unusable_ones_say_why(tmp_path):
     days = list(Backtest(store, any_day()).run(D("2026-01-20"), D("2026-01-27")))
     assert [(str(d.date), d.state, d.reason) for d in days] == [
         ("2026-01-20", "left", "its prices are not here, or not checked"),
-        ("2026-01-21", "left", "its prices are missing (options_pct=51.2, money_pct=51.2)"),
+        ("2026-01-21", "left", "its prices are missing: only 51.2% of the option prices, "
+                               "only 51.2% of the prices at the money"),
         ("2026-01-22", "traded", ""),
         ("2026-01-23", "left", "its prices are not here, or not checked"),
         ("2026-01-27", "left", "no price of both options at the entry time")]  # the 26th was a holiday
@@ -68,14 +69,15 @@ def test_closed_days_are_not_listed_and_unusable_ones_say_why(tmp_path):
 @tc("TC-B-09-7")
 @pytest.mark.parametrize("but, issues, reason", [
     ("clock < '15:15' OR clock > '15:20'", [], ""),  # a hole after the exit time
-    ("clock != '15:14'", [], "a thin day: 1 minutes without a price of its options"),
-    ("clock != '09:20'", [], "a thin day: 1 minutes without a price of its options"),
+    ("clock != '15:14'", [], "a thin day: 1 minute without a price of its options"),
+    ("clock != '09:20'", [], "a thin day: 1 minute without a price of its options"),
     ("clock != '09:19'", [], ""),
     ("TRUE", [fault(f"{NEAR} 24050 CE")], ""), ("TRUE", [fault("NIFTY 2026-02-03 24000 CE")], ""),  # not ours
-    ("TRUE", [fault(f"{NEAR} 24000 CE")], f"a thin day: {NEAR} 24000 CE (spike) looks wrong"),
-    ("TRUE", [fault(f"{NEAR} 24000 CE and PE", "parity")], f"a thin day: {NEAR} 24000 CE and PE (parity) looks wrong"),
-    ("TRUE", [fault(f"{NEAR} options", "shifted")], f"a thin day: {NEAR} options (shifted) looks wrong"),
-    ("TRUE", [fault("NIFTY index", "flat")], "a thin day: NIFTY index (flat) looks wrong"),
+    ("TRUE", [fault(f"{NEAR} 24000 CE")], "a thin day: the call does not look right at 11:00"),
+    ("TRUE", [fault(f"{NEAR} 24000 CE and PE", "parity")],
+     "a thin day: the call and the put do not look right at 11:00"),
+    ("TRUE", [fault(f"{NEAR} options", "shifted")], "a thin day: an option price does not look right at 11:00"),
+    ("TRUE", [fault("NIFTY index", "flat")], "a thin day: the index does not look right at 11:00"),
     ("TRUE", [fault("INDIAVIX index"), fault("NIFTY futures"), fault("NIFTY index", "outside_session")], ""),
 ])
 def test_a_thin_day_is_used_only_if_its_own_prices_are_whole(tmp_path, but, issues, reason):

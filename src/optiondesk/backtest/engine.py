@@ -159,7 +159,7 @@ class Backtest:
         if checked.state == coverage.THIN:
             wrong = _wrong(checked, f"{name} {expiry}", strike)
             if unseen or wrong:
-                why = f"{unseen} minutes without a price of its options" if unseen else f"{wrong} looks wrong"
+                why = f"{unseen} minute{'s' if unseen != 1 else ''} without a price of its options" if unseen else wrong
                 return Day(day, LEFT, f"a thin day: {why}", expiry=expiry, strike=strike, unseen=unseen, **seen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
 
@@ -217,8 +217,8 @@ class Backtest:
 
 
 def _why(checked: coverage.Day) -> str:
-    known = {"no_report": "not here, or not checked", "not_known": "of a day whose hours are not known"}
-    return known.get(checked.reasons[0], f"missing ({', '.join(checked.reasons)})")
+    known = {"no_report": "not here, or not checked", "not_known": "of a day whose trading hours are not known"}
+    return known.get(checked.reasons[0], f"missing: {', '.join(coverage.in_words(checked))}")
 
 
 def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
@@ -228,7 +228,10 @@ def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
         ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
         if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
                 and not name.startswith("INDIAVIX") and not name.endswith(" futures")):
-            return f"{name} ({issue['kind']})"
+            what = ("the call and the put do" if name.endswith("CE and PE") else "the call does" if name.endswith("CE")
+                    else "the put does" if name.endswith("PE") else "an option price does" if "options" in name
+                    else "the index does")
+            return f"{what} not look right at {issue['example'][11:]}"
     return ""
 
 

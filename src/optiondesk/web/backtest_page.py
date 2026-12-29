@@ -73,7 +73,8 @@ def _trades(day: Day, spec: Spec) -> str:
         note = "" if isinstance(line, Trade) else ' class="note"'
         out += f"<tr{note}><td>{line.at:%H:%M}</td><td>{what}{_small(why)}</td><td>{line.price:.2f}</td></tr>"
     head = "".join(f'<th scope="col">{name}</th>' for name in ("Time", "What", "₹"))
-    return f'<table class="trades"><thead><tr>{head}</tr></thead><tbody>{out}</tbody></table>'
+    return (f'<div class="wide"><table class="trades"><thead><tr>{head}</tr></thead><tbody>{out}</tbody></table>'
+            "</div>")
 
 
 def _small(text: str) -> str:
@@ -168,7 +169,8 @@ def body(store: Store | None, asked: str | None, spec: Spec | None = None) -> tu
     top, spec = START + _form(chosen, stored), spec or Spec()
 
     def nothing(why: str, more: str = "") -> tuple[int, str]:
-        return 200, (f'{top}<h2 class="day" id="result">{day_text(chosen)}: nothing sold</h2>'
+        return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
+                     f'{"nothing sold" if more else "none"}</h2>'
                      f'<p class="status closed">{why}</p>{more}{_settings(spec)}')
 
     if not stored[0] <= chosen <= stored[-1]:
@@ -190,11 +192,13 @@ def body(store: Store | None, asked: str | None, spec: Spec | None = None) -> tu
     marks = [Mark(t.at, LEGS[t.right], float(t.traded), t.side == SELL) for t in day.trades]
     expires = "this day" if day.expiry == chosen else day_text(day.expiry)
     lots = f"{spec.lots} lot{'s' if spec.lots != 1 else ''} of {day.quantity // spec.lots}"
-    return 200, (f'{top}<h2 class="day" id="result">{day_text(chosen)}: {signed(day.net)}</h2>'
+    return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
+                 f'<span class="whole">{signed(day.net)}</span></h2><p><strong>No order was placed.</strong> This is '
+                 "what the strategy would have done with optiondesk's usual settings, not those of your Algo Lab "
+                 "session.</p>"
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
-                 f"{points(float(day.index))}.{_small(seen)}</p>"
+                 f"{points(float(day.index))} at {spec.entry_time:%H:%M}.{_small(seen)}</p>"
                  f"{_trades(day, spec)}{_money(day)}"
-                 '<p class="small under"><strong>No order was placed.</strong> This is what the strategy of today\'s '
-                 "settings would have done. All times are India's (IST). "
-                 f'<a href="/backtest.csv?date={chosen}" download>Trades as a file</a></p>{charts(p, marks)}'
+                 f'<p><a href="/backtest.csv?date={chosen}" download="backtest-{chosen}.csv">Trades as a file</a></p>'
+                 f'{charts(p, marks)}<p class="small">All times are India\'s (IST).</p>'
                  f"{_doubts(store, day, spec)}{table(p)}{_settings(spec)}")
