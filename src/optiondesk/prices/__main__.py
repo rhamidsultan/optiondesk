@@ -1,4 +1,4 @@
-"""python -m optiondesk.prices import <incoming> <store>: bring raw price files into the store."""
+"""python -m optiondesk.prices import <incoming> <store>: bring raw price files into the store and check the days."""
 from __future__ import annotations
 
 import argparse
@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from optiondesk.prices import importer
+from optiondesk.prices import importer, quality
 from optiondesk.prices.store import INDIA, Store
 
 
@@ -20,13 +20,24 @@ def main(argv: list[str] | None = None) -> int:
     if not args.incoming.is_dir():
         print(f"There is no folder {args.incoming}.", file=sys.stderr)
         return 2
-    store = Store(args.store)
+    store, now = Store(args.store), datetime.now(INDIA)
+
+    def say(text: str) -> None:
+        print(text, flush=True)
+
     try:
-        changed = importer.run(args.incoming, store, datetime.now(INDIA), lambda text: print(text, flush=True))
+        changed = importer.run(args.incoming, store, now, say)
     except importer.ImportFailed as e:
         print(f"Import stopped: {e}", file=sys.stderr)
         return 1
-    print(f"Done: {len(changed)} days changed." if changed else "Done: nothing new.")
+    checked = quality.check(quality.Checker(store), importer.UNDERLYING, changed, say)
+    if changed or checked:
+        log = importer.read_log(store)
+        log["last_change"] = {"at": now.isoformat(timespec="seconds"), "days_changed": len(changed),
+                              "days_checked": len(checked), "reports": f"dq/{importer.UNDERLYING}"}
+        importer.write_json(importer.log_path(store), log)
+    say(f"Done: {len(changed)} days changed, {len(checked)} days checked." if changed or checked else
+        "Done: nothing new.")
     return 0
 
 

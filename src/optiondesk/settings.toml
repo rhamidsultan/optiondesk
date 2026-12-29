@@ -8,3 +8,9 @@ source_order = ["zerodha", "truedata", "from_1s"]
 # The index file that Algo Lab keeps (NIFTY_minute.csv) is TrueData's up to the end of the trial and Zerodha's after it.
 # Only the days from here on are taken from it, as Zerodha's.
 zerodha_index_from = 2026-10-22
+
+# The quality check of a day (F-10) and its coverage (F-11).
+dq_strikes = 10            # strikes on each side of the money that must have a price every minute
+dq_intrinsic_tol = 1.0     # rupees an option may close below its value if exercised now
+dq_flat_minutes = 10       # an index that does not move this long is a fault, unless the market explains it
+dq_settling_minutes = 30   # at the end of its last day an option follows the settlement average, not the index of now

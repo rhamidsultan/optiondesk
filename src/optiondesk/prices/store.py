@@ -210,7 +210,9 @@ class Store:
              sources: Sequence[str] | None = None) -> None:
         """A view of those files' bars, one a minute for each instrument: the first source in the order that has it."""
         if not files:
-            con.execute(f"CREATE OR REPLACE TEMP TABLE {name} ({COLUMNS})")
+            columns = (column.rsplit(" ", 1) for column in COLUMNS.split(", "))
+            none = ", ".join(f"CAST(NULL AS {kind}) AS {column}" for column, kind in columns)
+            con.execute(f"CREATE OR REPLACE TEMP VIEW {name} AS SELECT {none} WHERE false")
             return
         order = "[" + ", ".join(f"'{s}'" for s in self._sources(sources)) + "]"
         paths = ", ".join(map(quoted, files))

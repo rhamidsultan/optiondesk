@@ -128,7 +128,9 @@ def test_the_command_says_what_it_did(incoming, store, tmp_path, capsys):
     assert main(["import", str(incoming), str(store.root)]) == 0
     out = capsys.readouterr().out
     assert "5 new or changed parts" in out and "15 bars of 2 files, 2026-01-22 to 2026-01-23" in out
-    assert out.endswith("Done: 3 days changed.\n")
+    trading_days = len(list((store.root / "dq" / "NIFTY").iterdir()))  # the empty ones in between too
+    assert trading_days > 300 and out.endswith(f"Done: 3 days changed, {trading_days} days checked.\n")
+    assert importer.read_log(store)["last_change"]["reports"] == "dq/NIFTY"
     assert main(["import", str(incoming), str(store.root)]) == 0
     assert capsys.readouterr().out.endswith("Done: nothing new.\n")
     assert main(["import", str(tmp_path / "nowhere"), str(store.root)]) == 2
