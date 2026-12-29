@@ -6,7 +6,11 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
   read with DuckDB. A bar is known only at its end (`as_of`), every bar keeps its source, and a reader can ask for one source
   only. Which source wins when two have the same minute is in `src/optiondesk/settings.toml`, the file for our own choices
-  (not market rules). Nothing is imported yet.
+  (not market rules).
+- F-09a (#9): `python -m optiondesk.prices import <incoming> <store>` brings the owner's TrueData files in: the index, India VIX,
+  the near future and NIFTY options. Run on the real files on 29 Dec: 57.9 million option bars, 500 trading days, 15 Oct 2024 to
+  21 Oct 2026, no bar twice, 80 samples equal to their raw files. TrueData has no minutes before 15 Oct 2024, and its last day
+  is 21 Oct, not 22 Oct as #9 says. Bank Nifty's index is left for later (NIFTY only).
 
 ## Market rules (27 Dec 2026)
 - 29 Dec: `0.1.0-rc.3` runs on staging, with the Market rules page; the owner checked it on his iPhone.
