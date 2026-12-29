@@ -25,6 +25,8 @@ class Prices:
     dq_flat_minutes: int
     dq_settling_minutes: int
     dq_closing_minutes: int
+    coverage_complete_pct: float
+    coverage_thin_pct: float
 
     def __post_init__(self) -> None:
         if sorted(self.source_order) != sorted(SOURCES):
@@ -32,10 +34,12 @@ class Prices:
         if type(self.zerodha_index_from) is not date:
             raise SettingsError("prices.zerodha_index_from must be a day")
         for name in ("dq_strikes", "dq_intrinsic_tol", "dq_flat_minutes", "dq_settling_minutes",
-                     "dq_closing_minutes"):
+                     "dq_closing_minutes", "coverage_complete_pct", "coverage_thin_pct"):
             value = getattr(self, name)
             if not isinstance(value, int | float) or isinstance(value, bool) or value < 0:
                 raise SettingsError(f"prices.{name} must be a number, 0 or more")
+        if not self.coverage_thin_pct <= self.coverage_complete_pct <= 100:
+            raise SettingsError("prices.coverage_thin_pct must not be above coverage_complete_pct, nor that above 100")
 
 
 def load(path: Path = FILE) -> Prices:

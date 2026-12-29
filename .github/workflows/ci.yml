@@ -303,6 +303,26 @@ jobs:
           fi
           rm -f all.log ports.txt
 
+      - name: Prices come in on the server and the app reads them (F-11 AC1)
+        run: |
+          sudo deploy/prices.sh prepare
+          in=/var/lib/optiondesk/incoming
+          [ "$(stat -c '%U:%a' $in)" = "$USER:755" ]
+          mkdir -p $in/truedata/underlying $in/truedata/options/NIFTY/2026-01-27
+          bars() { echo "timestamp,open,high,low,close,volume,oi"; for i in $(seq 0 374); do
+            echo "$(date -u -d "2026-01-22 09:15 + $i minutes" '+%F %T'),$1,$1,$1,$1,65,130"; done; }  # made-up prices
+          bars 23500 | gzip > $in/truedata/underlying/NIFTY_50_1min.csv.gz
+          for k in $(seq 23200 50 23800); do for r in CE PE; do
+            bars 400 | gzip > "$in/truedata/options/NIFTY/2026-01-27/$k$r.csv.gz"; done; done
+          chmod -R go-rwx $in/truedata  # as a Mac may send them
+          sudo deploy/prices.sh import | tee import.txt
+          grep -q "9,750 bars of 26 files" import.txt && grep -q "Done: 1 days changed, 1 days checked." import.txt
+          sudo deploy/prices.sh import | grep -q "nothing new"
+          rm import.txt
+          /tmp/phone/bin/python -m tests.server.client "$WEB" prices 2026-01-22 complete
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          if docker exec "$app" touch /prices/x 2>/dev/null; then echo "::error::the app can write prices"; exit 1; fi
+
       - name: A version without sign-in is never public; passkeys and sessions survive going back and forth (AC8, AC9)
         run: |
           phone() { /tmp/phone/bin/python -m tests.server.client "$WEB" "$@"; }

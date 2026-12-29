@@ -4,6 +4,11 @@ Newest first. One line per choice the owner makes.
 
 - 2026-12-29 — Price history (function 3, #8-#12) goes ahead, NIFTY only (Hamid: "Proceed"). He opened his stored prices on
   the Mac for reading, to build and check it; they stay there and on his own servers, never in this repo.
+- 2026-12-29 — Claude goes on through the next functions without waiting for a yes on each (Hamid: "cover as much as possible
+  without waiting for my permission"). Pull requests still wait for his merge.
+- 2026-12-29 — A day is judged on the index and 6 strikes on each side of the money, not 10: further in the money an option is
+  not traded every minute, and nearly every day would look thin (Claude, from the real prices; Hamid can change it in
+  `settings.toml`).
 - 2026-12-29 — Where two sources have the same minute, Zerodha's bar is used first, then TrueData's, then the one made from the
   1-second recordings; a backtest can ask for one source only (Claude, from comparing the stored files; Hamid can change it).
 - 2026-12-29 — A page to look up the market rules of a day goes ahead, as F-19 (Hamid: "Proceed"). It closes function 2 for

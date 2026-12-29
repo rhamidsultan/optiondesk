@@ -26,3 +26,12 @@ so that I know which days a backtest can trust before I run it.
 - TC-F-11-3 (AC2, unit) Lowering "complete" to 90% turns a 95% day from thin to complete.
 - TC-F-11-2 (AC3, unit) A holiday is absent.
 - TC-F-11-4 (AC4, unit) A day without a report is missing / no_report.
+
+## Changed when built (29 Dec 2026)
+- The address is `/api/data/coverage` (answers under `/api/` say 401 without a sign-in instead of showing the sign-in page).
+- `dq_strikes` is 6, see F-10. The strikes come from the strike step (F-02a), because F-07's list of listed contracts is not built
+  and there is none for past days.
+- Minutes before the day's first trade of any contract are expected (F-10): a recording that began late is thin.
+- A day whose hours are not in the tables (Muhurat, 8 Nov 2026) is `missing` with `["not_known"]`; one such day does not make the
+  API refuse a whole range. A range in which the trading days themselves are not known is still refused with 422.
+- The page `/data` and the scripts that bring the prices to a server are part of this PBI.

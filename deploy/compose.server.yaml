@@ -9,8 +9,10 @@ services:
   app:
     environment:
       OD_PUBLIC_ORIGIN: https://${OD_HOST:?set OD_HOST}
+      OD_PRICES: /prices
     volumes:
       - /etc/optiondesk/env:/etc/optiondesk/env:ro
+      - /var/lib/optiondesk/prices:/prices:ro  # written only by deploy/prices.sh (F-11, #12)
     restart: unless-stopped
   db:
     restart: unless-stopped

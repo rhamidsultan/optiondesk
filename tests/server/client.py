@@ -1,6 +1,7 @@
 """A phone made of software, for the staging-sim job: it reaches the deployed server through its real web server on 443.
 
-    python -m tests.server.client <host> enrol <link> | signed-in | refused | sign-in | closed | flood
+    python -m tests.server.client <host> enrol <link> | signed-in | refused | sign-in | closed | flood |
+                                         prices <day> <state>
 State (cookie and passkey) is kept in $RUNNER_TEMP between steps. The certificate is not checked: CI signs its own.
 """
 from __future__ import annotations
@@ -71,6 +72,11 @@ def main(host: str, what: str, *rest: str) -> None:
     elif what == "signed-in":
         r = p.ask("GET", "/")
         assert r.status_code == 200 and "Signed in on" in r.text, r.status_code
+    elif what == "prices":  # the app reads what deploy/prices.sh brought in
+        day, state = rest
+        r = p.ask("GET", f"/api/data/coverage?from={day}&to={day}&underlying=NIFTY")
+        assert r.status_code == 200 and [d["state"] for d in r.json()["days"]] == [state], r.text
+        assert f": {state}</h2>" in p.ask("GET", f"/data?date={day}").text
     elif what == "refused":
         assert p.ask("GET", "/").status_code == 303
     elif what == "flood":  # TC-B-19-17: a made-up X-Forwarded-For per try does not avoid the limit

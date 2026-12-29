@@ -8,6 +8,7 @@ import importlib
 import ipaddress
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,7 +26,8 @@ from optiondesk import env as _env
 from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
-from optiondesk.web import pages, rules_page
+from optiondesk.prices.store import Store as PriceStore
+from optiondesk.web import pages, prices_page, rules_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -68,7 +70,8 @@ def client_address(request: Request, behind_proxy: bool) -> str:
 
 
 def create_app(environment: _env.Environment | None = None, commit: str | None = None, version: str | None = None,
-               settings: _settings.AuthSettings | None = None, store: Store | None = None) -> FastAPI:
+               settings: _settings.AuthSettings | None = None, store: Store | None = None,
+               prices: Path | None = None) -> FastAPI:
     if environment is None:
         environment = _env.current()
         settings = settings or _settings.load(environment)
@@ -79,6 +82,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     if settings and store is None:
         store = Store(settings.database_url)
     auth = Passkeys(settings, store) if settings and store else None
+    prices = prices or (Path(os.environ["OD_PRICES"]) if os.environ.get("OD_PRICES") else None)
+    price_store = PriceStore(prices) if prices else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -252,5 +257,16 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         status, content = rules_page.body(request.query_params.get("date"), today)
         return HTMLResponse(pages.signed_in(environ, "Market rules", content, "rules",
                                             request.state.session.expires_at), status)
+
+    @app.get("/data", response_class=HTMLResponse)
+    def price_history(request: Request) -> Response:
+        status, content = prices_page.body(price_store, request.query_params.get("date"))
+        return HTMLResponse(pages.signed_in(environ, "Price history", content, "data",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/api/data/coverage")
+    def price_coverage(request: Request) -> Response:
+        status, content = prices_page.as_json(price_store, dict(request.query_params))
+        return JSONResponse(content, status)
 
     return app

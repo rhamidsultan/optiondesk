@@ -17,3 +17,5 @@ dq_intrinsic_tol = 5.0     # rupees an option's best price in a minute may be be
 dq_flat_minutes = 10       # an index that does not move this long is a fault, unless the market explains it
 dq_settling_minutes = 30   # at the end of its last day an option follows the settlement average, not the index of now
 dq_closing_minutes = 10    # the index's closing value is published up to this long after the close
+coverage_complete_pct = 99  # of the expected prices, for a day to be complete
+coverage_thin_pct = 80      # and to be thin; below it the day is missing

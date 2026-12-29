@@ -1,5 +1,6 @@
 """Made-up raw price files, in the shape the owner's files have."""
 import gzip
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -46,3 +47,17 @@ def fill(store: Store, day: date, *, expiry: date | None = None, segment: str = 
         if twice:
             con.execute("INSERT INTO new_bars SELECT * FROM new_bars ORDER BY start LIMIT 1")
         store.put(con, segment, underlying)
+
+
+def report(store: Store, day: date, *, options: int = 9_750, spot: int = 375, expected: tuple[int, int] = (375, 9_750),
+           empty: list[list[str]] | None = None, expiry: date | None = None, issues: list[dict] | None = None,
+           source: str = "zerodha", **more) -> None:
+    """A saved report of the quality check: `spot` and `options` prices are there of those `expected`."""
+    value = {"underlying": "NIFTY", "date": str(day), "basis": "x", "trading": True, "expiry": str(expiry or day),
+             "issues": issues or [], "coverage": {
+                 "spot": {"expected": expected[0], "present": spot, "empty": [], "sources": {source: spot}},
+                 "options": {"expected": expected[1], "present": options, "empty": empty or [],
+                             "sources": {source: options}}}} | more
+    path = store.root / "dq" / "NIFTY" / f"{day}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({k: v for k, v in value.items() if v is not None}))
