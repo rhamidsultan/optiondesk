@@ -173,6 +173,7 @@ class Sheet:
 
     def orders(self, lot: int | None) -> str:
         step = self.rule("atm_strike_step", INDEX, "Strike step")
+        tick = self.rule("price_step", SEGMENT, "Price step")
         freeze = self.rule("freeze_qty", INDEX, "Most in one order")
         limit = None
         if freeze and isinstance(freeze.value, int):
@@ -182,6 +183,7 @@ class Sheet:
                 limit += f"<br><small>{lots} lots of {lot}, which is {number(lots * lot)} units</small>"
         near = "<br><small>Weekly and monthly, near the price</small>"
         return _section("Orders", [("Strike step", f"{step.value} points{near}" if step else None),
+                                   ("Price step", f"₹{tick.value}" if tick else None),
                                    ("Most in one order", limit)])
 
     # --- costs
@@ -317,7 +319,7 @@ def body(asked: str | None, today: date) -> tuple[int, str]:
     status, hours, contracts = sheet.status(), sheet.hours(expiring), sheet.contracts(found, last)
     lot = sheet.lot(found[0].date) if found else None
     parts = [title, status, _age(day, today), hours, contracts, sheet.orders(lot), sheet.costs(lot),
-             '<p class="small under">Not on this page yet: order types, price steps, circuit limits, event days, '
+             '<p class="small under">Not on this page yet: order types, circuit limits, event days, '
              "the settlement price at expiry.</p>",
              sheet.source_list()]
     return 200, "".join(parts)

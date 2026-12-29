@@ -1,0 +1,142 @@
+"""One sold option through its day: stop, chase and re-entry, price by price (PBI B-06, #29; BT-02, BT-03).
+
+    leg = Leg("CE", spec, fills, tick, sold=Decimal("100"))
+    for price, jump in path(bar):
+        for event in leg.visit(price, jump): ...
+
+A minute bar gives four prices in an order that nobody recorded. `path` takes the usual assumption: open, then the
+extreme nearer to the open, then the other one, then close; when both are equally near, the high first, which is worse
+for a seller. Between two of them the price passed every level in between, so a level is met at the level itself.
+Between a close and the next open it JUMPED: a level in between was never traded, and the next price is the first one
+there was.
+
+Everything that is bought is bought a little higher than that, everything sold again a little lower (settings.toml
+[fills]). Every price here is one that was traded, bids and asks come with B-08.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+
+from optiondesk.settings import Fills
+from optiondesk.spec import Spec
+
+HUNDRED = Decimal(100)
+STOPPED, REENTERED, STOP_MOVED = "stopped", "sold again", "stop moved"
+
+
+def path(open_: Decimal, high: Decimal, low: Decimal, close: Decimal) -> Iterator[tuple[Decimal, bool]]:
+    """(price, whether it jumped there) for the four prices of a bar."""
+    if not low <= min(open_, close) <= max(open_, close) <= high:
+        raise ValueError(f"these are not the prices of a bar: {open_}, {high}, {low}, {close}")
+    first, second = (high, low) if high - open_ <= open_ - low else (low, high)
+    yield open_, True
+    yield first, False
+    yield second, False
+    yield close, False
+
+
+def up(price: Decimal, tick: Decimal) -> Decimal:
+    return (price / tick).to_integral_value(ROUND_CEILING) * tick
+
+
+def down(price: Decimal, tick: Decimal) -> Decimal:
+    """At least one step: nothing is sold for nothing."""
+    return max((price / tick).to_integral_value(ROUND_FLOOR), Decimal(1)) * tick
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    right: str
+    price: Decimal  # filled at, or for a stop that moved its new trigger
+    level: Decimal  # the trigger or re-entry level it belongs to
+    intrabar: bool = False  # only seen because of the high or low inside the bar
+
+    @property
+    def slippage(self) -> Decimal:
+        """Rupees a unit worse than the level."""
+        return abs(self.price - self.level)
+
+
+@dataclass
+class Leg:
+    right: str
+    spec: Spec
+    fills: Fills
+    tick: Decimal
+    sold: Decimal  # what it was last sold at
+    first: Decimal = field(init=False)  # what it was first sold at that day
+    stop: Decimal = field(init=False)  # it is bought back when the price reaches this
+    low: Decimal = field(init=False)  # lowest price since it was last sold
+    high: Decimal | None = None  # highest price since the stop was hit
+    is_open: bool = True
+    used: int = 0  # re-entries
+    done: bool = False  # closed for the day: never sold again
+
+    def __post_init__(self) -> None:
+        self.first = self.sold
+        self._start(self.sold)
+
+    def _start(self, price: Decimal) -> None:
+        self.sold = self.low = price
+        self.stop = self._above(price)
+        self.high, self.is_open = None, True
+
+    def _above(self, price: Decimal) -> Decimal:
+        return up(price * (1 + Decimal(str(self.spec.leg_stop_pct)) / HUNDRED), self.tick)
+
+    def move_stop(self, to: Decimal) -> list[Event]:
+        """A stop only ever moves down, towards less loss."""
+        if not self.is_open or to >= self.stop:
+            return []
+        self.stop = to
+        return [Event(STOP_MOVED, self.right, to, to)]
+
+    def close(self) -> None:
+        """Bought back for another reason than its stop: it stays out for the day."""
+        self.is_open, self.done = False, True
+
+    def visit(self, price: Decimal, jump: bool, may_reenter: bool) -> list[Event]:
+        """The leg sees its next price. `jump` says that nothing was traded on the way."""
+        if price <= 0:
+            raise ValueError("a price must be above 0")
+        if self.is_open:
+            return self._watch_stop(price, jump)
+        if self.high is None or self.done:
+            return []
+        self.high = max(self.high, price)
+        level = self.reentry_level()
+        if not may_reenter or self.used >= self.spec.reentries or level is None or price > level:
+            return []
+        filled = down((price if jump else level) - self.fills.reentry_slippage, self.tick)
+        self.used += 1
+        self._start(filled)
+        self.low = min(filled, price)
+        events = [Event(REENTERED, self.right, filled, level, intrabar=not jump)]
+        if self.spec.stop_from_low:
+            self.stop = min(self.stop, self._above(self.low))
+        return events
+
+    def reentry_level(self) -> Decimal | None:
+        """The price at which a stopped leg is sold again; None while it cannot be reached.
+
+        Without `reentry_drop_pct` that is its first sold price. A stop that came down below that price (stop_from_low)
+        can leave the leg out while the price is already lower: then it has to rise above it before it can fall back."""
+        if self.high is None:
+            return None
+        if self.spec.reentry_drop_pct > 0:
+            return down(self.high * (1 - Decimal(str(self.spec.reentry_drop_pct)) / HUNDRED), self.tick)
+        return self.first if self.high > self.first else None
+
+    def _watch_stop(self, price: Decimal, jump: bool) -> list[Event]:
+        if price < self.stop:
+            self.low = min(self.low, price)
+            if self.spec.stop_from_low:
+                self.stop = min(self.stop, self._above(self.low))
+            return []
+        trigger = self.stop
+        filled = up((price if jump else trigger) + self.fills.stop_slippage, self.tick)
+        self.is_open, self.high = False, max(trigger, price)
+        return [Event(STOPPED, self.right, filled, trigger, intrabar=not jump)]

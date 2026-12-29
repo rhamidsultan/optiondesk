@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
+from decimal import Decimal
 
 from optiondesk import rules
 from optiondesk.reference import TableError
@@ -40,3 +41,11 @@ def at_the_money(price: float, step: int) -> int:
 def freeze_qty(index: str, *, on: date, table: Rules | None = None) -> int:
     """The most units NSE takes in one order. It need not be whole lots: 1,800 is 27 lots of 65 (1,755)."""
     return _units("freeze_qty", index, table, on)
+
+
+def price_step(segment: str, *, on: date, table: Rules | None = None) -> Decimal:
+    """The smallest step between two prices, in rupees."""
+    row = (table or rules.current()).row("price_step", segment, on=on)
+    if not isinstance(row.value, Decimal) or row.value <= 0:
+        raise TableError(f"{row.where}: price_step must be a decimal number above 0, not {row.value!r}")
+    return row.value

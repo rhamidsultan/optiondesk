@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, fields
 from datetime import date, time
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -59,9 +61,28 @@ class Straddle:
             raise SettingsError("straddle: entry_time and a later exit_time are needed, like 09:20:00")
 
 
-def _section[T](path: Path, name: str, kind: type[T]) -> T:
+@dataclass(frozen=True)
+class Fills:
+    stop_slippage: Decimal
+    reentry_slippage: Decimal
+    stop_limit_pct: Decimal
+    chase_step_pct: Decimal
+    chase_tries: int
+
+    def __post_init__(self) -> None:
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if f.name == "chase_tries":
+                good = type(value) is int and value >= 0
+            else:
+                good = isinstance(value, Decimal) and value.is_finite() and value >= 0
+            if not good:
+                raise SettingsError(f"fills.{f.name} must be a number, 0 or more")
+
+
+def _section[T](path: Path, name: str, kind: type[T], parse_float: Callable[[str], Any] = float) -> T:
     with path.open("rb") as f:
-        values: dict[str, Any] = tomllib.load(f).get(name, {})
+        values: dict[str, Any] = tomllib.load(f, parse_float=parse_float).get(name, {})
     values = {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
     try:
         return kind(**values)
@@ -75,6 +96,15 @@ def load(path: Path = FILE) -> Prices:
 
 def load_straddle(path: Path = FILE) -> Straddle:
     return _section(path, "straddle", Straddle)
+
+
+def load_fills(path: Path = FILE) -> Fills:
+    return _section(path, "fills", Fills, Decimal)
+
+
+@lru_cache(maxsize=1)
+def fills() -> Fills:
+    return load_fills()
 
 
 @lru_cache(maxsize=1)

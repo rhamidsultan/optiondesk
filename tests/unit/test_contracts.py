@@ -2,12 +2,13 @@
 import csv
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from optiondesk import calendar, rules
-from optiondesk.contracts import atm_strike_step, freeze_qty, lot_size
+from optiondesk.contracts import atm_strike_step, freeze_qty, lot_size, price_step
 from optiondesk.expiries import expiries
 from optiondesk.reference import DATA, TableError, load_table
 from optiondesk.rules import COLUMNS, RuleMissing, Rules, WrongBasis
@@ -148,3 +149,9 @@ def test_what_is_not_there_or_makes_no_sense_is_refused(make):
         table = make(f"freeze_qty,IDX,{value},{kind},trade_date,2025-01-01,,,,s")
         with pytest.raises(TableError, match="above 0"):
             freeze_qty("IDX", on=D("2025-01-01"), table=table)
+
+
+def test_the_price_step():
+    assert price_step("NFO", on=D("2026-12-29")) == Decimal("0.05")
+    with pytest.raises(RuleMissing):
+        price_step("BFO", on=D("2026-12-29"))
