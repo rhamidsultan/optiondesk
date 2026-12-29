@@ -331,3 +331,38 @@ def test_the_sender_needs_nothing_but_python(tmp_path):
 
 def test_the_recorders_columns_are_known():
     assert set(sender.SENT) <= set(FILE_HEADER.split(",")) and ("name", *sender.SENT) == HEADER
+
+
+@tc("TC-P-01-6")
+def test_after_the_close_the_day_is_checked_for_the_next_one(tmp_path):
+    """The next day's filters need the closing prices of a day that nobody brought into the history."""
+    from optiondesk.backtest.engine import Backtest
+    from tests.unit.test_backtest_engine import prices
+    history = prices(tmp_path / "history")  # its only day is DAY, checked, with options but no VIX
+    live, after = Builder(tmp_path / "live"), date(2026, 1, 23)
+    here = live.intake
+    here.path(at("09:15", after)).parent.mkdir(parents=True)
+    from tests.price_files import fill
+    fill(live.store, after, source="from_1s")
+    fill(live.store, after, underlying="INDIAVIX", price="13", source="from_1s")
+    fill(live.store, after, expiry=EXPIRY, source="from_1s")
+    both = Store(history.root, also=live.store.root)
+    test = Backtest(both, any_day(max_gap_pct=0.6, vix_jump_pct=10.0))
+    assert test.lacks(date(2026, 1, 27)) == ["NIFTY", "India VIX"]
+    assert live.check(at("15:49", after)) == [] and live.check(at("15:50", after)) == [after]
+    assert live.check(at("16:00", after)) == []
+    test = Backtest(both, any_day(max_gap_pct=0.6, vix_jump_pct=10.0))
+    assert test.lacks(date(2026, 1, 27)) == []
+    assert (d := Backtest(both, any_day()).day(after)).state == "traded", d.reason
+    assert Backtest(both, any_day()).day(DAY) == Backtest(history, any_day()).day(DAY)
+    before = runner.checked_prices(both)
+    (live.store.root / "dq" / "NIFTY" / f"{after}.json").unlink()
+    assert runner.checked_prices(both) != before
+
+
+def test_a_check_that_fails_is_not_repeated_all_the_time(tmp_path, monkeypatch):
+    live = Builder(tmp_path)
+    live.intake.path(at("09:15")).parent.mkdir(parents=True)
+    calls = []
+    monkeypatch.setattr(intake.quality, "check", lambda *_: calls.append(1) or (_ for _ in ()).throw(ValueError("x")))
+    assert [live.check(at("16:00")) for _ in range(3)] == [[], [], []] and len(calls) == 1

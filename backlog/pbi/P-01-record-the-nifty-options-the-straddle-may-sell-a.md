@@ -27,6 +27,8 @@ As the straddle researcher, I want the live stream recorded every market day for
 - TC-P-01-3 (AC3, unit) Minutes that were missed are sent afterwards, in order.
 - TC-P-01-4 (AC4, unit) Today's prices beside the history; from the recorder to a paper trade over the web.
 - TC-P-01-5 (unit) The Mac's script takes the key from one server to the other without showing it.
+- TC-P-01-6 (unit) After the close (15:50) the day is checked: the next day's filters have its closing prices, and the paper day is compared
+  with its backtest the same evening.
 
 ## Decided when built (30 Dec 2026)
 - Only the live environment may log in to Zerodha, and there is none yet. Algo Lab's server records these prices anyway (30 strikes on each

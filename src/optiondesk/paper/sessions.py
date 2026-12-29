@@ -50,11 +50,13 @@ CREATE TABLE IF NOT EXISTS paper_days (
   day date NOT NULL,
   until timestamptz NOT NULL,
   over boolean NOT NULL,
-  whole boolean NOT NULL,
+  left_out text NOT NULL,
   result text NOT NULL,
   legs text NOT NULL,
-  note text NOT NULL,
+  build text NOT NULL,
+  feed text NOT NULL,
   compared text NOT NULL DEFAULT '',
+  compared_with text NOT NULL DEFAULT '',
   PRIMARY KEY (session_id, day));
 CREATE TABLE IF NOT EXISTS paper_feed (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
@@ -100,11 +102,12 @@ class PaperDay:
     session: int
     until: datetime  # worked out with the prices up to here
     over: bool
-    whole: bool  # False: prices were missing while an option was sold; it does not count
     day: Day
     legs: tuple[OpenLeg, ...]
-    note: str  # what went wrong
-    compared: str  # what the backtest of that day says, once its prices are checked
+    left_out: str  # why it does not count, or nothing
+    build: str  # version and commit of the app that worked it out
+    feed: str  # "live", or which stored day was shown again
+    compared: str = ""  # what the backtest of that day says, once its prices are checked
 
 
 @dataclass(frozen=True)
@@ -129,8 +132,8 @@ def _india(moment: datetime) -> datetime:
 def _day(r: dict[str, Any]) -> PaperDay:
     legs = tuple(OpenLeg(leg["right"], *(Decimal(leg[k]) for k in ("sold", "stop", "last")))
                  for leg in json.loads(r["legs"]))
-    return PaperDay(r["session_id"], _india(r["until"]), r["over"], r["whole"], Day.from_json(json.loads(r["result"])),
-                    legs, r["note"], r["compared"])
+    return PaperDay(r["session_id"], _india(r["until"]), r["over"], Day.from_json(json.loads(r["result"])), legs,
+                    r["left_out"], r["build"], r["feed"], r["compared"])
 
 
 class Sessions:
@@ -227,10 +230,21 @@ class Sessions:
             cur.execute("SELECT * FROM paper_days WHERE NOT over ORDER BY day, session_id")
             return [_day(r) for r in cur.fetchall()]
 
-    def not_compared(self) -> list[PaperDay]:
+    def to_compare(self, prices: str, most: int) -> list[PaperDay]:
+        """Days that are over and were not yet compared with a backtest on these prices, the newest first."""
         with self._tx() as cur:
-            cur.execute("SELECT * FROM paper_days WHERE over AND compared = '' ORDER BY day, session_id")
+            cur.execute("SELECT * FROM paper_days WHERE over AND compared_with <> %s ORDER BY day DESC, session_id "
+                        "LIMIT %s", (prices, most))
             return [_day(r) for r in cur.fetchall()]
+
+    def signature(self) -> str:
+        """Another one whenever a page has something new to show."""
+        with self._tx() as cur:
+            cur.execute("SELECT (SELECT concat(max(until), ' ', count(*), ' ', count(*) FILTER (WHERE over), ' ', "
+                        "count(*) FILTER (WHERE compared <> '')) FROM paper_days) || ' ' || (SELECT concat(count(*), "
+                        "' ', count(stopped_at), md5(string_agg(fault, ' ' ORDER BY id))) FROM paper_sessions) || ' ' "
+                        "|| (SELECT count(*) FROM paper_orders) AS now")
+            return str((cur.fetchone() or {"now": ""})["now"])
 
     @contextmanager
     def hold(self, number: int) -> Iterator[None]:
@@ -243,20 +257,23 @@ class Sessions:
         """A day that is over stays as it is."""
         legs = json.dumps([{k: str(v) for k, v in vars(leg).items()} for leg in d.legs])
         with self._tx() as cur:
-            cur.execute("INSERT INTO paper_days (session_id, day, until, over, whole, result, legs, note) VALUES "
-                        "(%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id, day) DO UPDATE SET until = "
-                        "excluded.until, over = excluded.over, whole = excluded.whole, result = excluded.result, legs "
-                        "= excluded.legs, note = excluded.note WHERE NOT paper_days.over",
-                        (d.session, d.day.date, d.until, d.over, d.whole, json.dumps(d.day.as_json(), sort_keys=True),
-                         legs, d.note))
+            cur.execute("INSERT INTO paper_days (session_id, day, until, over, left_out, result, legs, build, feed) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id, day) DO UPDATE SET until "
+                        "= excluded.until, over = excluded.over, left_out = excluded.left_out, result = "
+                        "excluded.result, legs = excluded.legs, build = excluded.build, feed = excluded.feed "
+                        "WHERE NOT paper_days.over",
+                        (d.session, d.day.date, d.until, d.over, d.left_out,
+                         json.dumps(d.day.as_json(), sort_keys=True), legs, d.build, d.feed))
 
     def fault(self, number: int, text: str) -> None:
         with self._tx() as cur:
             cur.execute("UPDATE paper_sessions SET fault = %s WHERE id = %s AND fault <> %s", (text, number, text))
 
-    def compare(self, number: int, day: date, text: str) -> None:
+    def compare(self, number: int, day: date, text: str, prices: str) -> None:
+        """`prices` names the prices it was compared on; with others it is compared again."""
         with self._tx() as cur:
-            cur.execute("UPDATE paper_days SET compared = %s WHERE session_id = %s AND day = %s", (text, number, day))
+            cur.execute("UPDATE paper_days SET compared = %s, compared_with = %s WHERE session_id = %s AND day = %s",
+                        (text, prices, number, day))
 
     def look(self, seen: Seen) -> None:
         with self._tx() as cur:

@@ -9,7 +9,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   backtest is compared with it. No order is placed anywhere.
 - P-01 (#88): the way for live prices is built and **not switched on** (Hamid's choice, `docs/DECISIONS.md`): `deploy/forward-prices.command`
   on the Mac lets the Algo Lab server hand each finished minute of its recordings to staging, with a key of its own (`deploy/feed.sh`).
-  Bars are made with the importer's code and kept apart from the price history. Until it is switched on, sessions wait.
+  Bars are made with the importer's code and kept apart from the price history; after the close the day is checked, because the next
+  day's filters need its closing prices. Until it is switched on, sessions wait.
 
 ## Straddle backtest (30 Dec 2026)
 - B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of

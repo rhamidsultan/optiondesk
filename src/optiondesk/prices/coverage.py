@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 
 from optiondesk import calendar as trading_calendar
@@ -101,8 +102,14 @@ def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = No
     no report."""
     if str(day) in (unchecked(store) if waiting is None else waiting):
         return Day(day, MISSING, ["no_report"])
+    own = report_path(store, underlying, day)  # today's prices beside the history have reports of their own
+    found = [_reported(root / own.relative_to(store.root), day, chosen) for root in store.roots]
+    return next((d for d in found if d.state != MISSING), found[0])
+
+
+def _reported(path: Path, day: date, chosen: Prices | None) -> Day:
     try:
-        report: Report = json.loads(report_path(store, underlying, day).read_text())
+        report: Report = json.loads(path.read_text())
         if report["date"] != str(day):
             raise ValueError(f"{day}: this is the report of {report['date']}")
         return Day(day, *classify(report, chosen or settings.prices()), report)

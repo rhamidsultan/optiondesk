@@ -234,6 +234,12 @@ class Backtest:
                    waited=session.waited, unseen=session.unseen, both_crossed=cycle.both_crossed if cycle else 0,
                    only_touched=cycle.only_touched if cycle else 0, sources=dict(sorted(used.items())), **seen), session
 
+    def lacks(self, day: date) -> list[str]:
+        """The closing prices of the trading day before that the day filters need and that are not known."""
+        spec, before = self.spec, self.days.previous_trading_day(self._exchange(day), day)
+        needed = [(spec.max_gap_pct > 0, spec.underlying, spec.underlying), (spec.vix_jump_pct > 0, VIX, "India VIX")]
+        return [words for needs, name, words in needed if needs and self._close(name, before) is None]
+
     def _index(self, name: str, day: date, opening: datetime, now: datetime | None = None, first: bool = False
                ) -> Bar | None:
         """The last (or first) bar of an index since the opening, of those known at `now`."""

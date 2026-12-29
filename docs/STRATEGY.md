@@ -38,6 +38,7 @@ session there.
 | The other stop to cost | at once | from the next minute on |
 | Day loss and profit limit | at every price | when a minute is over, closed at the next price; a jump can go past the limit |
 | Slippage of entry and exit | 0.5% of the premium | ₹0.25 a unit, until bids and asks are measured (B-08) |
+| Resume after closing by hand | sells a fresh pair before the last entry time | not built yet (P-03, AC5): closed stays closed that day |
 | Usual settings | those of the session (28 Dec: stop counted from the low, re-entry below the high) | the defaults above |
 
 ## What each release proves for the straddle

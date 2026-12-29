@@ -31,7 +31,7 @@ from pathlib import Path
 import duckdb
 
 from optiondesk.paper.feed import LIVE_FILE, Live
-from optiondesk.prices import importer
+from optiondesk.prices import importer, quality
 from optiondesk.prices.store import BAR, INDIA, Store
 from optiondesk.reference import parse_date
 
@@ -42,7 +42,8 @@ MOST_SENT, MOST_UNPACKED, MOST_ROWS = 2 * 2**20, 24 * 2**20, 60_000  # bytes, by
 OPENING, CLOSING = time(9, 15), time(15, 45)  # nothing before or after is asked for; the calendar decides what counts
 CONTEXT = 30  # minutes before a new one that its bars are made with: volumes and the day's high are differences
 AT_ONCE = 60  # minutes made in one go, after a pause
-KEEP_DAYS = 5  # raw days
+KEEP_DAYS = 5  # raw days; the bars stay
+CHECK_FROM = time(15, 50)
 
 
 class NotTaken(ValueError):
@@ -149,6 +150,7 @@ class Builder:
     def __init__(self, root: Path) -> None:
         self.intake, self.store = Intake(root), Store(root)
         self._read: dict[datetime, dict[str, list[str]]] = {}
+        self._checked: set[date] = set()
 
     def build(self, now: datetime) -> int:
         """The number of new minutes."""
@@ -167,6 +169,21 @@ class Builder:
             log.error("the bars of %s to %s could not be made: %s", new[0], new[-1], e)
         importer.write_json(self.intake.root / LIVE_FILE, {"until": (new[-1] + BAR).isoformat()})
         return len(new)
+
+    def check(self, now: datetime) -> list[date]:
+        """After the close each day gets the quality check of the price history: the day filters of the next one need
+        its closing prices, and the paper day is compared with its backtest. The days that were checked."""
+        now = now.astimezone(INDIA)
+        ended = {date.fromisoformat(p.name) for p in (self.intake.root / "raw").glob("????-??-??")}
+        new = {d for d in ended if d < now.date() or d == now.date() and now.time() >= CHECK_FROM} - self._checked
+        if not new:
+            return []
+        self._checked |= new  # also if it fails: it is tried again when the runner starts again
+        try:
+            return quality.check(quality.Checker(self.store), importer.UNDERLYING, set(), log.info)
+        except (duckdb.Error, OSError, LookupError, ValueError) as e:
+            log.error("%s could not be checked: %s", ", ".join(map(str, sorted(new))), e)
+            return []
 
     def _rows(self, minute: datetime) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}

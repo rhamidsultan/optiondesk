@@ -37,6 +37,15 @@ def changed(spec: Spec) -> list[str]:
             for name in FIELDS if getattr(spec, name) != getattr(usual, name)]
 
 
+def in_short(spec: Spec, most: int = 3) -> str:
+    """What was changed, on one line of a list."""
+    names = [name for name in FIELDS if getattr(spec, name) != getattr(Spec(), name)]
+    said = [f"{label(n)}: {shown(n, getattr(spec, n))}" for n in names[:most]]
+    if len(names) > most:
+        said.append(f"and {len(names) - most} more")
+    return "; ".join(said) or "The usual settings"
+
+
 def listed(spec: Spec) -> str:
     def unit(name: str) -> str:
         f, value = FIELDS[name], getattr(spec, name)

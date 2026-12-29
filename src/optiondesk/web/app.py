@@ -83,6 +83,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     auth = Passkeys(settings, store) if settings and store else None
     prices = prices or (Path(os.environ["OD_PRICES"]) if os.environ.get("OD_PRICES") else None)
     price_store = PriceStore(prices) if prices else None
+    live = Path(os.environ["OD_LIVE"]) if os.environ.get("OD_LIVE") else None  # today's prices, handed in (P-01, #88)
+    paper_store = PriceStore(prices, also=live) if prices else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -298,7 +300,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/runs", response_class=HTMLResponse)
     def backtests(request: Request) -> Response:
-        status, content = runs_page.body(price_store, runs, request.query_params.get("id"))
+        status, content = runs_page.body(price_store, runs, request.query_params.get("id"),
+                                           request.query_params.get("like", ""))
         return HTMLResponse(pages.signed_in(environ, "Backtests", content, "runs", request.state.session.expires_at),
                             status)
 
@@ -331,19 +334,19 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/paper", response_class=HTMLResponse)
     def paper(request: Request) -> Response:
-        status, content = paper_page.body(price_store, runs, papers, auth.store.now, dict(request.query_params))
+        status, content = paper_page.body(paper_store, runs, papers, auth.store.now, dict(request.query_params))
         return HTMLResponse(pages.signed_in(environ, "Paper trading", content, "paper",
                                             request.state.session.expires_at), status)
 
     @app.get("/api/paper")
     def paper_state() -> Response:
-        return JSONResponse(paper_page.state(papers))
+        return JSONResponse(paper_page.state(papers, auth.store.now))
 
     @app.post("/api/paper")
     async def start_paper(request: Request) -> Response:
         try:
             data = await body(request, "name")
-            started = await run_in_threadpool(paper_page.start, price_store, papers, auth.store.now, data, version,
+            started = await run_in_threadpool(paper_page.start, paper_store, papers, auth.store.now, data, version,
                                               commit)
         except (Refused, PaperRefused) as e:
             return JSONResponse({"error": str(e)}, 400)
@@ -355,7 +358,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             raise HTTPException(404)
         try:
             data = await body(request, "id")
-            await run_in_threadpool(paper_page.act, price_store, papers, auth.store.now, what, data)
+            await run_in_threadpool(paper_page.act, paper_store, papers, auth.store.now, what, data)
         except (Refused, PaperRefused) as e:
             return JSONResponse({"error": str(e)}, 400)
         return JSONResponse({"ok": True})

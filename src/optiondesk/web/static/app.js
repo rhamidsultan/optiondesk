@@ -133,6 +133,7 @@ const readSettings = (form) => {
   }
   return settings;
 };
+const inIndia = (t) => t.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
 if (page === "runs") {
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
   if (ask) ask.addEventListener("submit", (e) => {
@@ -170,7 +171,7 @@ if (page === "runs") {
       const run = r && r.ok ? await r.json().catch(() => null) : null;
       if (run && lost) say("");
       if (run) seen = new Date();
-      else say(`No connection. This is how it stood at ${seen.toTimeString().slice(0, 5)}.`);
+      else say(`No connection. This is how it stood at ${inIndia(seen)}.`);
       lost = !run;
       if (run && (run.state !== progress.dataset.state)) { location.reload(); return; }
       const done = document.getElementById("done"), bar = document.getElementById("bar");
@@ -191,47 +192,55 @@ if (page === "paper") {
     });
   });
   // Close and Stop ask once: a second tap within 5 seconds, but not a double tap, does it.
-  let sure = null, asked = 0;
+  let sure = null, asked = 0, seen = new Date();
+  const wishOf = (button) => button.dataset.act + button.dataset.rights;
+  const now = () => document.getElementById("now"), lost = document.getElementById("lost"), news = document.getElementById("news");
+  const forget = () => {
+    sure = null;
+    document.querySelectorAll("[data-act]").forEach((b) => { b.textContent = b.dataset.text; });
+  };
   document.querySelector("main").addEventListener("click", (e) => {
     const button = e.target.closest("[data-act]");
-    if (!button) return;
-    const wish = button.dataset.act + button.dataset.rights;
-    if (Date.now() - asked < 600) return;
+    if (!button || Date.now() - asked < 600) return;
+    const wish = wishOf(button), text = button.dataset.text;
     asked = Date.now();
     if (sure !== wish) {
+      forget();
       sure = wish;
-      const text = button.textContent;
       button.textContent = `Tap again to ${text[0].toLowerCase()}${text.slice(1)}`;
-      setTimeout(() => { if (sure === wish) sure = null; button.textContent = text; }, 5000);
+      const mine = asked;
+      setTimeout(() => { if (asked === mine) forget(); }, 5000);
       return;
     }
-    sure = null;
+    forget();
     act(button, async () => {
-      await post("/api/paper/" + button.dataset.act, { id: document.getElementById("now").dataset.id, rights: button.dataset.rights });
-      say(button.dataset.act === "stop" ? "Stopped. What is open is closed at the next price."
-        : "It is closed at the next minute's price.", true);
-      if (button.dataset.act === "stop") location.reload();
+      await post("/api/paper/" + button.dataset.act, { id: now().dataset.id, rights: button.dataset.rights });
+      await renew();
     });
   });
-  // The part that changes during the day is fetched again when there are new prices; the rest of the page stays.
-  let seen = new Date(), lost = false;
+  // The part that changes during the day is fetched again when there is something new; the rest of the page stays.
+  const renew = async () => {
+    const text = await fetch(location.href).then((p) => (p.ok ? p.text() : "")).catch(() => "");
+    const fresh = text && new DOMParser().parseFromString(text, "text/html").getElementById("now");
+    if (!fresh || sure !== null) return;
+    const old = now(), held = old.contains(document.activeElement) ? document.activeElement : null;
+    const same = held && (held.dataset.act ? [...fresh.querySelectorAll("[data-act]")].find((b) => wishOf(b) === wishOf(held))
+      : [...fresh.querySelectorAll("a")].find((a) => a.href === held.href));
+    if (fresh.dataset.news !== old.dataset.news) news.textContent = fresh.dataset.news;
+    old.replaceWith(fresh);
+    if (same) same.focus({ preventScroll: true });
+  };
   const look = async () => {
-    const now = document.getElementById("now");
     const r = await fetch("/api/paper").catch(() => null);
     if (r && r.status === 401) { location.replace("/signin#ended"); return; }
     const state = r && r.ok ? await r.json().catch(() => null) : null;
-    if (state && lost) say("");
     if (state) seen = new Date();
-    else say(`No connection. This is how it stood at ${seen.toTimeString().slice(0, 5)}.`);
-    lost = !state;
-    if (state && state.seen !== now.dataset.seen && sure === null) {
-      const text = await fetch(location.href).then((p) => (p.ok ? p.text() : "")).catch(() => "");
-      const fresh = text && new DOMParser().parseFromString(text, "text/html").getElementById("now");
-      if (fresh) now.replaceWith(fresh);
-    }
+    lost.hidden = !!state;
+    lost.textContent = state ? "" : `No connection. What you see is old: it is how it stood at ${inIndia(seen)}.`;
+    if (state && state.seen !== now().dataset.seen && sure === null) await renew();
     setTimeout(look, 2000);
   };
-  if (document.getElementById("now")) setTimeout(look, 2000);
+  if (now()) setTimeout(look, 2000);
 }
 const chart = document.getElementById("chart");
 if (chart) {

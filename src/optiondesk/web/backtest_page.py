@@ -61,7 +61,8 @@ def _why(t: Trade, spec: Spec) -> str:
     if t.reason == REENTERED:
         since = f"{spec.reentry_drop_pct:g}% below its high" if spec.reentry_drop_pct else "back at its first price"
         return f"{since}, {level}"
-    return {ENTRY: "", SQUARE_OFF: "exit time", DAY_STOP: "the day's loss limit", DAY_TARGET: "the day's profit target",
+    return {ENTRY: "", SQUARE_OFF: "exit time", DAY_STOP: "the day's loss limit, seen when the minute was "
+                                                          "over", DAY_TARGET: "the day's profit target",
             LAST_PRICE: "no later price was there", BY_HAND: "you closed it"}[t.reason]
 
 
