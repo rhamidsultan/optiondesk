@@ -3,6 +3,7 @@ import json
 import re
 from dataclasses import fields, replace
 from datetime import UTC, time
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -109,4 +110,4 @@ def test_what_may_not_run_on_paper_or_live(change, says):
 def test_what_may_run_on_paper():
     spec.check_for_trading(load(text(day_stop=4000)), settings.trading().most_lots)
     with pytest.raises(settings.SettingsError):
-        settings.Trading(0)
+        settings.Trading(0, 1, Decimal(1))

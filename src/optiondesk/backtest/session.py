@@ -14,7 +14,7 @@ minute's last price. Money is in whole paise, prices are rupees as Decimals on t
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -26,7 +26,9 @@ from optiondesk.spec import Spec
 
 SELL, BUY = "sell", "buy"
 ENTRY, SQUARE_OFF, DAY_STOP, DAY_TARGET = "entry", "square-off", "day stop", "day target"
+BY_HAND = "closed by you"
 LAST_PRICE = "last price of the day"
+STOPPED_BEFORE = "stopped by you before the entry time"
 LATE, NO_ENTRY_PRICE = "started after the entry time", "no price of both options at the entry time"
 Charge = Callable[[str, Decimal], int]  # side and price of the whole quantity: paise
 
@@ -64,6 +66,7 @@ class Session:
         self.over = False
         self.waited = 0  # minutes an order waited for a price
         self.unseen = 0  # minutes in which an option that was sold had no price, so its stop could not be seen
+        self.by_hand: set[str] = set()  # options the owner closed: bought at the next price, not sold again that day
         self._seen_entry_time = False
 
     # --- what it earned, in paise
@@ -86,6 +89,12 @@ class Session:
         """After charges, with the open legs at their last prices."""
         still = sum(paise(self.marks[r], self.quantity) for r in RIGHTS if self.is_open(r))
         return self.gross - self.charges - still
+
+    def close_by_hand(self, rights: Iterable[str]) -> None:
+        """The owner closes these options: bought back at the first price from the next minute on."""
+        self.by_hand |= set(rights)
+        if self.by_hand >= set(RIGHTS) and self.cycle is None:
+            self.skip(STOPPED_BEFORE)
 
     def is_open(self, right: str) -> bool:
         return self.cycle is not None and self.cycle.legs[right].is_open
@@ -112,9 +121,12 @@ class Session:
             self._enter(at, {"CE": call, "PE": put})
         elif clock >= self.spec.exit_time and not self.closing:
             self.closing = SQUARE_OFF
+        elif self.by_hand >= set(RIGHTS) and not self.closing:
+            self.closing = BY_HAND
         if self.closing:
             self._close(at, bars)
         else:
+            self._close_one(at, bars)
             self.unseen += any(self.is_open(r) and not bars.get(r) for r in RIGHTS)
             self._walk(at, bars)
         self.marks |= {r: bar.close for r in RIGHTS if (bar := bars.get(r))}
@@ -179,6 +191,16 @@ class Session:
             else:
                 self._buy(at, right, bar.open, self.closing, bar.source)
         self._end_if_flat()
+
+    def _close_one(self, at: datetime, bars: Mapping[str, Prices | None]) -> None:
+        """Buy back the one option the owner closed; the other one goes on as before."""
+        assert self.cycle
+        for right in self.by_hand:
+            bar = bars.get(right)
+            if not self.is_open(right):
+                self.cycle.legs[right].close()
+            elif bar:
+                self._buy(at, right, bar.open, BY_HAND, bar.source)
 
     def _end_if_flat(self) -> None:
         if self.closing and not any(map(self.is_open, RIGHTS)):

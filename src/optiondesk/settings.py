@@ -85,10 +85,15 @@ class Fills:
 class Trading:
     """What a session on paper or live may do at most."""
     most_lots: int
+    paper_minutes: int
+    paper_rupees: Decimal
 
     def __post_init__(self) -> None:
         if type(self.most_lots) is not int or self.most_lots < 1:
             raise SettingsError("trading.most_lots must be a whole number, 1 or more")
+        if type(self.paper_minutes) is not int or self.paper_minutes < 0 or not (
+                isinstance(self.paper_rupees, Decimal) and self.paper_rupees.is_finite() and self.paper_rupees >= 0):
+            raise SettingsError("trading.paper_minutes and paper_rupees must be numbers, 0 or more")
 
 
 def _section[T](path: Path, name: str, kind: type[T], parse_float: Callable[[str], Any] = float) -> T:
@@ -120,7 +125,7 @@ def fills() -> Fills:
 
 @lru_cache(maxsize=1)
 def trading() -> Trading:
-    return _section(FILE, "trading", Trading)
+    return _section(FILE, "trading", Trading, Decimal)
 
 
 @lru_cache(maxsize=1)
