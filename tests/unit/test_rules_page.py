@@ -216,10 +216,12 @@ def test_every_shown_value_has_its_source():
     assert "NSE/FAOP/68747" in s["Expiry day, weekly"] and "NSE/FA/73061" in s["NSE charge"]
     assert "NSE/FAOP/71777" in s["Holidays"] and "NSE/FAOP/78112" in Page("2027-01-04").sources()["Holidays"]
     assert {k for k, v in s.items() if "start date assumed" in v} == {
-        "Brokerage", "Held to expiry", "SEBI fee", "Stamp duty when you buy", "GST", "Strike step"}
+        "Brokerage", "Held to expiry", "SEBI fee", "Stamp duty when you buy", "GST", "Strike step",
+        "Opening, NIFTY options", "Opening, NIFTY index"}
     first = Page("2023-01-05").sources()
-    assert {k for k, v in first.items() if "start date assumed" not in v} == {"Holidays", "Most in one order"}
-    assert len(s) == 18 and all(s.values())
+    assert {k for k, v in first.items() if "start date assumed" not in v} == {
+        "Holidays", "Most in one order", "Holiday on Thu 26 Jan 2023"}
+    assert len(s) == 23 and all(s.values())
 
 
 @tc("TC-F-19-13")

@@ -79,6 +79,11 @@ class Sheet:
             self.sources[label] = row.source
         return row
 
+    def cite(self, label: str, source: str, expiry: date) -> None:
+        """Contracts in one list can fall under different rows: the later one is named with its expiry."""
+        if source not in (v for k, v in self.sources.items() if k.startswith(label)):
+            self.sources[f"{label}, expiring {day_text(expiry)}" if label in self.sources else label] = source
+
     # --- the day itself
 
     def status(self) -> str:
@@ -109,7 +114,13 @@ class Sheet:
             rows.append((label, text))
             if session:
                 self.sources[f"Hours, {label}"] = days.session_source(EXCHANGE, segment, day)
+            if session and session.kind == "regular":
+                key = f"{EXCHANGE}|{segment}"
+                self.rule("session_open", key, f"Opening, {label}")
+                if segment == "FO" and expiring:
+                    self.rule("session_close_expiring", key, "Contracts expiring this day")
             if session and session.auction:
+                self.rule("session_auction_close", f"{EXCHANGE}|{segment}", "Closing auction")
                 rows.append(("Closing auction", f"{_span(session.auction)}<br><small>The index stands still from "
                                                 f"{_clock(session.auction[0])}.</small>"))
         square = _known(lambda: days.square_off(BROKER, "FO", day))
@@ -130,17 +141,16 @@ class Sheet:
         lot = _known(lambda: lot_size(INDEX, expiry=expiry, on=self.day, table=self.table))
         if lot:
             row = self.table.row("lot_size", INDEX, on=self.day, expiry=expiry)
-            self.sources[f"Lot of {lot}"] = row.source
+            self.cite(f"Lot of {lot}", row.source, expiry)
         return lot
 
     def contracts(self, found: list[Expiry] | None, last: date) -> str:
         head = "<h2>Next expiries</h2>"
         if found is None:
             return f"{head}<p>{UNKNOWN}</p>"
-        for kind in ("weekly", "monthly"):
-            self.rule(f"expiry_day_{kind}", INDEX, f"Expiry day, {kind}")
         lines = []
         for e in found:
+            self.cite(f"Expiry day, {e.kind}", self.table.row(f"expiry_day_{e.kind}", INDEX, on=e.due).source, e.date)
             note = "expires this day" if e.date == self.day else ""
             if e.due != e.date:
                 note = f"{note + ', ' if note else ''}moved from {day_text(e.due, year=False)}, {self._why(e)}"
@@ -156,7 +166,10 @@ class Sheet:
 
     def _why(self, e: Expiry) -> str:
         holiday = self.days.holiday(EXCHANGE, e.due)
-        return _e(holiday.name) if holiday else "a closed day"
+        if not holiday:
+            return "a closed day"
+        self.sources[f"Holiday on {day_text(e.due)}"] = holiday.source
+        return _e(holiday.name)
 
     def orders(self, lot: int | None) -> str:
         step = self.rule("atm_strike_step", INDEX, "Strike step")
@@ -296,7 +309,7 @@ def body(asked: str | None, today: date) -> tuple[int, str]:
                      f"{day_text(first)} to {day_text(last)}.</p>")
     sheet = Sheet(day, table, days)
     found, _ = sheet.next_expiries()
-    expiring = any(e.date == day for e in found or [])
+    expiring = found is None or any(e.date == day for e in found)  # if not known, say when they would stop
     status, hours, contracts = sheet.status(), sheet.hours(expiring), sheet.contracts(found, last)
     lot = sheet.lot(found[0].date) if found else None
     parts = [title, status, _age(day, today), hours, contracts, sheet.orders(lot), sheet.costs(lot),
