@@ -56,8 +56,9 @@ def points(value: float) -> str:
 
 
 def signed(paise: int) -> str:
-    """With its sign, and never broken after it: a loss would read as a gain."""
-    return f'<span class="whole">{"+" if paise > 0 else "−" if paise < 0 else ""}{rupees(abs(paise))}</span>'
+    """With its sign, and never broken after it (a word joiner): a loss would read as a gain."""
+    sign = "" if not paise else ("+" if paise > 0 else "−") + "\u2060"
+    return f'<span class="whole">{sign}{rupees(abs(paise))}</span>'
 
 
 # --- the drawing

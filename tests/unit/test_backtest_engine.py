@@ -125,3 +125,8 @@ def test_the_command_line(tmp_path, capsys):
     assert "stops 1  re-entries 0" in printed and len(out.read_text().splitlines()) == 2
     spec.write_text("{}")
     assert main([*asked, "--spec", str(spec)]) == 1 and "Stopped" in capsys.readouterr().err
+
+
+def test_a_wrong_folder_is_a_fault(tmp_path, capsys):
+    assert main([str(tmp_path / "nothing"), "--from", "2026-01-20", "--to", "2026-01-27"]) == 1
+    assert "there are no prices of NIFTY" in capsys.readouterr().err

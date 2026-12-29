@@ -12,6 +12,7 @@ from optiondesk.backtest.engine import TRADED, Backtest, Day, as_text
 from optiondesk.backtest.leg import REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.results import Figures, Group, figures
+from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import Store
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
@@ -61,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         spec = read(args.spec) if args.spec else Spec()
         store, days = Store(args.store), []
+        if not stored_days(store, spec.underlying):
+            print(f"Stopped: there are no prices of {spec.underlying} in {args.store}", file=sys.stderr)
+            return 1
         for day in Backtest(store, spec).run(args.first, args.last):
             days.append(day)
             print(line(day), flush=True)

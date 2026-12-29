@@ -51,7 +51,8 @@ def done(runs: Runs, store: Store, **spec):
 
 
 def text_of(body: str) -> str:
-    return " ".join(html.unescape(re.sub(r"<svg.*?</svg>|<[^>]+>", " ", body, flags=re.S)).split())
+    return " ".join(html.unescape(re.sub(r"<svg.*?</svg>|<[^>]+>", " ", body, flags=re.S))
+            .replace("\u2060", "").split())
 
 
 def page(store: Store | None, runs: Runs, asked: object = None) -> tuple[int, str, str]:
@@ -269,7 +270,9 @@ def test_the_list_and_the_waiting_and_running_page(runs, store):
     assert "Asked for" not in page(store, runs)[2]
     one, two = ask(runs, store), ask(runs, store, lots=2)
     text = page(store, runs)[2]
-    assert text.count("20 Jan 2026 to 27 Jan 2026") == 2 and "waits" in text and "settings changed, asked" in text
+    assert text.count("20 Jan 2026 to 27 Jan 2026") == 2 and "waits" in text
+    assert ("Lots per leg: 2; Trade only if India VIX is at least: 0; Trade only if India VIX is at most: 100; "
+            "and 3 more") in text
     status, body, text = page(store, runs, two)
     assert "Waiting. 1 other comes first." in text
     assert 'id="stop"' in body and 'id="delete"' not in body
@@ -296,7 +299,7 @@ def test_a_run_that_is_not_there(runs, store, asked):
     ({"settings": {"reentries": 1.5}}, "“Times a stopped leg is sold again” must be a whole number"),
     ({"settings": {"entry_time": "15:20"}}, "“Sell at”"),
     ({"settings": {"vix_min": 30.0}}, "must be below “Trade only if India VIX is at most”"),
-    ({"settings": {"day_stop": 1e9}}, "must be from 0 to 10,000,000 (net rupees)")])
+    ({"settings": {"day_stop": 1e9}}, "must be from 0 to 1,00,00,000 (net rupees)")])
 def test_what_cannot_be_asked(runs, store, change, says):
     data = {"from": str(DAY), "to": str(DAY)} | change
     with pytest.raises(CannotRun) as e:
@@ -353,4 +356,23 @@ def test_the_numbers_beside_the_total(value, says):
 
 def test_an_amount_is_never_torn_apart(runs, store):
     body = page(store, runs, done(runs, store).id)[1]
-    assert body.count("₹") > 5 and not re.search(r"(?<!\">)[+−]₹", re.sub(r"<svg.*?</svg>", "", body, flags=re.S))
+    assert body.count("₹") > 5 and not re.search(r"[+−]₹", re.sub(r"<svg.*?</svg>", "", body, flags=re.S))
+
+
+def test_another_backtest_from_the_settings_of_one(runs, store):
+    number = ask(runs, store, first=DAY, reentries=7, lots=3)
+    runs.stop(number)
+    assert f'href="/runs?like={number}#new"' in page(store, runs, number)[1]
+    body = runs_page.body(store, runs, None, str(number))[1]
+    assert re.search(r'id="reentries"[^>]* value="7"', body) and re.search(r'id="lots"[^>]* value="3"', body)
+    assert f'required value="{DAY}"' in body and "As in" in body
+    assert "As in" not in runs_page.body(store, runs, None, "99")[1]
+
+
+@tc("TC-B-02-2")
+def test_prices_that_wait_for_their_check_are_another_version(store):
+    before = price_version(store)
+    (store.root / "imports.json").write_text('{"units": {}, "to_check": ["2026-01-22"]}')
+    waiting = price_version(store)
+    (store.root / "imports.json").write_text('{"units": {}, "to_check": []}')
+    assert waiting != before == price_version(store)

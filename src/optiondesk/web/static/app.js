@@ -133,6 +133,7 @@ const readSettings = (form) => {
   }
   return settings;
 };
+const inIndia = (t) => t.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
 if (page === "runs") {
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
   if (ask) ask.addEventListener("submit", (e) => {
@@ -170,7 +171,7 @@ if (page === "runs") {
       const run = r && r.ok ? await r.json().catch(() => null) : null;
       if (run && lost) say("");
       if (run) seen = new Date();
-      else say(`No connection. This is how it stood at ${seen.toTimeString().slice(0, 5)}.`);
+      else say(`No connection. This is how it stood at ${inIndia(seen)}.`);
       lost = !run;
       if (run && (run.state !== progress.dataset.state)) { location.reload(); return; }
       const done = document.getElementById("done"), bar = document.getElementById("bar");

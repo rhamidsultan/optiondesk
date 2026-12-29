@@ -17,6 +17,7 @@ from optiondesk.calendar import Calendar, Session
 from optiondesk.charges import Order, order_charges
 from optiondesk.contracts import lot_size
 from optiondesk.expiries import Expiry, expiries
+from optiondesk.numbers import indian
 from optiondesk.reference import DATA, TableError, load_table, parse_date
 from optiondesk.rules import Rule, RuleMissing, Rules
 
@@ -38,11 +39,7 @@ def rupees(paise: int) -> str:
 
 
 def number(n: int) -> str:
-    """12,34,567: the last three digits, then pairs."""
-    text = str(n)
-    head, tail = text[:-3], text[-3:]
-    pairs = [head[max(0, i - 2):i] for i in range(len(head), 0, -2)][::-1]
-    return ",".join([*pairs, tail])
+    return indian(n)
 
 
 def percent(value: Decimal) -> str:
