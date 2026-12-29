@@ -93,9 +93,12 @@ class Run:
 
 
 def price_version(store: Store) -> str:
-    """Changes whenever other prices were imported or they were checked in another way."""
-    units = {key: unit["sha256"] for key, unit in importer.read_log(store)["units"].items()}
-    return hashlib.sha256(json.dumps([basis(), units], sort_keys=True).encode()).hexdigest()[:16]
+    """Changes whenever other prices were imported, they were checked in another way, or days that waited for their
+    check got it."""
+    log = importer.read_log(store)
+    units = {key: unit["sha256"] for key, unit in log["units"].items()}
+    return hashlib.sha256(json.dumps([basis(), units, log.get("to_check", [])], sort_keys=True).encode()
+                          ).hexdigest()[:16]
 
 
 def outdated(run: Run, store: Store) -> bool:

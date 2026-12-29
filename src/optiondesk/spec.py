@@ -20,6 +20,8 @@ from datetime import time
 from pathlib import Path
 from typing import Any
 
+from optiondesk.numbers import indian
+
 STRATEGY = "short_straddle"
 BROKER, APP = "broker", "app"
 
@@ -119,7 +121,7 @@ def _check(name: str, value: Any) -> None:
 
 
 def _plain(limit: float) -> str:
-    return f"{limit:,.0f}" if limit == int(limit) else f"{limit:g}"
+    return indian(int(limit)) if limit == int(limit) else f"{limit:g}"
 
 
 _KINDS = {int: "a whole number", float: "a number", bool: "true or false", time: "a time like 09:20", str: "text"}
