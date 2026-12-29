@@ -60,6 +60,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   strike step, not from a list of the contracts that existed (F-07, #7).
 
 ## Market rules (27 Dec 2026)
+- F-16 (#48): `optiondesk.events` knows the days of RBI policy decisions and Union Budgets, 1 Oct 2024 to 31 Jan 2027, each with its
+  source. Outside that time it raises. **To add:** the 2027 Budget once its day is announced, and the RBI's dates from April 2027.
 - 29 Dec: `0.1.0-rc.3` runs on staging, with the Market rules page; the owner checked it on his iPhone.
 - 29 Dec: the hours of F-03 agree with the owner's own recordings. The index stood still from 15:15 on 27 Nov, 30 Nov, 3 and
   4 Dec and moved until 15:30 on 7, 8, 9, 28 and 29 Dec; Zerodha's option candles end at 15:39 up to 4 Dec, also for the contract
