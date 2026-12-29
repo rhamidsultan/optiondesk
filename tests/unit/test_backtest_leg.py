@@ -6,11 +6,11 @@ from math import ceil
 import pytest
 
 from optiondesk import settings
-from optiondesk.backtest.leg import CHASED, REENTERED, STOP_MOVED, STOPPED, Leg, path
+from optiondesk.backtest.leg import REENTERED, STOP_MOVED, STOPPED, Leg, path
 from optiondesk.spec import Spec
 
 TICK = D("0.05")
-FILLS = settings.Fills(D("0.50"), D("0.25"), D("0.25"), D(3), D(2), 3, 5)
+FILLS = settings.Fills(D("0.50"), D("0.25"), D("0.25"), D(3), 5, 5)
 pytestmark = pytest.mark.req("BT-02")
 
 
@@ -54,34 +54,18 @@ def test_a_stop_is_bought_at_its_level_and_a_little_more():
 
 @pytest.mark.tc("TC-B-06-3")
 def test_a_price_that_opens_beyond_the_stop_is_paid():
-    assert walk(leg(), "133 135 132 133") == [(STOPPED, D("133.50"), D(130))]  # the limit is 133.90
+    assert walk(leg(), "133 135 132 133") == [(STOPPED, D("133.50"), D(130))]
+    assert walk(leg(), "150 155 149 150") == [(STOPPED, D("150.50"), D(130))]
 
 
 @pytest.mark.req("BT-03")
 @pytest.mark.tc("TC-B-07-2")
-def test_a_jump_past_the_limit_is_chased_step_by_step():
-    # limit 133.90; at 155 raised by 2% to 136.60 (136.578), at 149 to 139.35 (139.332), at 150 to 142.15 (142.137)
-    x = leg()
-    assert walk(x, "150 155 149 150") == [(CHASED, D("136.60"), D(130)), (CHASED, D("139.35"), D(130)),
-                                          (CHASED, D("142.15"), D(130))]
-    assert x.is_open and x.move_stop(D(100)) == []  # its order is out already
-    assert walk(x, "151 152 150 151") == [(STOPPED, D("151.50"), D(130))]  # the third raise did not help: at the market
-
-
-@pytest.mark.req("BT-03")
-def test_a_price_that_comes_back_to_the_waiting_order_fills_it_there():
-    x = leg()  # limit 133.90; at 151 raised to 136.60; on the way down to 90 it passes 136.60
-    assert walk(x, "150 151 90 95") == [(CHASED, D("136.60"), D(130)), (STOPPED, D("136.60"), D(130)),
-                                        (REENTERED, D("94.75"), D(100))]  # already below 100: at the next price, 95
-    y = leg()
-    assert walk(y, "150 150 149 150")[-1] == (CHASED, D("142.15"), D(130))
-    assert walk(y, "141 142 140 141") == [(STOPPED, D("141.50"), D(130))]  # opened below the limit
-
-
-@pytest.mark.req("BT-03")
-def test_a_raised_limit_that_reaches_the_price_fills():
-    # opens at 134, above 133.90, then goes to 133.95: raised to 136.60, bought at 133.95 + 0.50
-    assert walk(leg(), "134 136 133.95 135") == [(CHASED, D("136.60"), D(130)), (STOPPED, D("134.45"), D(130))]
+def test_a_lower_price_later_in_the_minute_does_not_help_a_stop_that_jumped():
+    # its limit is 133.90, and the minute comes back to 120; still the first price is paid
+    assert walk(leg(reentries=0), "145 146 120 121") == [(STOPPED, D("145.50"), D(130))]
+    x = leg(reentries=0)
+    x.move_stop(D(100))  # to cost, while the price is far above it already
+    assert walk(x, "120 121 104 105") == [(STOPPED, D("120.50"), D(100))]
 
 
 @pytest.mark.req("BT-03")
@@ -204,54 +188,31 @@ def test_random_days_against_a_plain_second_calculation(spec):
 
 
 def _plain(bars: list[tuple[int, int, int, int]], spec: Spec) -> list[tuple[str, D, D]]:
-    """In ticks. `turn` marks the four prices of a bar, the only moments at which a limit is raised."""
+    """In ticks."""
     part, drop = 1 + D(str(spec.leg_stop_pct)) / 100, 1 - D(str(spec.reentry_drop_pct)) / 100
     first, slip = 2000, 10
-    out: list[tuple[str, D, D]] = []
-    is_open, stop, low, high, used, limit, tries, skip = True, ceil(first * part), first, 0, 0, 0, 0, False
+    out, is_open, stop, low, high, used = [], True, ceil(first * part), first, 0, 0
     for o, h, lo, c in bars:
-        prices, at = [(o, True, True)], o
+        prices, at = [(o, True)], o
         for goal in (*([h, lo] if h - o <= o - lo else [lo, h]), c):
-            if at == goal:
-                prices.append((at, False, True))
             while at != goal:
                 at += 1 if goal > at else -1
-                prices.append((at, False, at == goal))
-        for n, (p, jumped, turn) in enumerate(prices):
-            paid, before = 0, prices[n - 1][0] if n else 0
-            if limit:
-                if p <= limit:
-                    paid = min(p + slip, limit)
-                elif turn and tries == 3:
-                    paid = p + slip
-                elif turn:
-                    tries, limit = tries + 1, ceil(limit * D("1.02"))
-                    out.append((CHASED, limit * TICK, stop * TICK))
-                    paid = min(p + slip, limit) if p <= limit else 0
-            elif is_open and p >= stop:
-                most = ceil(stop * D("1.03"))
-                if jumped and p > most:
-                    limit, tries = most, 0
-                else:
-                    paid = min((p if jumped else stop) + slip, most)
-            elif is_open:
-                low = min(low, p)
-                if spec.stop_from_low:
-                    stop = min(stop, ceil(low * part))
-            if paid:
-                out.append((STOPPED, paid * TICK, stop * TICK))
-                skip = bool(limit) and not turn  # filled on the way down: sold again after this turn at the soonest
-                is_open, high, limit = False, max(stop, p), 0
-                continue
+                prices.append((at, False))
+        for p, jumped in prices:
             if is_open:
-                continue
-            if skip:
-                skip = not turn
+                if p >= stop:
+                    paid = p + slip if jumped else min(stop + slip, ceil(stop * D("1.03")))
+                    out.append((STOPPED, paid * TICK, stop * TICK))
+                    is_open, high = False, max(stop, p)
+                else:
+                    low = min(low, p)
+                    if spec.stop_from_low:
+                        stop = min(stop, ceil(low * part))
                 continue
             high = max(high, p)
             level = int(high * drop) if spec.reentry_drop_pct else (first if high > first else 0)
-            if used < spec.reentries and level and p <= level and (p == level < before or jumped or turn):
-                sold = max(1, p - 5)
+            if used < spec.reentries and level and p <= level:
+                sold = max(1, (p if jumped else level) - 5)
                 out.append((REENTERED, sold * TICK, level * TICK))
                 is_open, used, stop, low = True, used + 1, ceil(sold * part), min(sold, p)
                 if spec.stop_from_low:

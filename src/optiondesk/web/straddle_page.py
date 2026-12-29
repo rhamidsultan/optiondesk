@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 from optiondesk import settings
 from optiondesk.contracts import atm_strike_step
-from optiondesk.prices.coverage import COMPLETE, one_day
+from optiondesk.prices.coverage import COMPLETE, in_words, one_day
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import BAR, Store
 from optiondesk.prices.straddle import CannotDraw, MarketClosed, Minute, Pair, Trade, pair
@@ -142,9 +142,13 @@ def charts(p: Pair, marks: Sequence[Mark] | None = None) -> str:
     for trade in (whole.sold, whole.bought) if whole else ():
         if trade:
             body += f'<circle class="dot" cx="{options.x(trade.at)}" cy="{options.y(trade.both)}" r="5"/>'
+    drawn: list[tuple[float, float]] = []
     for m in marks or ():
-        body += (f'<circle class="dot {m.name} {"sold" if m.sold else "bought"}" cx="{options.x(m.at)}" '
-                 f'cy="{options.y(m.price)}" r="5"/>')
+        x, y = options.x(m.at), options.y(m.price)
+        while any(abs(x - a) < 10 and abs(y - b) < 10 for a, b in drawn):  # beside a mark it would cover
+            x = round(x + 10, 1)
+        drawn.append((x, y))
+        body += f'<circle class="dot {m.name} {"sold" if m.sold else "bought"}" cx="{x}" cy="{y}" r="5"/>'
     x, end = options.x(p.entry), options.x(p.exit)
     if whole:
         body += f'<text x="{max(x, 0)}" y="15" text-anchor="{"start" if x < PLOT - 60 else "end"}">sold</text>'
@@ -166,8 +170,9 @@ def charts(p: Pair, marks: Sequence[Mark] | None = None) -> str:
     data = [[f"{m.at:%H:%M}", m.both, m.call, m.put, m.index, options.x(m.at)] for m in minutes]
     keys = " ".join(f'<span class="key {name}"></span>{text}' for name, text in SERIES)
     if marks:
-        keys += ' <span class="whole"><span class="ring sold"></span>sold</span> '
-        keys += '<span class="whole"><span class="ring"></span>bought</span>'
+        keys += ('</p><p class="legend-line"><span class="ring sold"></span>sold <span class="ring"></span>bought back'
+                 "<small>The marks stand at the traded price; the list includes slippage. The prices you touch are "
+                 "those at the end of a minute.</small>")
     return (f'<figure id="chart" tabindex="0" role="group" aria-label="Prices through the day; use the left and right '
             f'arrow keys" data-width="{WIDTH}" '
             f'data-points="{html.escape(json.dumps(data, separators=(",", ":")))}">'
@@ -237,20 +242,11 @@ def _choices(asked: Asked, p: Pair, step: int) -> str:
     return f'{out}<nav class="steps choice" aria-label="Expiries"><span>Expiry</span>{"".join(links)}</nav>'
 
 
-REASONS = {"spot_pct": "only {}% of the index's minutes", "options_pct": "only {}% of the option prices",
-           "money_pct": "only {}% of the prices at the money", "vix_pct": "only {}% of India VIX",
-           "faults": "prices that look wrong: {}", "no_report": "they are not checked yet",
-           "not_known": "the trading hours of the day are not known"}
-
-
 def _day_note(store: Store, day: date) -> str:
     found = one_day(store, INDEX, day)
     if found.state == COMPLETE:
         return ""
-    why = []
-    for reason in found.reasons:
-        name, _, value = reason.partition("=")
-        why.append(REASONS[name].format(value))
+    why = in_words(found)
     gaps = found.report["coverage"]["options"]["empty"] if found.report and "coverage" in found.report else []
     if gaps:
         why.append(f"no option price {spans(gaps)}")

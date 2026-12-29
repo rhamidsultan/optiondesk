@@ -34,7 +34,7 @@ Days written by hand, one lot of 10 units, every order ₹1; every figure is wor
 - TC-B-10-3 (AC3, unit) Sold again at the first price with a new stop; not from `last_entry_time` on.
 - TC-B-10-4 (AC4, unit) Day stop and day target: reached exactly, one paisa short; everything is bought at the next price.
 - TC-B-10-6 (AC6, unit) A start after the entry time; no price at the entry time.
-- TC-B-10-8 (AC8, unit) The day stop wins over a re-entry at the same price; a chased stop stays the leg's only order.
+- TC-B-10-8 (AC8, unit) The day stop wins over a re-entry at the same price. Its second half, a stop being chased, comes with orders (B-07).
 
 ## Decided when built (29 Dec 2026)
 - A day limit is looked at when a minute is over, on the last prices of both legs, and closes at the next minute's first price: the

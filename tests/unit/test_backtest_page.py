@@ -33,14 +33,13 @@ def test_every_line_of_the_day_with_its_reason(store):
             for r in re.findall(r"<tr[^>]*><td>.*?</tr>", body)]
     assert status == 200 and rows == [
         "09:20 Sold the call 99.75", "09:20 Sold the put 99.75",
-        "10:00 Bought back the call stop at ₹129.70, the price jumped to ₹136.00 136.30",
-        "10:00 Limit of the call's stop raised the price had jumped past it 136.30",
+        "10:00 Bought back the call stop at ₹129.70; the minute began at ₹135.00 135.50",
         "10:00 Stop of the put moved to its sold price, because the other one stopped 99.75",
         "10:30 Sold the call again back at its first price, ₹99.75 89.75",
         "15:15 Bought back the call exit time 90.25", "15:15 Bought back the put exit time 60.25"]
-    assert "Thu 22 Jan 2026: −₹" in text  # 159.25 before charges, less than what six orders cost
-    assert "+₹159.25 before ₹" in text and "of charges at Zerodha for 6 orders" in text
-    assert "23,500 straddle, 1 lot of 65, expires Tue 27 Jan 2026. NIFTY stood at 23,499.00." in text
+    assert "Backtest, Thu 22 Jan 2026: +₹" in text  # 211.25 before charges
+    assert "+₹211.25 before ₹" in text and "of charges at Zerodha for 6 orders" in text
+    assert "23,500 straddle, 1 lot of 65, expires Tue 27 Jan 2026. NIFTY stood at 23,499.00 at 09:20." in text
     assert "No order was placed." in text and "A second calculation makes the same trades." in text
     assert body.count('<circle class="dot call sold"') == 2 and body.count('<circle class="dot put bought"') == 1
 
@@ -50,7 +49,7 @@ def test_what_the_prices_were_and_what_is_a_guess(store):
     text = page(store)[2]
     assert "Prices from TrueData." in text and "so a stop may have been missed" in text and "are thin" not in text
     report(store, DAY, expiry=EXPIRY, options=9_000)
-    assert "are thin, but the two options are whole" in page(store)[2]
+    assert "are thin, but not those of the two options" in page(store)[2]
 
 
 def test_doubts_are_counted(tmp_path):
@@ -59,17 +58,19 @@ def test_doubts_are_counted(tmp_path):
     store = prices(tmp_path, story=both, but="clock NOT IN ('12:00', '15:15')")
     text = page(store, trail_to_cost=False)[2]
     assert "In 2 minutes both options reached a level; which came first is a guess." in text
-    assert "Orders waited 2 minutes for a price." in text and "In 1 minute one of the options was not traded." in text
+    assert "Orders waited 2 minutes for a price." in text and (
+        "In 1 minute an option it had sold had no price, so its stop could not be seen." in text)
+    assert "stop at ₹129.70; the minute's high was ₹130.00" in text and "however far the price ran" in text
 
 
 @tc("TC-B-15-3")
 def test_the_file_has_the_lines_of_the_page(store):
     rows = list(csv.DictReader(io.StringIO(backtest_page.as_csv(store, str(DAY), any_day()))))
-    assert len(rows) == 8 and [r["reason"] for r in rows].count("square-off") == 2
+    assert len(rows) == 7 and [r["reason"] for r in rows].count("square-off") == 2
     assert rows[2] | {"charges": ""} == {
         "date": "2026-01-22", "time": "10:00", "strike": "23500", "right": "CE", "expiry": "2026-01-27", "side": "buy",
-        "units": "65", "price": "136.30", "market_price": "136.00", "level": "129.70", "reason": "stopped",
-        "charges": ""}
+        "units": "65", "price": "135.50", "market_price": "135.00", "level": "129.70", "reason": "stopped",
+        "charges": "", "prices_from": "truedata"}
     charged = round(sum(float(r["charges"] or 0) for r in rows), 2)
     assert f"before ₹{charged:.2f} of charges" in page(store)[2]
     for wrong in (None, "", "soon", "2026-01-26", "2028-01-03"):
@@ -77,7 +78,7 @@ def test_the_file_has_the_lines_of_the_page(store):
 
 
 @pytest.mark.parametrize("day, status, says", [
-    ("2026-01-26", 200, "Mon 26 Jan 2026: nothing sold Its prices are not here. Stored are"),
+    ("2026-01-26", 200, "Mon 26 Jan 2026: none Its prices are not here. Stored are"),
     ("soon", 400, "That is not a day."), ("<b>", 400, "That is not a day."),
     ("2028-01-03", 200, "Its prices are not here.")])
 def test_a_day_without_a_backtest(store, day, status, says):

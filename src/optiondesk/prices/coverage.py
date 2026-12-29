@@ -80,6 +80,21 @@ def unchecked(store: Store) -> frozenset[str]:
     return frozenset(importer.read_log(store).get("to_check", []))
 
 
+WORDS = {"spot_pct": "only {}% of the index's minutes", "options_pct": "only {}% of the option prices",
+         "money_pct": "only {}% of the prices at the money", "vix_pct": "only {}% of India VIX",
+         "faults": "prices that look wrong: {}", "no_report": "they are not checked yet",
+         "not_known": "the trading hours of the day are not known"}
+
+
+def in_words(found: Day) -> list[str]:
+    """The reasons as the pages say them."""
+    out = []
+    for reason in found.reasons:
+        name, _, value = reason.partition("=")
+        out.append(WORDS[name].format(value))
+    return out
+
+
 def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = None,
             waiting: frozenset[str] | None = None) -> Day:
     """A report that is not there, is damaged, has the form of an older version or was made before the prices changed is

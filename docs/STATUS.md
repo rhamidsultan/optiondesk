@@ -10,22 +10,23 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - B-06 (#29): `optiondesk.backtest.leg` and `.cycle` are the straddle's rules inside a minute: open, nearer extreme, other extreme,
   close; a stop at its level plus slippage, or at the price it jumped to; stops before re-entries; the other leg's stop to cost
   from the next minute on. What is a guess is counted. The slippages in `settings.toml` are provisional.
-- B-07 (#30): a stop is a stop-limit order, 3% above its trigger. A price that jumps past that leaves it unfilled; the limit is then
-  raised by 2% at each later price, three times, before it is bought at the market.
+- B-07 (#30): a stop is a stop-limit order, at most 3% above its trigger; a price that jumps over it costs the price it jumped to.
 - B-10 (#33): `optiondesk.backtest.session` is a whole day of the strategy: entry, stops, re-entries, day limits, square-off, with
   charges and slippage in whole paise. Closing by hand, resuming and restoring a session come with paper trading.
 - B-04 (#27): `python -m optiondesk.backtest <store> --from 2026-01-01 --to 2026-12-29` runs the straddle on stored prices, minute by
   minute, with the lots, expiries, hours and charges of each day. About 0.1 s a day.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
-  on wild made-up days under ten settings. Not run on the real prices yet.
+  on wild made-up days under ten settings.
+- **Not checked yet: the backtest on the real prices.** Until that is done, and compared with Algo Lab on the same days, no figure of it
+  should decide anything. It waits for free disk space on the Mac.
 - B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
   by year, month, weekday, days to expiry, re-entries and event days. Margins are still missing (B-13).
 - B-15 (#38): the **Backtest of a day** page (`/backtest`): what the straddle did that day, trade by trade with the reason, its result
   after charges, the chart with every sale and purchase, what in it is a guess, and a file of the trades. Default settings only.
 - B-11 (#34): the day filters: India VIX's band and jump, the opening gap, scheduled events. Each day left alone says why; a number that
   is not there keeps the strategy out.
-- B-09 (#32): only days whose prices were checked are traded. A thin day is used if its own two options are whole from entry to exit.
-  Every day left alone is listed with its reason.
+- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index, nor those
+  with more than 5 minutes in which a stop could not be seen. Every day left alone is listed with its reason.
 - B-05 (#28): tests that change every price from some minute on and expect every earlier trade, stop and strike to stay the same.
 
 ## Price history (29 Dec 2026)

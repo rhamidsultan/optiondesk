@@ -7,7 +7,7 @@ import pytest
 from optiondesk.backtest.engine import Backtest, Day
 from optiondesk.prices.store import Store
 from tests.price_files import any_day, fill, report
-from tests.wild_days import DAY, EXPIRY, store_of
+from tests.wild_days import DAY, EXPIRY, FILLS, store_of
 
 pytestmark = [pytest.mark.req("BT-01"), pytest.mark.req("DATA-06")]
 tc = pytest.mark.tc
@@ -28,9 +28,9 @@ def test_other_prices_from_some_minute_on_change_nothing_before_it(tmp_path, spe
         for name in ("real", "09:20", "09:21", "10:07", "12:30", "15:14"):
             (tmp_path / f"{seed} {name}").mkdir()
         wild = (0.02, 0.05, 0.1, 0.03)[seed]
-        real = Backtest(store_of(tmp_path / f"{seed} real", seed, wild), spec).day(DAY)
+        real = Backtest(store_of(tmp_path / f"{seed} real", seed, wild), spec, fills=FILLS).day(DAY)
         for clock in ("09:20", "09:21", "10:07", "12:30", "15:14"):
-            other = Backtest(store_of(tmp_path / f"{seed} {clock}", seed, wild, clock), spec).day(DAY)
+            other = Backtest(store_of(tmp_path / f"{seed} {clock}", seed, wild, clock), spec, fills=FILLS).day(DAY)
             assert other.strike == real.strike and until(other, clock) == until(real, clock), (seed, clock)
             acted += len(until(real, clock))
     assert acted > 30
