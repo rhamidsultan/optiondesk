@@ -90,25 +90,33 @@ if (page === "rules") {
     location.assign("/rules?date=" + encodeURIComponent(day.value));
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
-  document.querySelectorAll(".steps a").forEach((a) => a.addEventListener("click", (e) => {
-    if (!(e.metaKey || e.ctrlKey || e.shiftKey)) say("Loading…", true);  // those open it elsewhere
-  }));
 }
+if (message) document.querySelectorAll(".steps a").forEach((a) => {
+  a.addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
+    a.classList.add("busy");
+    say("Loading…", true);
+  });
+  window.addEventListener("pageshow", () => a.classList.remove("busy"));
+});
 if (page === "straddle" && document.getElementById("pick")) {
   const day = document.getElementById("day"), time = document.getElementById("time");
   window.addEventListener("pageshow", () => { day.value = day.defaultValue; time.value = time.defaultValue; say(""); });
   document.getElementById("pick").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!day.value || !time.value) { say("Choose a day and a time first."); return; }
+    const asked = { date: day.value, time: time.value.slice(0, 5) };
+    if (day.value === day.defaultValue) Object.assign(asked, e.target.dataset);  // the strike and expiry he chose
     say("Loading…", true);
-    location.assign("/straddle?" + new URLSearchParams({ date: day.value, time: time.value.slice(0, 5) }));
+    location.assign("/straddle?" + new URLSearchParams(asked) + "#result");
   });
   const chart = document.getElementById("chart");
   if (chart) {
     const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
     const width = Number(chart.dataset.width);
     let now = -1;
-    const price = (v) => (v === null ? "no price" : v.toFixed(2));
+    const price = (v) => (v === null ? "no price"
+      : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     const show = (i) => {
       now = Math.max(0, Math.min(points.length - 1, i));
       const [at, both, call, put, index, x] = points[now];
@@ -125,8 +133,9 @@ if (page === "straddle" && document.getElementById("pick")) {
     chart.addEventListener("pointerdown", follow);
     chart.addEventListener("pointermove", follow);
     chart.addEventListener("keydown", (e) => {
-      const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15 }[e.key];
-      if (by) { e.preventDefault(); show(now < 0 ? 0 : now + by); }
+      const last = points.length;
+      const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15, Home: -last, End: last }[e.key];
+      if (by) { e.preventDefault(); show(now < 0 && e.key !== "End" ? 0 : now + by); }
     });
   }
 }

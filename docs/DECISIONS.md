@@ -9,6 +9,10 @@ Newest first. One line per choice the owner makes.
 - 2026-12-29 — A day is judged on the index and 6 strikes on each side of the money, not 10: further in the money an option is
   not traded every minute, and nearly every day would look thin (Claude, from the real prices; Hamid can change it in
   `settings.toml`).
+- 2026-12-29 — One wrong price, or an India VIX with holes, makes a complete day thin. A price is wrong when it breaks a limit
+  chosen from his real prices, so that ordinary days stay clean: an option ₹5 below its worth, ₹20 away from the other strikes,
+  a high or low ₹20 beyond its surroundings, options and index 50 points apart; each widens on days of big moves (Claude, after
+  the data and functional reviews; in `settings.toml`).
 - 2026-12-29 — Where two sources have the same minute, Zerodha's bar is used first, then TrueData's, then the one made from the
   1-second recordings; a backtest can ask for one source only (Claude, from comparing the stored files; Hamid can change it).
 - 2026-12-29 — A page to look up the market rules of a day goes ahead, as F-19 (Hamid: "Proceed"). It closes function 2 for

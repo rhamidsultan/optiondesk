@@ -16,10 +16,11 @@ again, reading the raw file with other code; a difference stops the import, and 
 The days a unit is about to change are noted in the log before anything is written, and stay there until `settled` is
 called: whoever checks the days learns of them even if this import was stopped half way.
 
-A minute made from seconds: open = first, high = max, low = min, close = last, oi = last. When the exchange's own high
-of the day (`day_high`) rose in that minute, the high is at least that: the stream skips trades. The recorded volume
-is the day's total so far, so the minute's is the difference to the last minute with a second; where the recording had
-a hole in between, or the contract is first seen after the open, it stays empty.
+A minute made from seconds (two rows of one second in the order of the file: a late packet adds one): open = first,
+high = max, low = min, close = last, oi = the last known. When the exchange's own high of the day (`day_high`) rose in
+that minute, the high is at least that: the stream skips trades. The recorded volume is the day's total so far, so the
+minute's is the difference to the last minute with a second; where the recording had a hole in between, or the
+contract is first seen after the open, it stays empty.
 
 A minute without any second gets no bar. Neither does a minute the recording did not cover, because its open, high and
 low would be those of a few seconds: the index moves every second, so a minute counts as covered when NIFTY.csv has a
@@ -36,6 +37,7 @@ import random
 import re
 import tarfile
 import tempfile
+import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -47,10 +49,11 @@ from typing import Any
 import duckdb
 
 from optiondesk import calendar, settings
-from optiondesk.prices.store import BAR, COLUMNS, INDIA, Bar, Instrument, Store, StoreError, quoted
+from optiondesk.prices.store import BAR, COLUMNS, INDIA, Bar, Instrument, Store, quoted
 
-FORMAT = 1  # raise it when the same raw file should give other bars: everything is imported again
+FORMAT = 2  # raise it when the same raw file should give other bars: everything is imported again
 SAMPLES, SEED = 20, 42
+DAMAGED = (OSError, EOFError, zlib.error, ValueError)  # what a file that is cut short or not what it says raises
 UNDERLYING = "NIFTY"  # the others come later (docs/DECISIONS.md, 27 Dec 2026)
 _CONTRACT = re.compile(r"(\d+)(CE|PE)\.csv(\.gz)?")
 _RECORDED = re.compile(r"(\d{4}-\d\d-\d\d)_(\d+)(CE|PE)\.csv")
@@ -85,7 +88,11 @@ def _visible(folder: Path) -> list[Path]:
 
 
 def _expiry_folders(folder: Path, kind: str, source: str, time_column: str) -> Iterator[Unit]:
+    found: set[date] = set()
     for expiry in _visible(folder):
+        if _day(expiry) in found:
+            raise ImportFailed(f"{expiry}: that expiry is there twice")
+        found.add(_day(expiry))
         files = {}
         for path in _visible(expiry):
             name = _CONTRACT.fullmatch(path.name)
@@ -226,14 +233,22 @@ def _load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
     for path in unit.files:
         groups[_header(path)].append(path)
     clock = unit.time_column
+    if unit.day:
+        con.execute("SET preserve_insertion_order = true")  # two rows of one second count in the order of the file
+        con.execute(f"CREATE OR REPLACE TEMP TABLE beats AS SELECT DISTINCT date_trunc('minute', start) AS m, "
+                    f"second(start) // 10 AS tenth FROM (SELECT CAST({clock} AS TIMESTAMP) AS start FROM read_csv("
+                    f"{quoted(_index_file(unit))}, header = true, delim = ',', all_varchar = true)) "
+                    f"WHERE CAST(start AS DATE) = DATE '{unit.day}'")
     for header, paths in groups.items():
         if header[:5] != (clock, *_VALUES[:4]) or len(set(header)) != len(header):
             raise ImportFailed(f"{paths[0]}: unexpected columns {', '.join(header) or '(empty file)'}")
         types = ", ".join(f"'{c}': '{'TIMESTAMP' if c == clock else 'DOUBLE'}'" for c in header)
         wanted = (*_VALUES, "day_high") if unit.day else _VALUES
         values = ", ".join(c if c in header else f"NULL AS {c}" for c in wanted)
-        rows = (f"SELECT filename, {clock} AS start, {values} FROM read_csv([{', '.join(quoted(p) for p in paths)}], "
-                f"header = true, delim = ',', filename = true, columns = {{{types}}}) "
+        row = ", row_number() OVER () AS place" if unit.day else ""
+        rows = (f"SELECT filename, {clock} AS start, {values}{row} "
+                f"FROM read_csv([{', '.join(quoted(p) for p in paths)}], header = true, "
+                f"delim = ',', filename = true, columns = {{{types}}}) "
                 f"WHERE {clock} >= DATE '{unit.first_day}'")
         con.execute(f"""INSERT INTO bars
             SELECT expiry, strike, "right", start AT TIME ZONE 'Asia/Kolkata', {', '.join(_VALUES)}, '{unit.source}',
@@ -263,17 +278,17 @@ def _minutes(seconds: str, unit: Unit) -> str:
     """Seconds of one recorded day as minutes (see the top of this file)."""
     assert unit.day
     return f"""WITH seconds AS MATERIALIZED (
-            SELECT *, CASE WHEN day_high > lag(day_high) OVER (PARTITION BY filename ORDER BY start) THEN day_high END
-                      AS new_high FROM ({seconds}) WHERE CAST(start AS DATE) = DATE '{unit.day}'),
-        beats AS (SELECT DISTINCT date_trunc('minute', start) AS m, second(start) // 10 AS tenth
-                  FROM seconds WHERE filename = {quoted(_index_file(unit))}),
+            SELECT *, CASE WHEN day_high > lag(day_high) OVER (PARTITION BY filename ORDER BY start, place)
+                           THEN day_high END AS new_high
+            FROM ({seconds}) WHERE CAST(start AS DATE) = DATE '{unit.day}'),
         clock AS (SELECT m, count(tenth) = {TENTHS} AS whole, coalesce(bool_or(tenth = {TENTHS - 1}), false) AS ends
                   FROM (SELECT unnest(generate_series(min(m), max(m), INTERVAL 1 MINUTE)) AS m FROM beats)
                   LEFT JOIN beats USING (m) GROUP BY m),
         holes AS (SELECT *, count(*) FILTER (NOT whole) OVER (ORDER BY m) AS so_far FROM clock),
-        minutes AS (SELECT filename, date_trunc('minute', start) AS m, arg_min(open, start) AS open,
-                           greatest(max(high), max(new_high)) AS high, min(low) AS low, arg_max(close, start) AS close,
-                           max(volume) AS total, arg_max(oi, start) AS oi
+        minutes AS (SELECT filename, date_trunc('minute', start) AS m, arg_min(open, (start, place)) AS open,
+                           greatest(max(high), max(new_high)) AS high, min(low) AS low,
+                           arg_max(close, (start, place)) AS close, max(volume) AS total,
+                           arg_max(oi, (start, place)) AS oi
                     FROM seconds GROUP BY ALL),
         counted AS (SELECT *, CASE
                         WHEN CAST(m AS TIME) = TIME '{_opening(unit.day)}' THEN total
@@ -294,7 +309,7 @@ def _raw_bars(unit: Unit, path: Path) -> list[Bar]:
             rows = [(Bar(datetime.fromisoformat(r[unit.time_column]).replace(tzinfo=INDIA), float(r["open"]),
                          float(r["high"]), float(r["low"]), float(r["close"]), _whole(r.get("volume")),
                          _whole(r.get("oi")), unit.source), float(r.get("day_high") or 0)) for r in csv.DictReader(f)]
-    except ValueError as e:
+    except DAMAGED as e:
         raise ImportFailed(f"{path}: {e}") from e
     if unit.day is None:
         return [bar for bar, _ in rows if bar.start.date() >= unit.first_day]
@@ -332,7 +347,8 @@ def _recorded_bars(unit: Unit, seconds: list[tuple[Bar, float]]) -> list[Bar]:
         before = minute, total
         if covered(minute):
             out.append(Bar(minute, bars[0].open, max(*(b.high for b in bars), *(rose for _, rose in parts)),
-                           min(b.low for b in bars), bars[-1].close, volume, bars[-1].oi, unit.source))
+                           min(b.low for b in bars), bars[-1].close, volume,
+                           next((b.oi for b in reversed(bars) if b.oi is not None), None), unit.source))
     return out
 
 
@@ -352,7 +368,7 @@ def compare(store: Store, unit: Unit, count: int, draw: random.Random) -> int:
         day = wanted.start.date()
         stored = store.read(unit.files[path], day, day, sources=[unit.source]).bars
         found = [b for b in stored if b.start == wanted.start]
-        if found != [wanted]:
+        if not found or not set(found) <= {b for b in raw[path] if b.start == wanted.start}:  # twice is F-10's matter
             raise ImportFailed(f"{path}: the file has {wanted}, the store {found or 'nothing'}")
         done += 1
     return done
@@ -412,7 +428,7 @@ def run(incoming: Path, store: Store, now: datetime, say: Say = print) -> set[da
                         con.execute("CREATE OR REPLACE TEMP TABLE new_bars AS SELECT * EXCLUDE (segment, underlying) "
                                     "FROM bars WHERE segment = ? AND underlying = ?", [segment, underlying])
                         written += store.put(con, segment, underlying, whole=True)
-                except (duckdb.Error, StoreError) as e:
+                except (duckdb.Error, *DAMAGED) as e:
                     raise ImportFailed(f"{unit.key}: {e}") from e
                 found = con.execute("SELECT count(*), CAST(min(start) AS DATE), CAST(max(start) AS DATE) FROM bars")
                 rows, first, last = found.fetchall()[0]

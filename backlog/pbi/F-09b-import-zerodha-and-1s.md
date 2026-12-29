@@ -28,3 +28,9 @@ so that Oct–Nov 2026, after the TrueData trial ended, is covered too.
 - TC-F-09b-3 (AC3, unit) Re-import writes nothing.
 - TC-F-09b-4 (AC4, unit) Seeded samples match.
 - TC-F-09b-5 (AC5, unit) DQ report saved.
+
+## Changed when built (29 Dec 2026)
+- A minute is made only where the recording has a second in each ten seconds of that minute (measured on NIFTY's own file); the
+  others are left out, because half a minute looks like a quiet one.
+- The day's high at the exchange raises the high of the minute in which it changed: a trade between two seconds is not lost.
+- After a hole the volume of the first minute is empty, because it would hold everything that was traded in the hole.

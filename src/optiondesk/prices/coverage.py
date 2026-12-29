@@ -2,7 +2,8 @@
 
     coverage(store, "NIFTY", first, last)       # one Day for each trading day, in order
 
-It only reads the reports of the quality check (F-10): a day without one is missing. Three shares are looked at: of
+It only reads the reports of the quality check (F-10): a day without one is missing, and so is a day whose prices
+changed since its check, because an import was stopped or is still running. Three shares are looked at: of
 the index's minutes, of the option prices near the money, and of the prices at the money itself, where a straddle is
 sold. A day is complete when all three have at least `coverage_complete_pct` of the prices they should have, thin when
 all have at least `coverage_thin_pct`. A day that would be complete is only thin when a price is wrong (WRONG) or
@@ -20,6 +21,7 @@ from typing import Any
 from optiondesk import calendar as trading_calendar
 from optiondesk import rules, settings
 from optiondesk.calendar import Calendar
+from optiondesk.prices import importer
 from optiondesk.prices.quality import Report, report_path
 from optiondesk.prices.store import Store
 from optiondesk.rules import Rules
@@ -64,7 +66,7 @@ def classify(report: Report, chosen: Prices) -> tuple[str, list[str]]:
     if "coverage" not in report:
         return MISSING, ["not_known"]  # the hours of that day are not in the tables, so nothing can be expected
     shares = {name: share(report["coverage"][name]) for name in (*PARTS, "vix")}
-    complete, thin = Fraction(chosen.coverage_complete_pct), Fraction(chosen.coverage_thin_pct)
+    complete, thin = (Fraction(str(p)) for p in (chosen.coverage_complete_pct, chosen.coverage_thin_pct))
     lowest, faults = min(shares[name] for name in PARTS), wrong(report)
     state = COMPLETE if lowest >= complete else THIN if lowest >= thin else MISSING
     if state == COMPLETE and (faults or shares["vix"] < complete):
@@ -73,8 +75,17 @@ def classify(report: Report, chosen: Prices) -> tuple[str, list[str]]:
     return state, [*reasons, *([f"faults={faults}"] if faults else [])]
 
 
-def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = None) -> Day:
-    """A report that is not there, is damaged or has the form of an older version is no report."""
+def unchecked(store: Store) -> frozenset[str]:
+    """Days an import has touched and the check has not seen since."""
+    return frozenset(importer.read_log(store).get("to_check", []))
+
+
+def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = None,
+            waiting: frozenset[str] | None = None) -> Day:
+    """A report that is not there, is damaged, has the form of an older version or was made before the prices changed is
+    no report."""
+    if str(day) in (unchecked(store) if waiting is None else waiting):
+        return Day(day, MISSING, ["no_report"])
     try:
         report: Report = json.loads(report_path(store, underlying, day).read_text())
         if report["date"] != str(day):
@@ -88,9 +99,9 @@ def coverage(store: Store, underlying: str, first: date, last: date, *, table: R
              days: Calendar | None = None, chosen: Prices | None = None) -> list[Day]:
     """Raises RuleMissing when the tables cannot say which days were open."""
     table, days = table or rules.current(), days or trading_calendar.current()
-    out, day = [], first
+    out, day, waiting = [], first, unchecked(store)
     while day <= last:
         if days.is_trading(str(table.get("index_exchange", underlying, on=day)), day):
-            out.append(one_day(store, underlying, day, chosen))
+            out.append(one_day(store, underlying, day, chosen, waiting))
         day += timedelta(days=1)
     return out

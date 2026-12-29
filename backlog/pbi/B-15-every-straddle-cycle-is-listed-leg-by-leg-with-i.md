@@ -20,5 +20,9 @@ As the straddle researcher, I want each day's cycle with every leg, fill, time, 
 - AC3 Given a cycle, When it is exported, Then the CSV has the same rows as the screen.
 - AC4 Given a run, When its header is built, Then it shows how many days were complete, thin or missing in F-11 and which were excluded.
 
+## Notes
+Days priced from TrueData alone are marked: its highs reach less far than Zerodha's in about two of three minutes, so a stop can be
+missed (functional-reviewer, 29 Dec 2026; measured on the days both have).
+
 ## Test cases
 Written by test-designer when release v0.2 is refined. Expected levels: unit.

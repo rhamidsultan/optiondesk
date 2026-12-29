@@ -113,6 +113,7 @@ def test_a_missing_or_untraded_minute_stays_a_gap(store):
     assert p.sold is None and p.gross is None and p.charges() is None  # no call at 09:20, so nothing was sold
     status, body = straddle_page.body(store, {"date": str(DAY)})
     assert status == 200 and "no price at that time" in body and "One lot" not in body
+    assert ">sold</text>" not in body and "in between" not in body and ">bought back</text>" in body
     call = re.search(r'<path class="line call" d="(.*?)"', body)[1]
     assert call.count("M") == 3  # three pieces: two minutes are missing
 
@@ -122,7 +123,7 @@ def test_a_missing_or_untraded_minute_stays_a_gap(store):
     (date(2026, 1, 26), "09:20", {}, "closed"),
     (DAY, "15:30", {}, "09:15 to 15:30"), (DAY, "09:14", {}, "09:15 to 15:30"),
     (DAY, "09:15", {}, "no index price before that time"),
-    (DAY, "09:20", {"expiry": date(2026, 2, 10)}, "2026-01-27 and 2026-02-03"),
+    (DAY, "09:20", {"expiry": date(2026, 2, 10)}, "Tue 27 Jan and Tue 3 Feb"),
     (date(2025, 10, 21), "09:20", {}, "13:45 to 14:45"),
 ])
 def test_what_cannot_be_drawn_is_said(store, day, at, more, says):
@@ -138,6 +139,11 @@ def test_a_contract_on_its_last_day_stops_at_its_own_close(tmp_path):
     assert pair(store, "NIFTY", day, time(9, 20), time(15, 15)).minutes[-1].at.time() == time(15, 30)
     later = pair(store, "NIFTY", day, time(9, 20), time(15, 15), expiry=date(2027, 1, 5))
     assert later.minutes[-1].at.time() == time(15, 45) and later.minutes[-1].index is None
+    assert later.frozen == time(15, 30)
+    auction = date(2026, 11, 3)
+    fill(store, auction, price="25250")
+    fill(store, auction, expiry=auction, strikes=range(25_250, 25_300, 50), price=LEG)
+    assert "it stands still from 15:15, in the closing auction" in page(store, date=str(auction))[2]
 
 
 # --- the page
@@ -152,15 +158,48 @@ def test_the_page_in_words(store):
     report(store, DAY, expiry=EXPIRY)
     status, body, text = page(store)  # the last stored day, at the default time
     assert status == 200 and "23,500 straddle, Thu 22 Jan 2026 Expires Tue 27 Jan 2026." in text
-    assert "Sold at 09:20 ₹249.75 call 149.50, put 100.25, NIFTY 23,494.00" in text
-    assert "Bought back at 15:15 ₹232.00 call 114.00, put 118.00" in text
+    assert "If sold at 09:20 ₹249.75 call 149.50, put 100.25, NIFTY 23,494.00" in text
+    assert "If bought back at 15:15 ₹232.00 call 114.00, put 118.00" in text
     gross, costs = 115_375, pair(store, "NIFTY", DAY, time(9, 20), time(15, 15)).charges()
+    assert "One lot of 65 would have made" in text and "No order was placed." in text
     assert f"+₹{(gross - costs) / 100:,.2f} +₹1,153.75 before ₹{costs / 100:.2f} of charges" in text
     assert "Lowest in between ₹232.05 at 15:15" in text and "Highest in between ₹249.75 at 09:21" in text
     assert "The prices of this day" not in text  # the day is complete
-    assert 'href="/straddle?date=2026-01-22&amp;time=09%3A20&amp;strike=23450"' in body
-    assert 'strike=23500&amp;expiry=2026-02-03"' in body and "at the money" in text
+    assert 'href="/straddle?date=2026-01-22&amp;time=09%3A20&amp;strike=23450#result"' in body
+    assert 'strike=23500&amp;expiry=2026-02-03#result"' in body and "at the money" in text
     assert "TrueData (750 minutes)" in text
+
+
+def test_a_day_without_a_report_says_that_it_was_not_checked(store):
+    assert "are missing : they are not checked yet. See the day" in page(store)[2]
+
+
+def test_the_age_of_the_index_price_is_told(store, tmp_path):
+    old = Store(tmp_path / "old")
+    fill(old, DAY, price=f"23490 + {MINUTE}", but="clock < '10:00'")
+    fill(old, DAY, expiry=EXPIRY, strikes=STRIKES, price=LEG)
+    fill(old, DAY, expiry=NEXT, strikes=STRIKES, price=LEG)
+    p = drawn(old, "12:00")
+    assert (p.index, p.index_at) == (23_534, clock("10:00")) and drawn(store, "12:00").index_at == clock("12:00")
+    assert "NIFTY 23,534.00 at 10:00" in page(old, time="12:00")[2]
+    assert "NIFTY 23,654.00 Bought" not in page(store, time="12:00")[2] and " at 12:00 If bought" not in page(store)[2]
+
+
+def test_a_sale_in_the_last_minute_is_never_bought_back(store):
+    p = drawn(store, "15:29", strike=23_500)
+    assert p.sold and p.bought is None and p.gross is None and p.extremes() is None
+    text = page(store, time="15:29", strike="23500")[2]
+    assert "no minute was left that day" in text and "One lot" not in text
+    assert "From 15:15 on it is bought back in the last minute" in page(store, time="15:20", strike="23500")[2]
+    assert "From 15:15 on" not in page(store)[2]
+
+
+def test_minutes_without_a_price_are_counted(tmp_path):
+    store = Store(tmp_path)
+    fill(store, DAY, price=f"23490 + {MINUTE}")
+    fill(store, DAY, expiry=EXPIRY, strikes=STRIKES, price=LEG, but="NOT (clock BETWEEN '10:00' AND '10:29')")
+    fill(store, DAY, expiry=NEXT, strikes=STRIKES, price=LEG)
+    assert drawn(store).unseen == 30 and "30 minutes have no price" in page(store)[2]
 
 
 def test_every_minute_is_in_the_data_and_every_quarter_in_the_table(store):
@@ -176,10 +215,13 @@ def test_every_minute_is_in_the_data_and_every_quarter_in_the_table(store):
 def test_a_thin_day_says_so(store):
     report(store, DAY, expiry=EXPIRY, options=9_000, empty=[["12:00", "12:29"]])
     text = page(store)[2]
-    assert "The prices of this day are thin : no option price 12:00–12:29 . See the day" in text
+    assert ("The prices of this day are thin : only 92.3% of the option prices; only 92.3% of the prices at the "
+            "money; no option price 12:00–12:29 . See the day") in text
+    report(store, DAY, expiry=EXPIRY, options=9_000)  # holes all over: no part of the day is empty
+    assert "are thin : only 92.3% of the option prices; only 92.3% of the prices at the money. See" in page(store)[2]
     report(store, DAY, expiry=EXPIRY, issues=[{"date": str(DAY), "instrument": "NIFTY index", "kind": "flat",
                                                "label": "fault", "count": 30, "example": f"{DAY} 11:00"}])
-    assert "are thin : some prices look wrong. See the day" in page(store)[2]
+    assert "are thin : prices that look wrong: 30. See the day" in page(store)[2]
 
 
 @pytest.mark.tc("TC-F-20-9")
@@ -190,6 +232,8 @@ def test_a_thin_day_says_so(store):
     ({"date": "2026-01-26"}, 200, "No chart of Mon 26 Jan 2026. The market was closed that day."),
     ({"date": "2028-01-03"}, 200, "No chart of Mon 3 Jan 2028. The market rules of that day are not known."),
     ({"strike": "24000"}, 200, "No prices of this strike and expiry are stored."),
+    ({"date": "2026-01-23"}, 200, "Its prices are not here. Stored are Thu 22 Jan 2026 to Thu 22 Jan 2026."),
+    ({"date": "2026-01-23", "strike": "23500"}, 200, "Its prices are not here."),
     ({"time": "16:00"}, 200, "These options traded from 09:15 to 15:30 that day."),
 ])
 def test_a_question_without_an_answer(store, query, status, says):
@@ -213,3 +257,13 @@ def test_the_scale_has_round_numbers(low, high, want):
     found = straddle_page.ticks(low, high)
     assert found == want or (3 <= len(found) <= 5 and low <= found[0] and found[-1] <= high and set(want) & set(found))
 
+
+
+def test_strikes_offered_beside_one_that_does_not_exist(store):
+    body = page(store, strike="23510")[1]
+    assert 'aria-label="Strike 23,500"' in body and 'aria-label="Strike 23,550"' in body
+
+
+def test_the_form_keeps_the_strike_and_expiry_he_chose(store):
+    assert 'data-strike="23550" data-expiry="2026-02-03"' in page(store, strike="23550", expiry="2026-02-03")[1]
+    assert "data-strike" not in page(store)[1]

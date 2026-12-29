@@ -107,6 +107,7 @@ def test_a_recording_that_began_late_is_missing_for_every_option(store):
                                              "empty": [["09:15", "09:29"]], "sources": {"truedata": 9_360}}
 
 
+@pytest.mark.tc("TC-F-11-8")
 def test_an_option_that_never_traded_is_missing_all_day(store):
     good(store, but="strike <> 23400")
     report = Checker(store).day("NIFTY", THURSDAY)
@@ -223,6 +224,7 @@ def test_bars_outside_the_session(store):
         ("NIFTY index", "outside_session", "market_event", 10, "09:07")]
 
 
+@pytest.mark.tc("TC-F-11-5")
 @pytest.mark.parametrize("day, expiry, until, options", [
     (date(2026, 7, 31), date(2026, 8, 4), "15:29", 375),   # F&O to 15:30
     (date(2026, 8, 3), date(2026, 8, 4), "15:39", 385),    # to 15:40
@@ -241,6 +243,7 @@ def test_options_are_expected_until_their_own_close(store, day, expiry, until, o
             "truedata": (options - 45) * 26, "zerodha": 45 * 26}
 
 
+@pytest.mark.tc("TC-F-11-9")
 @pytest.mark.parametrize("spot, atm", [(23_524.95, 23_500), (23_525.0, 23_550)])
 def test_the_money_is_the_nearest_strike_and_a_tie_goes_up(store, spot, atm):
     fill(store, THURSDAY, price=str(spot))

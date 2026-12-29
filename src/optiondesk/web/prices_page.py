@@ -25,7 +25,7 @@ NAMES = {"zerodha": "Zerodha", "truedata": "TrueData", "from_1s": "1-second reco
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MARKS = {COMPLETE: "✓", THIN: "~", MISSING: "✕", UNKNOWN: "?"}
 KINDS = {"parity": "a price that does not fit the other strikes",
-         "spike": "a high or low far beyond the prices around it",
+         "spike": "a price far from the ones around it",
          "index_apart": "options and index do not fit each other", "shifted": "the options are a minute early or late",
          "missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
          "not_positive": "a price of zero or less", "high_low": "a high or low that cannot be",
@@ -73,6 +73,13 @@ def _grid(first: date, days: list[Day], chosen: date, stored: tuple[date, date])
     return f'<table class="month"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
+def _dates(found: list[date]) -> str:
+    """"22, 23, 26 Oct 2026": the month and the year once for the days of a month."""
+    return " ".join(_link(d, f"{d.day}," if (after.year, after.month) == (d.year, d.month) else f"{d.day} {d:%b %Y}",
+                          f' aria-label="{day_text(d)}"')
+                    for d, after in zip(found, [*found[1:], date.max], strict=True))
+
+
 def _summary(days: list[Day], today: date) -> str:
     states = {s: [d.date for d in days if _shown(d) == s] for s in (COMPLETE, THIN, MISSING, UNKNOWN)}
     parts = [f"{number(len(found))} {s}" for s, found in states.items() if found]
@@ -81,10 +88,9 @@ def _summary(days: list[Day], today: date) -> str:
            f'{", ".join(parts)}.</p>')
     for state in (MISSING, UNKNOWN):
         found = states[state]
-        links = " ".join(_link(d, day_text(d), "") for d in found[-SHOWN:])
         if found:
-            more = f"the last {SHOWN} of {len(found)}" if len(found) > SHOWN else ""
-            out += f'<p class="days">{state.capitalize()}{f", {more}" if more else ""}: {links}</p>'
+            more = f", the last {SHOWN} of {len(found)}" if len(found) > SHOWN else ""
+            out += f'<p class="days">{state.capitalize()}{more}: {_dates(found[-SHOWN:])}</p>'
     days_open = trading_calendar.current()
     waiting, day = 0, days[-1].date + timedelta(days=1)
     try:
@@ -104,7 +110,8 @@ def _legend() -> str:
     rows = ((COMPLETE, f"Complete: a backtest can use it. At least {s.coverage_complete_pct:g}% of the prices are "
                        "there, and none looks wrong"),
             (THIN, f"Thin: use it with care. At least {s.coverage_thin_pct:g}% are there, or a price looks wrong"),
-            (MISSING, "Missing: a backtest must leave it out"), (UNKNOWN, "The trading hours are not known"))
+            (MISSING, "Missing: a backtest must leave it out"),
+            (UNKNOWN, "Not known: its trading hours are not in the market rules, so leave it out"))
     lines = "".join(f'<dt><span class="d {state.split()[-1]}" aria-hidden="true">{MARKS[state]}</span></dt>'
                     f"<dd>{text}</dd>" for state, text in rows)
     return (f'<dl class="legend">{lines}</dl><p class="small">Counted each minute: the index, and the calls and puts '
@@ -117,6 +124,8 @@ def spans(ranges: list[list[str]]) -> str:
 
 
 def _there(part: dict[str, Any], what: str) -> str:
+    if not part["expected"]:
+        return "none could be expected: there is no index price"
     whole = part["present"] == part["expected"]
     return f"{'All' if whole else f'{cut(share(part))}% of'} {number(part['expected'])} {what}"
 
@@ -179,7 +188,7 @@ def _imported(store: Store, days: list[Day]) -> str:
     if not last:
         return ""
     old = any(d.report and d.report.get("basis") != basis() for d in days)
-    note = " An older version of the check was used: run the import again." if old else ""
+    note = f" An older version of the check was used. On the Mac, run <code>{COMMAND}</code>" if old else ""
     at = datetime.fromisoformat(last["at"]).astimezone(INDIA)
     return (f'<p class="small under">Prices last brought in and checked on {day_text(at.date())}, {at:%H:%M} IST.'
             f"{note}</p>")
@@ -196,6 +205,8 @@ def body(store: Store | None, asked: str | None, today: date) -> tuple[int, str]
         return 400, (f'{START}<p class="status closed"><strong>That is not a day.</strong></p>'
                      '<p><a href="/data">Show the last day</a></p>')
     days = coverage(store, INDEX, stored[0], stored[-1])
+    if not days:  # only prices of a closed day
+        return 200, START + NO_PRICES
     if not stored[0] <= chosen <= stored[-1]:
         return 200, (f'{START}{_summary(days, today)}<p class="status closed"><strong>No prices of {day_text(chosen)}.'
                      '</strong></p><p><a href="/data">Show the last day</a></p>')

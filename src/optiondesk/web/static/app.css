@@ -41,7 +41,7 @@ small { display: block; font-size: 14px; font-weight: 400; color: var(--soft); }
 .pick button { width: auto; padding: 0 22px; }
 input { min-width: 0; min-height: 50px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px;
   font: inherit; background: transparent; color: var(--ink); }
-.steps { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.steps { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
 .pick + #message { margin: 6px 0 2px; }
 .under { margin: 12px 0 0; }
 .status { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; }
@@ -80,19 +80,21 @@ summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; 
 h3 { font-size: 17px; margin: 20px 0 6px; }
 ul { margin: 0; padding-left: 20px; }
 li { margin-bottom: 6px; overflow-wrap: anywhere; }
-.two { grid-template-columns: 1fr auto; }
-.pick.two label { grid-column: auto; }
+.pick.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); }
+.pick.two div { display: grid; gap: 4px; }
 .pick.two button { grid-column: 1 / -1; width: 100%; margin-top: 6px; }
 .choice { justify-content: flex-start; align-items: baseline; gap: 22px; }
 .choice span { color: var(--soft); }
 .choice [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
 #chart { margin: 14px 0 0; touch-action: pan-y; border-radius: 8px; }
-#chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* the numbers belong to the drawing and grow with it; larger text has the table below */
+#chart svg { display: block; width: 100%; height: auto; overflow: visible; -webkit-text-size-adjust: none;
+  text-size-adjust: none; }
 #chart text { font-size: 15px; fill: var(--soft); font-variant-numeric: tabular-nums; }
 .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .line.both { stroke: var(--both); stroke-width: 2.5; }
 .line.call { stroke: var(--call); }
-.line.put { stroke: var(--put); }
+.line.put { stroke: var(--put); stroke-dasharray: 5 5; }
 .line.index { stroke: var(--ink); }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .mark, .limit { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
@@ -104,10 +106,12 @@ li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .key:first-child { margin-left: 0; }
 .key.both { border-color: var(--both); }
 .key.call { border-color: var(--call); }
-.key.put { border-color: var(--put); }
+.key.put { border-color: var(--put); border-top-style: dashed; }
 .key.index { border-color: var(--ink); }
 .key.limit { border-top: 2px dashed var(--soft); }
 .readout { min-height: 3em; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.wide { overflow-x: auto; }
+.busy { opacity: .55; }
 .prices { font-variant-numeric: tabular-nums; font-size: 15px; }
 .prices td, .prices th { text-align: right; padding: 8px 0 8px 6px; }
 .prices th:first-child { text-align: left; padding-left: 0; font-weight: 400; }
