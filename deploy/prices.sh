@@ -24,6 +24,9 @@ bring_in() {
   prepare
   exec 9> "$ROOT/prices.lock"
   flock -n 9 || { echo "prices: an import is running already" >&2; exit 1; }
+  if [ -n "$(docker ps -q --filter name=^optiondesk-import$)" ]; then  # it goes on when the Mac's line drops
+    echo "prices: an import is still running; wait until it has ended: docker logs -f optiondesk-import" >&2; exit 1
+  fi
   chmod -R a+rX "$ROOT/incoming"  # the image's user reads them
   rm -rf "$ROOT"/prices/.unpack-* "$ROOT/prices/.scratch"  # left by an import that was stopped
   install -d -o "$APP_UID" -g "$APP_UID" "$ROOT/prices/.scratch"
