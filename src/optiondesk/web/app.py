@@ -287,7 +287,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/runs", response_class=HTMLResponse)
     def backtests(request: Request) -> Response:
-        status, content = runs_page.body(price_store, runs, request.query_params.get("id"))
+        status, content = runs_page.body(price_store, runs, request.query_params.get("id"),
+                                           request.query_params.get("like", ""))
         return HTMLResponse(pages.signed_in(environ, "Backtests", content, "runs", request.state.session.expires_at),
                             status)
 

@@ -150,7 +150,8 @@ def test_a_contract_on_its_last_day_stops_at_its_own_close(tmp_path):
 
 def page(store: Store | None, **query: str) -> tuple[int, str, str]:
     status, body = straddle_page.body(store, query)
-    return status, body, " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+    return status, body, " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body))
+            .replace("\u2060", "").split())
 
 
 @pytest.mark.tc("TC-F-20-7")

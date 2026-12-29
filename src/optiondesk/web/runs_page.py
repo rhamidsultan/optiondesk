@@ -48,12 +48,16 @@ def _span(run: Run) -> str:
 
 # --- the list, and asking for a run
 
-def _form(stored: list[date]) -> str:
+def _form(stored: list[date], like: Run | None) -> str:
+    spec = like.spec if like else Spec()
+    first, last = (like.first, like.last) if like else (stored[0], stored[-1])
+    note = f'<p>As in <a href="/runs?id={like.id}">that backtest</a>.</p>' if like else ""
     limits = f'min="{stored[0]}" max="{stored[-1]}" required'
-    return (f'<h2>New backtest</h2><form id="ask" class="pick two" novalidate><div><label for="from">From</label>'
-            f'<input id="from" type="date" {limits} value="{stored[0]}"></div><div><label for="to">To</label>'
-            f'<input id="to" type="date" {limits} value="{stored[-1]}"></div>'
-            f'<details class="wide-cell"><summary>Settings</summary>{spec_view.form(Spec())}</details>'
+    return (f'<h2 id="new">New backtest</h2>{note}<form id="ask" class="pick two" novalidate>'
+            '<div><label for="from">From</label>'
+            f'<input id="from" type="date" {limits} value="{first}"></div><div><label for="to">To</label>'
+            f'<input id="to" type="date" {limits} value="{last}"></div>'
+            f'<details class="wide-cell"><summary>Settings</summary>{spec_view.form(spec)}</details>'
             '<button type="submit">Start backtest</button></form><p id="message" role="alert"></p>')
 
 
@@ -64,9 +68,8 @@ def _line(run: Run) -> str:
     result = signed(run.net) if run.state == DONE else state
     if run.state == DONE and run.second[1]:
         result += "<small>do not trust</small>"
-    changes = len(spec_view.changed(run.spec))
-    what = "the usual settings" if not changes else f"{changes} setting{'s' if changes != 1 else ''} changed"
-    return (f'<a href="/runs?id={run.id}"><span>{_span(run)}<small>{what}, asked {_moment(run.asked_at)}</small></span>'
+    return (f'<a href="/runs?id={run.id}"><span>{_span(run)}<small>{spec_view.in_short(run.spec)}</small>'
+            f"<small>Asked {_moment(run.asked_at)}</small></span>"
             f"<strong>{result}</strong></a>")
 
 
@@ -75,7 +78,7 @@ def _moment(at: datetime) -> str:
     return f"{day_text(local.date(), year=False)}, {local:%H:%M} IST"
 
 
-def _list(store: Store | None, runs: Runs) -> str:
+def _list(store: Store | None, runs: Runs, like: Run | None) -> str:
     stored = stored_days(store, INDEX) if store else []
     if not stored:
         return LIST + NO_PRICES
@@ -83,7 +86,7 @@ def _list(store: Store | None, runs: Runs) -> str:
     lines = "".join(map(_line, every))
     done = f'<h2>Asked for</h2><nav class="menu runs" aria-label="Backtests">{lines}</nav>' if every else ""
     return (f'{LIST}<p>What the straddle would have made over many days. No order is placed. One day in detail: '
-            f'<a href="/backtest">Backtest of a day</a></p>{_form(stored)}{done}')
+            f'<a href="/backtest">Backtest of a day</a></p>{_form(stored, like)}{done}')
 
 
 # --- one run
@@ -261,6 +264,7 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
         out += f"{part}{_numbers(f)}{_chart(f)}{_doubts(run, f, store)}{_tables(f)}{_days(run, days)}"
     if run.state not in (WAITING, RUNNING):
+        out += f'<p><a href="/runs?like={run.id}#new">Another backtest from these settings</a></p>'
         out += '<button id="delete" type="button" class="quiet">Delete this backtest</button>'
     out += f'<p id="message" role="alert" data-run="{run.id}"></p>'
     if run.ended_at and run.started_at:
@@ -270,10 +274,10 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
     return out
 
 
-def body(store: Store | None, runs: Runs, asked: str | None) -> tuple[int, str]:
-    """(status code, the page's content) for `/runs` and `/runs?id=<asked>`."""
+def body(store: Store | None, runs: Runs, asked: str | None, like: str = "") -> tuple[int, str]:
+    """(status code, the page's content) for `/runs` (filled in as the run `like`) and `/runs?id=<asked>`."""
     if asked is None:
-        return 200, _list(store, runs)
+        return 200, _list(store, runs, find(runs, like))
     run = find(runs, asked)
     if not run:
         return 404, (f'{ONE}<p class="status closed"><strong>There is no such backtest.</strong> It may have been '
