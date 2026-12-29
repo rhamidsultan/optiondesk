@@ -333,7 +333,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/api/paper")
     def paper_state() -> Response:
-        return JSONResponse(paper_page.state(papers))
+        return JSONResponse(paper_page.state(papers, auth.store.now))
 
     @app.post("/api/paper")
     async def start_paper(request: Request) -> Response:

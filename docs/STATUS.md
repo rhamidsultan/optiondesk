@@ -6,7 +6,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - P-03 (#90), with parts of P-05, P-06 and P-21: the **Paper trading** page (`/paper`): start a session with any settings (it needs a day loss
   limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.
   Each day is worked out from the stored minutes with the backtest's engine, so a restart changes nothing, and after the day the
-  backtest is compared with it. No order is placed anywhere.
+  backtest is compared with it. No order is placed anywhere. **Every session needs the closing prices of the day before, checked** (gap and
+  VIX filters); today that check only runs with `prices.sh import`, by hand.
 - **It has no live prices yet.** Which program brings them is Hamid's choice (`docs/DECISIONS.md`). Until then sessions wait.
 
 ## Straddle backtest (30 Dec 2026)

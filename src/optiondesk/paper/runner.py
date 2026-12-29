@@ -3,11 +3,12 @@ and P-06, #93).
 
 Whenever the feed says that another minute is complete, each session's day is worked out from its beginning with the
 engine of the backtest (`Backtest.follow`), from the stored prices, the settings and what the owner closed by hand. So
-paper fills are the backtest's fills, and after a restart, or after prices that came late, the outcome is the same as
-without it. A process of its own, so a page that is slow never holds it up.
+paper fills are the backtest's fills, and a restart changes nothing. A process of its own, so a page that is slow
+never holds it up.
 
-No price, no fill: an order waits for the next one, as in the backtest. A day on which prices were missing for more than
-a few minutes while an option was sold does not count, and says so.
+No price, no fill: an order waits for the next one, as in the backtest. A day does not count, and says why, when prices
+were missing for more than a few minutes while an option was sold, and when trades it had shown came out differently
+later: because prices of earlier minutes changed, or because the app was updated during the day.
 """
 from __future__ import annotations
 
@@ -16,84 +17,119 @@ import os
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
 
 import psycopg
 
 from optiondesk import env, settings
-from optiondesk.backtest.engine import BEFORE, OPEN, Backtest, Day
+from optiondesk.backtest.engine import BEFORE, LEFT, OPEN, Backtest
+from optiondesk.backtest.runs import price_version
+from optiondesk.backtest.session import LATE, STOPPED_BEFORE, Trade
 from optiondesk.backtest.session import Session as Strategy
-from optiondesk.backtest.session import Trade
+from optiondesk.build import build_info
 from optiondesk.paper.feed import Feed, FeedError, Live, Replay
 from optiondesk.paper.sessions import OpenLeg, PaperDay, Seen, Session, Sessions
 from optiondesk.prices import coverage
-from optiondesk.prices.store import INDIA, Store
+from optiondesk.prices.store import BAR, INDIA, Store
 from optiondesk.rules import RuleMissing
 
 log = logging.getLogger("optiondesk.paper")
 PAUSE = 0.5  # seconds between two looks at the feed
-CHANGED = "The prices of earlier minutes changed, and with them earlier trades."
-SAME, NEAR, BY_HAND, STARTED_LATE, OTHER = "same", "near", "by hand", "started late", "other"  # see `compared`
+MOST_AT_ONCE = 5  # days compared before the feed is looked at again
+MISSED = 20  # days back in which a trading day without anything is listed afterwards
+PRICES_CHANGED = "prices of earlier minutes changed, and with them trades it had shown"
+UPDATED = "the app was updated during the day and works its earlier trades out differently"
+UNSEEN = "for {} minutes an option it had sold had no price, so its stop could not be seen"
+# What `compared` says of a day that is over; "other" with the paise the backtest made, "left" with its reason.
+SAME, NEAR, BY_HAND, STARTED_LATE, OTHER, LEFT_ALONE = "same", "near", "by hand", "started late", "other", "left"
+Tried = dict[tuple[int, date], datetime]
 
 
-def look(sessions: Sessions, store: Store, feed: Feed) -> int:
-    """Work out what is new; the number of days that were."""
-    until, today, done = feed.until(), feed.now().date(), 0
+def look(sessions: Sessions, store: Store, feed: Feed, tried: Tried | None = None) -> int:
+    """Work out what is new; the number of days that were. `tried` remembers the minute in which a session failed, so
+    that it is tried again only with the next one."""
+    until, today, done, tried = feed.until(), feed.now().date(), 0, {} if tried is None else tried
     for kept in sessions.unfinished():
         if kept.day.date < today:  # the prices stopped before its end
             session = sessions.get(kept.session)
             assert session
-            end = datetime.combine(kept.day.date, clock_time(23, 59), INDIA)
-            done += _work_out(sessions, store, session, end, kept)
-    if until is None:
-        return done
+            done += _work_out(sessions, store, session, _end(kept.day.date), kept, feed.name, tried)
     for session in sessions.all():
+        if not session.stopped_at and tried.get((session.id, date.min)) != _end(today):
+            tried[session.id, date.min] = _end(today)  # once a day
+            for day in _missed(sessions, store, session, today):
+                done += _work_out(sessions, store, session, _end(day), None, feed.name, tried)
+        if until is None or session.started_at > until:
+            continue
         kept_today = sessions.day(session.id, until.date())
         going_on = kept_today is not None and not kept_today.over
-        if session.stopped_at and not going_on or session.started_at > until:
+        if session.stopped_at and not going_on:
             continue
-        if kept_today is None and not _is_open(Backtest(store, session.spec), until.date()):
+        if kept_today is None and not _trading(Backtest(store, session.spec), until.date(), until.date()):
             continue
         if kept_today is None or going_on and kept_today.until < until:
-            done += _work_out(sessions, store, session, until, kept_today)
+            done += _work_out(sessions, store, session, until, kept_today, feed.name, tried)
     return done
 
 
-def _is_open(test: Backtest, day: date) -> bool:
+def _end(day: date) -> datetime:
+    return datetime.combine(day, clock_time(23, 59), INDIA)
+
+
+def _trading(test: Backtest, first: date, last: date) -> list[date]:
     try:
-        return bool(test.trading_days(day, day))
+        return test.trading_days(first, last)
     except RuleMissing:
-        return True  # the day itself then says which rule is missing
+        return [last]  # the day itself then says which rule is missing
 
 
-def _work_out(sessions: Sessions, store: Store, session: Session, until: datetime, kept: PaperDay | None) -> bool:
+def _missed(sessions: Sessions, store: Store, session: Session, today: date) -> list[date]:
+    """Trading days since it was started that have nothing at all: the runner or the prices were away all day."""
+    first = max(session.started_at.date(), today - timedelta(days=MISSED))
+    if first >= today:
+        return []
+    here = {d.day.date for d in sessions.days(session.id)}
+    return [d for d in _trading(Backtest(store, session.spec), first, today - timedelta(days=1)) if d not in here]
+
+
+def _work_out(sessions: Sessions, store: Store, session: Session, until: datetime, kept: PaperDay | None, feed: str,
+              tried: Tried) -> bool:
+    if tried.get((session.id, until.date())) == until:
+        return False
     try:
         with sessions.hold(session.id):
-            sessions.keep(worked_out(sessions, store, session, until, kept))
+            sessions.keep(worked_out(sessions, store, session, until, kept, feed))
         sessions.fault(session.id, "")
         return True
     except psycopg.OperationalError:
         raise  # the database is away: it goes on when that is back
     except Exception as e:  # one session's fault must not stop the others
         log.exception("paper session %s failed", session.id)
+        tried[session.id, until.date()] = until
         sessions.fault(session.id, f"{type(e).__name__}: {e}"[:300])
         return False
 
 
-def worked_out(sessions: Sessions, store: Store, session: Session, until: datetime, kept: PaperDay | None) -> PaperDay:
+def worked_out(sessions: Sessions, store: Store, session: Session, until: datetime, kept: PaperDay | None,
+               feed: str = "live") -> PaperDay:
     """The session's day with the prices up to `until`."""
-    day = until.date()
+    day, now, fills = until.date(), " ".join(build_info()), settings.fills()
     since = session.started_at if session.started_at.date() == day else None
     found, strategy = Backtest(store, session.spec).follow(day, until, since=since,
                                                            by_hand=sessions.orders(session.id, day))
-    note = kept.note if kept else ""
-    if kept and found.trades[:len(kept.day.trades)] != kept.day.trades:
-        note = CHANGED
-        log.warning("paper session %s, %s: %s", session.id, day, note)
-    whole = found.unseen <= settings.fills().most_unseen_minutes
-    return PaperDay(session.id, until, found.state not in (BEFORE, OPEN), whole, found, _open(strategy), note, "")
+    why = kept.left_out if kept and kept.left_out in (PRICES_CHANGED, UPDATED) else ""
+    if kept and not why and found.trades[:len(kept.day.trades)] != kept.day.trades:
+        why = PRICES_CHANGED if kept.build == now else UPDATED
+        log.warning("paper session %s, %s: %s", session.id, day, why)
+    if found.unseen > fills.most_unseen_minutes:
+        why = why or UNSEEN.format(found.unseen)
+    over = found.state not in (BEFORE, OPEN)
+    if found.state == LEFT and not found.filtered and found.reason not in (LATE, STOPPED_BEFORE):
+        # a price or a rule it needs is not there: it may still come while the entry waits for a price anyway
+        over = until >= datetime.combine(day, session.spec.entry_time, INDIA) + BAR * (fills.entry_wait_minutes + 1)
+    return PaperDay(session.id, until, over, found, _open(strategy), why, now, feed)
 
 
 def _open(strategy: Strategy | None) -> tuple[OpenLeg, ...]:
@@ -106,25 +142,30 @@ def _open(strategy: Strategy | None) -> tuple[OpenLeg, ...]:
 # --- afterwards: does the backtest of that day say the same?
 
 def compare(sessions: Sessions, store: Store) -> int:
-    """Days that are over are compared with their backtest as soon as their prices were checked."""
-    done = 0
-    for kept in sessions.not_compared():
+    """Days that are over are compared with their backtest as soon as their prices were checked, and again whenever
+    other prices were brought in."""
+    done, prices = 0, price_version(store)
+    for kept in sessions.to_compare(prices, MOST_AT_ONCE):
         session = sessions.get(kept.session)
-        if session and coverage.one_day(store, session.spec.underlying, kept.day.date).state != coverage.MISSING:
-            sessions.compare(session.id, kept.day.date, compared(sessions, store, session, kept.day))
-            done += 1
+        assert session
+        checked = coverage.one_day(store, session.spec.underlying, kept.day.date).state != coverage.MISSING
+        sessions.compare(session.id, kept.day.date, compared(sessions, store, session, kept) if checked else "", prices)
+        done += 1
     return done
 
 
-def compared(sessions: Sessions, store: Store, session: Session, paper: Day) -> str:
-    """One of the words above; "other" with the paise the backtest made."""
-    if sessions.orders(session.id, paper.date):
+def compared(sessions: Sessions, store: Store, session: Session, kept: PaperDay) -> str:
+    """One of the words above."""
+    paper = kept.day
+    if any(order.at < kept.until for order in sessions.orders(session.id, paper.date)):
         return BY_HAND
     if session.started_at.date() == paper.date and session.started_at.time() > session.spec.entry_time:
         return STARTED_LATE
     again = Backtest(store, session.spec).day(paper.date)
     if again.trades == paper.trades:
         return SAME
+    if again.state == LEFT:
+        return f"{LEFT_ALONE} {again.reason}"
     return NEAR if _near(paper.trades, again.trades) else f"{OTHER} {again.net}"
 
 
@@ -159,10 +200,12 @@ def main() -> int:
         if not mine:
             return 0
         feed, began = the_feed(env.current(), sessions, root, os.environ.get("OD_REPLAY"))
+        tried: Tried = {}
         while os.getppid() == parent:  # the app that started it is still there
             now, until = feed.now(), feed.until()
+            busy = look(sessions, store, feed, tried)
             sessions.look(Seen(feed.name, began, now, until, datetime.now(UTC)))
-            if not look(sessions, store, feed):
+            if not busy:
                 compare(sessions, store)
             time.sleep(PAUSE)
     return 0

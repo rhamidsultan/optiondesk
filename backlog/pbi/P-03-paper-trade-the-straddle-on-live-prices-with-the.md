@@ -38,4 +38,6 @@ As the straddle trader, I want paper sessions that run the backtest engine on li
 - It is a minute behind: what happens in a minute is shown when the minute is over.
 - Where the live prices come from is open (`docs/DECISIONS.md`); `paper.feed` only asks that they are in the store, minute by minute.
   `OD_REPLAY="2026-12-29 09:10 x60"` shows a stored day again, for tests and for trying the app; never on live.
+- "The backtest makes the same trades" proves only that no price changed: both use the same stored minutes. The page says so, and it is
+  asked again whenever prices are brought in (functional-reviewer, 30 Dec).
 - AC4: a day limit wins over a re-entry in the same minute (B-10). AC5's Resume and AC6 (what changed against the running version) are open.

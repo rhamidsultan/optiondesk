@@ -22,5 +22,9 @@ As the straddle trader, I want paper to refuse fills on holidays and stale price
 - TC-P-06-1 (AC1, unit) Closed days; no price, no fill; a day with more than 5 minutes without a price of a sold option does not count; a day
   whose prices stop is closed the next day; what the page says about the prices.
 
+- TC-P-06-2 (unit) Trading days on which nothing ran are listed afterwards.
+- TC-P-06-3 (AC1, unit) An open page is told when prices stop coming or the runner is gone, as long as anything is sold.
+- TC-P-06-4 (unit) Before the entry a session says that the closing prices of the day before are missing.
+
 ## Built with P-03 (30 Dec 2026)
 - AC1 but the alert (P-12). The page warns when prices are more than 2 minutes behind. AC2, setting a day aside by hand, is open.

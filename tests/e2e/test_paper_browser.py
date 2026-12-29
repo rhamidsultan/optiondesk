@@ -45,7 +45,7 @@ def test_a_session_from_starting_to_stopping(device, width, scheme):  # noqa: F8
     assert page.inner_text("[data-act=stop]") == "Tap again to stop this session"
     page.wait_for_timeout(700)
     page.click("[data-act=stop]")
-    page.wait_for_selector("text=You stopped it on")
+    page.wait_for_selector("text=You stopped it on")  # without loading the page again
     assert page.locator("[data-act]").count() == 0
     page.click("text=‹ Paper trading")
     page.wait_for_url("**/paper")
