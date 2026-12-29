@@ -113,7 +113,7 @@ def test_a_missing_or_untraded_minute_stays_a_gap(store):
     assert p.sold is None and p.gross is None and p.charges() is None  # no call at 09:20, so nothing was sold
     status, body = straddle_page.body(store, {"date": str(DAY)})
     assert status == 200 and "no price at that time" in body and "One lot" not in body
-    assert ">sold</text>" not in body and "in between" not in body and ">bought back</text>" in body
+    assert ">sold</text>" not in body and "in between" not in body and "bought back" not in body
     call = re.search(r'<path class="line call" d="(.*?)"', body)[1]
     assert call.count("M") == 3  # three pieces: two minutes are missing
 
@@ -143,7 +143,7 @@ def test_a_contract_on_its_last_day_stops_at_its_own_close(tmp_path):
     auction = date(2026, 11, 3)
     fill(store, auction, price="25250")
     fill(store, auction, expiry=auction, strikes=range(25_250, 25_300, 50), price=LEG)
-    assert "it stands still from 15:15, in the closing auction" in page(store, date=str(auction))[2]
+    assert "NIFTY stands still from 15:15, in the closing auction" in page(store, date=str(auction))[2]
 
 
 # --- the page
@@ -166,7 +166,7 @@ def test_the_page_in_words(store):
     assert "Lowest in between ₹232.05 at 15:15" in text and "Highest in between ₹249.75 at 09:21" in text
     assert "The prices of this day" not in text  # the day is complete
     assert 'href="/straddle?date=2026-01-22&amp;time=09%3A20&amp;strike=23450#result"' in body
-    assert 'strike=23500&amp;expiry=2026-02-03#result"' in body and "at the money" in text
+    assert 'time=09%3A20&amp;expiry=2026-02-03#result"' in body and "at the money" in text  # no strike is fixed by it
     assert "TrueData (750 minutes)" in text
 
 
@@ -262,6 +262,13 @@ def test_the_scale_has_round_numbers(low, high, want):
 def test_strikes_offered_beside_one_that_does_not_exist(store):
     body = page(store, strike="23510")[1]
     assert 'aria-label="Strike 23,500"' in body and 'aria-label="Strike 23,550"' in body
+
+
+def test_back_to_the_money_follows_it_again(store):
+    body, text = page(store, strike="23600", expiry="2026-02-03")[1:]
+    assert "at the money: 23,500" in text
+    assert re.search(r'time=09%3A20&amp;expiry=2026-02-03#result">at the money', body)
+    assert 'strike=23600&amp;expiry=2026-01-27#result"' in body  # the strike he chose stays at another expiry
 
 
 def test_the_form_keeps_the_strike_and_expiry_he_chose(store):
