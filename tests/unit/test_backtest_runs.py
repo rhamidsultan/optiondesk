@@ -255,7 +255,7 @@ def test_the_page_of_a_run(runs, store):
     assert "1 traded 0 left alone by a day filter, 4 for want of prices or rules" in text
     assert "A second calculation of a sample of days: 1 of 1 agree." in text and "Do not decide with it alone." in text
     assert "1 day is priced from TrueData alone" in text and "All 5 days" in text
-    assert "Prices: 0 days are complete, 1 thin, 4 not there." in text
+    assert "Prices: 1 day is complete, 0 thin, 4 not there." in text
     assert f'href="/backtest?date={DAY}&amp;run={run.id}#result"' in body and "3 sales" in text
     assert "The prices or the app changed" in text  # this process is not version 1.0
     assert 'id="delete"' in body and 'id="stop"' not in body
