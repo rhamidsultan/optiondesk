@@ -77,6 +77,8 @@ def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = No
     """A report that is not there, is damaged or has the form of an older version is no report."""
     try:
         report: Report = json.loads(report_path(store, underlying, day).read_text())
+        if report["date"] != str(day):
+            raise ValueError(f"{day}: this is the report of {report['date']}")
         return Day(day, *classify(report, chosen or settings.prices()), report)
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         return Day(day, MISSING, ["no_report"])

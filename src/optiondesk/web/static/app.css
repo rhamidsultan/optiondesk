@@ -66,7 +66,8 @@ summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; 
 .d.closed { color: var(--soft); font-weight: 400; }
 .d[aria-current] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .d:focus-visible { outline-offset: 5px; }
-.days a { margin-right: 16px; }
+.days { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; margin: 0; }
+.warn code { display: block; margin-top: 4px; }
 .menu { margin: 0 0 24px; border-top: 1px solid var(--line); }
 .menu a { display: flex; justify-content: space-between; padding: 14px 2px; border-bottom: 1px solid var(--line);
   font-weight: 600; text-decoration: none; }
