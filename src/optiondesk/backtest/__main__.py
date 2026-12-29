@@ -11,6 +11,7 @@ from optiondesk import settings
 from optiondesk.backtest.engine import TRADED, Backtest, Day, as_text
 from optiondesk.backtest.leg import REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
+from optiondesk.backtest.results import Figures, Group, figures
 from optiondesk.prices.store import Store
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
@@ -23,6 +24,30 @@ def line(day: Day) -> str:
     stops, again = (sum(t.reason == kind for t in day.trades) for kind in (STOPPED, REENTERED))
     return (f"{day.date}  {day.strike} exp {day.expiry}  net {day.net / 100:>10,.2f}  charges "
             f"{day.charges / 100:>7,.2f}  stops {stops}  re-entries {again}")
+
+
+def summary(f: Figures) -> list[str]:
+    def rupees(paise: int) -> str:
+        return f"{paise / 100:,.2f}"
+
+    def groups(name: str, found: dict[str, Group]) -> str:
+        return f"by {name}: " + ", ".join(f"{k} {rupees(g.net)} ({g.days})" for k, g in found.items())
+
+    out = [f"{f.traded} of {f.listed} days traded, net {rupees(f.net)} rupees after {rupees(f.charges)} of charges; "
+           f"slippage in it {rupees(f.slippage)}",
+           f"left alone: {f.filtered} by a day filter, {f.unusable} for want of prices or rules"]
+    if f.traded:
+        fall = f"{rupees(f.drawdown.amount)}, from {f.drawdown.top or 'the start'} to {f.drawdown.bottom}"
+        out += [f"won {f.won} days ({f.win_rate:.1f}%), average win {rupees(f.average_win)}, average loss "
+                f"{rupees(f.average_loss)}, average day {rupees(f.average)}",
+                f"deepest fall {fall if f.drawdown.amount else 'none'}",
+                f"stops {f.stops}, re-entries {f.reentries}, which made {rupees(f.reentered)}",
+                *(groups(name, found) for name, found in (
+                    ("year", f.by_year), ("month", f.by_month), ("weekday", f.by_weekday),
+                    ("days to expiry", f.by_expiry), ("re-entries", f.by_reentries), ("event", f.by_event))),
+                f"on {f.guesses} days the order inside a minute decided something; {f.narrow} days are priced from "
+                "TrueData alone"]
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,9 +67,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, SpecError, RuleMissing) as e:
         print(f"Stopped: {e}", file=sys.stderr)
         return 1
-    traded = [d for d in days if d.state == TRADED]
-    print(f"{len(traded)} of {len(days)} days traded, net {sum(d.net for d in traded) / 100:,.2f} rupees after "
-          f"{sum(d.charges for d in traded) / 100:,.2f} of charges")
+    if not days:
+        print("There is no trading day in that time.")
+        return 0
+    print("\n".join(summary(figures(days))))
     if args.out:
         args.out.write_text(as_text(days))
     looked, wrong = differences(store, spec, settings.fills(), days)
