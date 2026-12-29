@@ -9,8 +9,7 @@ import pytest
 from optiondesk.backtest.__main__ import main
 from optiondesk.backtest.engine import Backtest, as_text
 from optiondesk.prices.store import Store
-from optiondesk.spec import Spec
-from tests.price_files import fill, report
+from tests.price_files import any_day, fill, report
 
 pytestmark = pytest.mark.req("BT-08", "NFR-05")
 tc = pytest.mark.tc
@@ -42,7 +41,7 @@ def costs(orders: list[tuple[str, str]], units: int) -> float:
 
 @tc("TC-B-04-1", "TC-B-04-3")
 def test_a_day_worked_out_by_hand(tmp_path):
-    day = Backtest(prices(tmp_path), Spec()).day(DAY)
+    day = Backtest(prices(tmp_path), any_day()).day(DAY)
     assert (day.state, day.expiry, day.strike, day.index, day.quantity) == ("traded", EXPIRY, 23_500, D("23499.00"), 65)
     told = [(f"{t.at:%H:%M}", t.side, t.right, str(t.price), t.reason) for t in day.trades]
     # Sold at 100 - 0.25; stops at 129.675 -> 129.70, limit 133.60. At 10:00 the call opens at 135, above that limit; at
@@ -64,7 +63,7 @@ def test_a_day_worked_out_by_hand(tmp_path):
 
 @tc("TC-B-04-4")
 def test_the_same_prices_give_the_same_bytes(tmp_path):
-    spec, first, last = Spec(reentries=3), date(2026, 1, 20), date(2026, 1, 27)
+    spec, first, last = any_day(reentries=3), date(2026, 1, 20), date(2026, 1, 27)
     store = prices(tmp_path / "a")
     other = Store(tmp_path / "b")
     fill(other, DAY, expiry=EXPIRY, strikes=STRIKES, price=STORY)  # written in another order
@@ -81,7 +80,7 @@ def test_only_one_minute_at_a_time_reaches_the_strategy(tmp_path, monkeypatch):
     seen = []
     from optiondesk.backtest import session
     monkeypatch.setattr(session.Session, "minute", lambda self, at, bars: seen.append((at, bars)))
-    Backtest(prices(tmp_path, but="clock != '11:11'"), Spec()).day(DAY)
+    Backtest(prices(tmp_path, but="clock != '11:11'"), any_day()).day(DAY)
     assert len(seen) == 375 and [f"{at:%H:%M}" for at, _ in seen[::374]] == ["09:15", "15:29"]
     assert all(a < b for (a, _), (b, _) in zip(seen, seen[1:], strict=False))
     assert seen[116][1] == {"CE": None, "PE": None} and seen[60][1]["CE"].open == 135
@@ -97,7 +96,7 @@ def test_a_contract_is_followed_to_its_own_close(tmp_path, expiry, last):
         fill(store, day, expiry=date.fromisoformat(e), last="15:44", strikes=range(25_250, 25_300, 50), price="100",
              but="clock < '15:00' OR clock > '15:28'")
     report(store, day)
-    spec = Spec(min_dte=0 if expiry == "2026-12-29" else 1, exit_time=time(15, 28))
+    spec = any_day(min_dte=0 if expiry == "2026-12-29" else 1, exit_time=time(15, 28))
     found = Backtest(store, spec).day(day)
     assert str(found.expiry) == expiry and found.trades[-1].reason == "square-off"
     assert f"{found.trades[-1].at:%H:%M}" == "15:29"
@@ -107,7 +106,7 @@ def test_a_contract_is_followed_to_its_own_close(tmp_path, expiry, last):
 @tc("TC-B-04-3")
 def test_an_order_above_the_exchanges_limit_goes_out_in_parts(tmp_path):
     store = prices(tmp_path)
-    one, many = (Backtest(store, Spec(lots=n)).day(DAY) for n in (1, 28))  # 1,820 units; at most 1,800 in one order
+    one, many = (Backtest(store, any_day(lots=n)).day(DAY) for n in (1, 28))  # 1,820 units; at most 1,800 in one order
     assert many.quantity == 1_820 and many.gross == 28 * one.gross
     brokerage = 2 * 20 * 1.18  # rupees of an order: one more for each of the 6
     assert many.charges - 28 * one.charges == pytest.approx(-100 * 6 * (28 - 2) * brokerage / 2, abs=200)
@@ -116,7 +115,7 @@ def test_an_order_above_the_exchanges_limit_goes_out_in_parts(tmp_path):
 def test_the_command_line(tmp_path, capsys):
     prices(tmp_path / "store")
     out, spec = tmp_path / "days.jsonl", tmp_path / "mine"
-    spec.write_text(Spec(reentries=0).text())
+    spec.write_text(any_day(reentries=0).text())
     asked = [str(tmp_path / "store"), "--from", "2026-01-21", "--to", "2026-01-22"]
     assert main([*asked, "--out", str(out), "--spec", str(spec)]) == 0
     printed = capsys.readouterr().out

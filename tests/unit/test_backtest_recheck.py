@@ -7,17 +7,17 @@ import pytest
 from optiondesk import settings
 from optiondesk.backtest.engine import Backtest, Day
 from optiondesk.backtest.recheck import differences, plain_day
-from optiondesk.spec import Spec
+from tests.price_files import any_day
 from tests.wild_days import DAY, store_of
 
 pytestmark = pytest.mark.req("BT-13", "STR-01")
 tc = pytest.mark.tc
 SPECS = [
-    Spec(), Spec(reentries=4, last_entry_time=time(15, 0)), Spec(trail_to_cost=False, reentries=2),
-    Spec(stop_from_low=True, reentries=3), Spec(leg_stop_pct=15.0, reentries=5, reentry_drop_pct=8.0),
-    Spec(stop_from_low=True, reentry_drop_pct=20.0, reentries=3, leg_stop_pct=70.0),
-    Spec(day_stop=4000.0, reentries=5, trail_to_cost=False), Spec(day_target=2500.0, reentries=5),
-    Spec(day_stop=60000.0, day_target=60000.0, lots=30, reentries=2), Spec(exit_time=time(15, 29), reentries=2),
+    any_day(), any_day(reentries=4, last_entry_time=time(15, 0)), any_day(trail_to_cost=False, reentries=2),
+    any_day(stop_from_low=True, reentries=3), any_day(leg_stop_pct=15.0, reentries=5, reentry_drop_pct=8.0),
+    any_day(stop_from_low=True, reentry_drop_pct=20.0, reentries=3, leg_stop_pct=70.0),
+    any_day(day_stop=4000.0, reentries=5, trail_to_cost=False), any_day(day_target=2500.0, reentries=5),
+    any_day(day_stop=60000.0, day_target=60000.0, lots=30, reentries=2), any_day(exit_time=time(15, 29), reentries=2),
 ]
 
 
@@ -45,20 +45,20 @@ def test_both_calculations_make_the_same_trades(tmp_path, number):
 @tc("TC-B-16-2")
 def test_a_difference_names_the_day_the_leg_and_both_results(tmp_path):
     store = store_of(tmp_path, 1, 0.03)
-    day = Backtest(store, Spec()).day(DAY)
+    day = Backtest(store, any_day()).day(DAY)
     first = day.trades[0]
     wrong = replace(day, trades=(replace(first, price=first.price + 1), *day.trades[1:]))
-    looked, ((found),) = differences(store, Spec(), settings.fills(), [wrong])
+    looked, ((found),) = differences(store, any_day(), settings.fills(), [wrong])
     assert looked == 1 and (found.day, found.right, found.engine - found.plain) == (str(DAY), "CE", 65 * 100)
     assert "09:20 sell" in found.trades
     other = replace(day, strike=23_550 if day.strike == 23_500 else 23_500)
-    assert differences(store, Spec(), settings.fills(), [other])[1][0].right == "strike"
+    assert differences(store, any_day(), settings.fills(), [other])[1][0].right == "strike"
 
 
 @tc("TC-B-16-1")
 def test_the_sample_is_the_same_every_time(tmp_path):
     store = store_of(tmp_path, 1, 0.03)
-    day = Backtest(store, Spec()).day(DAY)
+    day = Backtest(store, any_day()).day(DAY)
     many = [day] * 50
-    assert differences(store, Spec(), settings.fills(), many, count=3) == (3, [])
-    assert differences(store, Spec(), settings.fills(), [replace(day, state="left")] * 5) == (0, [])
+    assert differences(store, any_day(), settings.fills(), many, count=3) == (3, [])
+    assert differences(store, any_day(), settings.fills(), [replace(day, state="left")] * 5) == (0, [])

@@ -5,8 +5,7 @@ import pytest
 
 from optiondesk.backtest.engine import Backtest
 from optiondesk.prices.store import Store
-from optiondesk.spec import Spec
-from tests.price_files import fill, report
+from tests.price_files import any_day, fill, report
 
 pytestmark = pytest.mark.req("BT-06", "DATA-10")
 tc = pytest.mark.tc
@@ -33,7 +32,7 @@ def fault(instrument: str, kind: str = "spike", label: str = "fault") -> dict:
     ("2026-01-22", "2026-01-27", 65)])
 def test_the_lot_is_that_of_the_contract(tmp_path, day, expiry, lot):
     calm(Store(tmp_path), D(day), D(expiry))
-    found = Backtest(Store(tmp_path), Spec(lots=2)).day(D(day))
+    found = Backtest(Store(tmp_path), any_day(lots=2)).day(D(day))
     assert (found.state, found.expiry, found.quantity) == ("traded", D(expiry), 2 * lot)
 
 
@@ -43,7 +42,7 @@ def test_the_lot_is_that_of_the_contract(tmp_path, day, expiry, lot):
     ("2026-11-09", 1, "2026-11-17"), ("2026-11-06", 4, "2026-11-17"), ("2026-11-06", 3, "2026-11-09")])
 def test_the_nearest_expiry_far_enough_away(tmp_path, day, min_dte, expiry):
     calm(Store(tmp_path), D(day), D(expiry))
-    found = Backtest(Store(tmp_path), Spec(min_dte=min_dte)).day(D(day))
+    found = Backtest(Store(tmp_path), any_day(min_dte=min_dte)).day(D(day))
     assert (found.state, str(found.expiry)) == ("traded", expiry)
 
 
@@ -56,7 +55,7 @@ def test_closed_days_are_not_listed_and_unusable_ones_say_why(tmp_path):
     (store.root / "dq" / "NIFTY" / "2026-01-23.json").unlink()
     fill(store, D("2026-01-27"), price="24000")
     report(store, D("2026-01-27"))  # said to be complete, but its options are not there
-    days = list(Backtest(store, Spec()).run(D("2026-01-20"), D("2026-01-27")))
+    days = list(Backtest(store, any_day()).run(D("2026-01-20"), D("2026-01-27")))
     assert [(str(d.date), d.state, d.reason) for d in days] == [
         ("2026-01-20", "left", "its prices are not here, or not checked"),
         ("2026-01-21", "left", "its prices are missing (options_pct=51.2, money_pct=51.2)"),
@@ -82,7 +81,7 @@ def test_closed_days_are_not_listed_and_unusable_ones_say_why(tmp_path):
 def test_a_thin_day_is_used_only_if_its_own_prices_are_whole(tmp_path, but, issues, reason):
     store = Store(tmp_path)
     calm(store, DAY, EXPIRY, but, options=9_000, issues=issues)  # 92.3% of the options: thin
-    day = Backtest(store, Spec()).day(DAY)
+    day = Backtest(store, any_day()).day(DAY)
     assert (day.state, day.reason) == ("left" if reason else "traded", reason)
 
 
@@ -90,7 +89,7 @@ def test_a_thin_day_is_used_only_if_its_own_prices_are_whole(tmp_path, but, issu
 def test_a_hole_on_a_complete_day_is_counted_and_an_order_waits(tmp_path):
     store = Store(tmp_path)
     calm(store, DAY, EXPIRY, "clock NOT IN ('11:00', '15:15', '15:16')")
-    day = Backtest(store, Spec()).day(DAY)
+    day = Backtest(store, any_day()).day(DAY)
     assert (day.unseen, day.waited) == (1, 4)  # both legs waited two minutes to be closed
     assert {f"{t.at:%H:%M} {t.reason}" for t in day.trades} == {"09:20 entry", "15:17 square-off"}
 
@@ -100,7 +99,7 @@ def test_a_leg_open_when_its_contract_stops_is_closed_at_its_last_price(tmp_path
     """Since 7 Dec 2026 a contract stops at 15:30 on its last day; there is no settlement price in the store."""
     store, day = Store(tmp_path), D("2026-12-29")
     calm(store, day, day)
-    found = Backtest(store, Spec(exit_time=time(15, 40))).day(day)
+    found = Backtest(store, any_day(exit_time=time(15, 40))).day(day)
     assert [(f"{t.at:%H:%M}", t.reason) for t in found.trades[2:]] == [("15:29", "last price of the day")] * 2
 
 
@@ -108,8 +107,9 @@ def test_a_session_at_another_hour_is_left_alone(tmp_path):
     store, muhurat = Store(tmp_path), D("2025-10-21")  # 13:45 to 14:45
     fill(store, muhurat, first="13:45", last="14:44")
     report(store, muhurat)
-    assert Backtest(store, Spec()).day(muhurat).reason == "these options were not traded at the entry time"
+    assert Backtest(store, any_day()).day(muhurat).reason == "these options were not traded at the entry time"
 
 
 def test_a_day_without_rules_is_left_alone(tmp_path):
-    assert Backtest(Store(tmp_path), Spec(underlying="SENSEX")).day(DAY).reason.startswith("a market rule is not known")
+    left = Backtest(Store(tmp_path), any_day(underlying="SENSEX")).day(DAY)
+    assert left.reason.startswith("a market rule is not known")

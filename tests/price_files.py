@@ -3,15 +3,23 @@ import gzip
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from optiondesk.prices.quality import basis
 from optiondesk.prices.store import COLUMNS, INDIA, Store
+from optiondesk.spec import Spec
 
 NOW = datetime(2026, 12, 29, 21, 0, tzinfo=INDIA)
 
 
 def quiet(_: str) -> None:
     pass
+
+
+def any_day(**changes: Any) -> Spec:
+    """A straddle that is sold whatever the morning looks like."""
+    off: dict[str, Any] = {"vix_min": 0.0, "vix_max": 100.0, "vix_jump_pct": 0.0, "max_gap_pct": 0.0}
+    return Spec(**(off | {"skip_events": False} | changes))
 
 
 def raw(path: Path, header: str, rows: list[str]) -> Path:

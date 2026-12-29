@@ -10,7 +10,8 @@ prices, spec and settings always give the same result, to the byte.
 
 Only days whose prices were checked are used (`prices.coverage`). A missing day is left alone. A thin one is used if its
 own two options have a price in every minute from entry to exit and nothing was found wrong with them or with the index.
-Every day that is left alone is listed with its reason. There are no estimated prices.
+Every day that is left alone is listed with its reason. There are no estimated prices. The day filters (`filters`) see
+what was known at the entry time and the closing prices of the trading day before.
 """
 from __future__ import annotations
 
@@ -18,13 +19,14 @@ import json
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
 from optiondesk import calendar as trading_calendar
-from optiondesk import rules, settings
+from optiondesk import events, rules, settings
 from optiondesk.backtest.cycle import RIGHTS, Prices
+from optiondesk.backtest.filters import Morning, refusal
 from optiondesk.backtest.session import Session, Trade
 from optiondesk.calendar import Calendar
 from optiondesk.charges import Order, order_charges
@@ -38,6 +40,8 @@ from optiondesk.spec import Spec
 
 SEGMENT = "NFO"
 HORIZON = 45  # days in which the nearest expiry falls, also with min_dte
+VIX = "INDIAVIX"
+LATE_OPENING = 5  # minutes: the recordings often lack the first one, and the index is still near its opening price then
 TRADED, LEFT = "traded", "left"  # a day on which the strategy sold, and one it left alone
 Date = date
 
@@ -56,6 +60,7 @@ class Day:
     date: Date
     state: str
     reason: str = ""  # why it was left
+    filtered: bool = False  # it was left because of a day filter, not for want of prices or rules
     expiry: Date | None = None
     strike: int | None = None
     index: Decimal | None = None  # the index price the strike comes from
@@ -71,6 +76,9 @@ class Day:
     both_crossed: int = 0  # minutes in which both legs were bought or sold: which came first is a guess
     only_touched: int = 0  # re-entries that only the minute's low shows
     sources: dict[str, int] = field(default_factory=dict)  # minutes of the two options from each source
+    vix: Decimal | None = None  # India VIX at the entry time
+    gap: Decimal | None = None  # percent the index opened away from the close before
+    events: tuple[str, ...] = ()  # scheduled that day
 
     def as_json(self) -> dict[str, Any]:
         def plain(value: Any) -> Any:
@@ -95,6 +103,7 @@ class Backtest:
         self.store, self.spec, self.sources = store, spec, sources
         self.fills = fills or settings.fills()
         self.table, self.days = table or rules.current(), days or trading_calendar.current()
+        self._closes: dict[tuple[str, date], Decimal | None] = {}
 
     def run(self, first: date, last: date) -> Iterator[Day]:
         """Every trading day; raises RuleMissing when the calendar does not reach that far."""
@@ -127,14 +136,20 @@ class Backtest:
                    for m in _minutes(day, start, min(end, stop))]
         checked = coverage.one_day(self.store, name, day)
         if checked.state == coverage.MISSING:
-            return Day(day, LEFT, f"its prices are {_why(checked)}", expiry)
+            return Day(day, LEFT, f"its prices are {_why(checked)}", expiry=expiry)
         entry = datetime.combine(day, spec.entry_time, INDIA)
         if entry not in minutes:
-            return Day(day, LEFT, "these options were not traded at the entry time", expiry)
+            return Day(day, LEFT, "these options were not traded at the entry time", expiry=expiry)
 
-        index = self._index(day, minutes[0], entry)
+        morning = self._morning(day, exchange, minutes[0], entry)
+        seen: dict[str, Any] = {"vix": morning.vix, "events": morning.events or (),
+                                "gap": None if morning.gap is None else round(morning.gap, 2)}
+        no = refusal(spec, morning)
+        if no:
+            return Day(day, LEFT, no.why, no.measured, expiry, **seen)
+        index = self._index(name, day, minutes[0], entry)
         if index is None:
-            return Day(day, LEFT, "no index price before the entry time", expiry)
+            return Day(day, LEFT, "no index price before the entry time", expiry=expiry, **seen)
         strike = at_the_money(index.close, atm_strike_step(name, on=day, table=self.table))
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
@@ -145,7 +160,7 @@ class Backtest:
             wrong = _wrong(checked, f"{name} {expiry}", strike)
             if unseen or wrong:
                 why = f"{unseen} minutes without a price of its options" if unseen else f"{wrong} looks wrong"
-                return Day(day, LEFT, f"a thin day: {why}", expiry, strike, unseen=unseen)
+                return Day(day, LEFT, f"a thin day: {why}", expiry=expiry, strike=strike, unseen=unseen, **seen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
 
         session = Session(spec, self.fills, tick, quantity, self._charge(day, quantity))
@@ -154,17 +169,37 @@ class Backtest:
         session.finish(minutes[-1])
         used = Counter(bars[m].source for bars in legs.values() for m in minutes if m in bars)
         cycle = session.cycle
-        return Day(day, TRADED if cycle else LEFT, session.skipped, expiry, strike, _rupees(index.close), quantity,
-                   tuple(session.trades), tuple(Move(at, e.right, e.kind, e.price) for at, e in session.log),
+        return Day(day, TRADED if cycle else LEFT, session.skipped, False, expiry, strike, _rupees(index.close),
+                   quantity, tuple(session.trades), tuple(Move(at, e.right, e.kind, e.price) for at, e in session.log),
                    session.gross, session.charges, session.slippage, session.net, session.waited,
                    unseen, cycle.both_crossed if cycle else 0, cycle.only_touched if cycle else 0,
-                   dict(sorted(used.items())))
+                   dict(sorted(used.items())), **seen)
 
-    def _index(self, day: date, opening: datetime, now: datetime) -> Bar | None:
-        """The last index bar known at `now`."""
-        index = Instrument("index", self.spec.underlying)
-        bars = self.store.read(index, day, day, as_of=now, sources=self.sources).bars
-        return next((b for b in reversed(bars) if b.start >= opening and b.close > 0), None)
+    def _index(self, name: str, day: date, opening: datetime, now: datetime | None = None, first: bool = False
+               ) -> Bar | None:
+        """The last (or first) bar of an index since the opening, of those known at `now`."""
+        bars = self.store.read(Instrument("index", name), day, day, as_of=now, sources=self.sources).bars
+        return next((b for b in (bars if first else reversed(bars)) if b.start >= opening and b.low > 0), None)
+
+    def _morning(self, day: date, exchange: str, opening: datetime, entry: datetime) -> Morning:
+        name, spec = self.spec.underlying, self.spec
+        first = self._index(name, day, opening, entry, first=True)
+        vix = self._index(VIX, day, opening, entry)
+        try:
+            scheduled = tuple(e.title for e in events.on(day))
+        except events.NotCovered:
+            scheduled = None
+        before = self.days.previous_trading_day(exchange, day) if spec.max_gap_pct or spec.vix_jump_pct else None
+        return Morning(_rupees(vix.close) if vix else None, self._close(VIX, before) if before else None,
+                       _rupees(first.open) if first and first.start - opening <= BAR * LATE_OPENING else None,
+                       self._close(name, before) if before else None, scheduled)
+
+    def _close(self, name: str, day: date) -> Decimal | None:
+        """The last price of that day; when the exchange's closing value was stored too, that one."""
+        if (name, day) not in self._closes:
+            last = self._index(name, day, datetime.combine(day, time(0), INDIA))
+            self._closes[name, day] = _rupees(last.close) if last else None
+        return self._closes[name, day]
 
     def _bars(self, instrument: Instrument, day: date) -> dict[datetime, Bar]:
         """By minute; a bar in which nobody traded (volume 0) holds an old price, and one of 0 no price at all."""

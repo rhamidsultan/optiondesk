@@ -6,8 +6,7 @@ import pytest
 
 from optiondesk.backtest.engine import Backtest, Day
 from optiondesk.prices.store import Store
-from optiondesk.spec import Spec
-from tests.price_files import fill, report
+from tests.price_files import any_day, fill, report
 from tests.wild_days import DAY, EXPIRY, store_of
 
 pytestmark = [pytest.mark.req("BT-01"), pytest.mark.req("DATA-06")]
@@ -21,8 +20,8 @@ def until(day: Day, clock: str) -> list[object]:
 
 @tc("TC-B-05-2")
 @pytest.mark.parametrize("spec", [
-    Spec(reentries=5, last_entry_time=time(15, 0)), Spec(stop_from_low=True, reentries=5, reentry_drop_pct=10.0),
-    Spec(day_stop=4000.0, day_target=2500.0, reentries=5, trail_to_cost=False)])
+    any_day(reentries=5, last_entry_time=time(15, 0)), any_day(stop_from_low=True, reentries=5, reentry_drop_pct=10.0),
+    any_day(day_stop=4000.0, day_target=2500.0, reentries=5, trail_to_cost=False)])
 def test_other_prices_from_some_minute_on_change_nothing_before_it(tmp_path, spec):
     acted = 0
     for seed in range(4):
@@ -44,8 +43,9 @@ def test_the_strike_comes_from_the_minute_that_was_over(tmp_path):
     fill(store, DAY, price="CASE WHEN clock < '09:20' THEN 23510 ELSE 23990 END")
     fill(store, DAY, expiry=EXPIRY, strikes=range(23_400, 24_100, 50), price="100")
     report(store, DAY, expiry=EXPIRY)
-    assert (Backtest(store, Spec()).day(DAY).strike, Backtest(store, Spec()).day(DAY).index) == (23_500, D("23510.00"))
-    assert Backtest(store, Spec(entry_time=time(9, 21))).day(DAY).strike == 24_000
+    day = Backtest(store, any_day()).day(DAY)
+    assert (day.strike, day.index) == (23_500, D("23510.00"))
+    assert Backtest(store, any_day(entry_time=time(9, 21))).day(DAY).strike == 24_000
 
 
 @tc("TC-B-05-3")
@@ -56,7 +56,7 @@ def test_what_is_decided_at_the_end_of_a_minute_is_filled_in_the_next(tmp_path):
     fill(store, DAY, price="23500")
     fill(store, DAY, expiry=EXPIRY, strikes=range(23_500, 23_550, 50), price=f"{call} ELSE 120 END")
     report(store, DAY, expiry=EXPIRY)
-    day = Backtest(store, Spec(day_stop=500.0)).day(DAY)
+    day = Backtest(store, any_day(day_stop=500.0)).day(DAY)
     assert [(f"{t.at:%H:%M}", str(t.price), t.reason) for t in day.trades if t.right == "CE"] == [
         ("09:20", "99.75", "entry"), ("10:01", "120.25", "day stop")]
 
