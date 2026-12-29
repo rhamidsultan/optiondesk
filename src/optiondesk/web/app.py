@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
@@ -27,7 +27,7 @@ from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import pages, prices_page, rules_page, straddle_page
+from optiondesk.web import backtest_page, pages, prices_page, rules_page, straddle_page
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -270,6 +270,19 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         status, content = straddle_page.body(price_store, dict(request.query_params))
         return HTMLResponse(pages.signed_in(environ, "Straddle chart", content, "straddle",
                                             request.state.session.expires_at), status)
+
+    @app.get("/backtest", response_class=HTMLResponse)
+    def backtest_of_a_day(request: Request) -> Response:
+        status, content = backtest_page.body(price_store, request.query_params.get("date"))
+        return HTMLResponse(pages.signed_in(environ, "Backtest of a day", content, "backtest",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/backtest.csv")
+    def trades_of_a_day(request: Request) -> Response:
+        content = backtest_page.as_csv(price_store, request.query_params.get("date"))
+        if content is None:
+            return PlainTextResponse("There are no trades of that day.", 404)
+        return PlainTextResponse(content, media_type="text/csv")
 
     @app.get("/api/data/coverage")
     def price_coverage(request: Request) -> Response:

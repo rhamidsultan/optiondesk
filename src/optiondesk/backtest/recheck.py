@@ -170,10 +170,8 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                 total -= Fraction(order_charges(order).total, 100)
         return total - sum(leg.price * step * day.quantity for leg in legs.values() if leg.held)
 
-    last = ""
     for at in _clock(spec, day):
         now = {right: bars[right].get(at) for right in legs}
-        last = at if any(now.values()) else last
         if not entered:
             if at < enter or not all(now.values()):
                 continue
@@ -239,7 +237,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
     for right, leg in legs.items():
         if leg.held:
             closing_price = [bars[right][m].close for m in _clock(spec, day) if m in bars[right]][-1]
-            cover(last, right, steps(closing_price) + market, 0)
+            cover(_clock(spec, day)[-1], right, steps(closing_price) + market, 0)
     return deals
 
 

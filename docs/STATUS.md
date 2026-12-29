@@ -18,6 +18,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   minute, with the lots, expiries, hours and charges of each day. About 0.1 s a day.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings. Not run on the real prices yet.
+- B-15 (#38): the **Backtest of a day** page (`/backtest`): what the straddle did that day, trade by trade with the reason, its result
+  after charges, the chart with every sale and purchase, what in it is a guess, and a file of the trades. Default settings only.
 - B-11 (#34): the day filters: India VIX's band and jump, the opening gap, scheduled events. Each day left alone says why; a number that
   is not there keeps the strategy out.
 - B-09 (#32): only days whose prices were checked are traded. A thin day is used if its own two options are whole from entry to exit.

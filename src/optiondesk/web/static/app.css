@@ -102,6 +102,16 @@ li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .cross { stroke: var(--ink); stroke-width: 1; visibility: hidden; }
 .cross.on { visibility: visible; }
 .dot { fill: var(--both); stroke: var(--bg); stroke-width: 2; }
+.dot.call { fill: var(--call); }
+.dot.put { fill: var(--put); }
+.dot.bought { fill: var(--bg); stroke-width: 2.5; }
+.dot.bought.call { stroke: var(--call); }
+.dot.bought.put { stroke: var(--put); }
+.ring { display: inline-block; width: 11px; height: 11px; border: 2.5px solid var(--soft); border-radius: 50%;
+  margin: 0 5px 0 12px; vertical-align: -1px; }
+.ring.sold { background: var(--soft); }
+.trades td:first-child, .trades td:last-child, .trades th { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trades .note td { color: var(--soft); }
 .legend-line { margin: 10px 0 4px; font-size: 14px; }
 .key { display: inline-block; width: 18px; height: 0; border-top: 3px solid; margin: 0 6px 4px 14px; vertical-align: middle; }
 .key:first-child { margin-left: 0; }

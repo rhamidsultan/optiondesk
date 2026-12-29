@@ -1,5 +1,5 @@
 "use strict";
-// Passkey sign-in (PBI B-19), the day picker of the rules page (F-19) and the straddle chart (F-20).
+// Passkey sign-in (PBI B-19), the day picker (F-19, B-15) and the straddle chart (F-20).
 // Binary fields travel as base64url text.
 const page = document.body.dataset.page;
 const message = document.getElementById("message");
@@ -74,20 +74,27 @@ function onTap(id, action, waiting) {
   });
 }
 
+function go(path) {
+  say("Loading…", true);
+  const to = new URL(path, location.href);
+  if (to.pathname + to.search !== location.pathname + location.search) { location.assign(to); return; }
+  location.hash = to.hash;  // the same page again: assign() would only scroll
+  location.reload();
+}
+
 if (page === "sign-in") {
   if (location.hash === "#ended") say("Your sign-in has ended. Sign in again.", true);
   onTap("sign-in", signIn, "Signing in…");
 }
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
 if (page === "home") onTap("sign-out", signOut, "Signing out…");
-if (page === "rules") {
+if ((page === "rules" || page === "backtest") && document.getElementById("pick")) {
   const day = document.getElementById("day");
   window.addEventListener("pageshow", () => { day.value = day.defaultValue; say(""); });  // after "back" too
   document.getElementById("pick").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!day.value) { say("Choose a day first."); return; }
-    say("Loading…", true);
-    location.assign("/rules?date=" + encodeURIComponent(day.value));
+    go(`/${page}?date=${encodeURIComponent(day.value)}` + (page === "backtest" ? "#result" : ""));
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
 }
@@ -107,37 +114,36 @@ if (page === "straddle" && document.getElementById("pick")) {
     if (!day.value || !time.value) { say("Choose a day and a time first."); return; }
     const asked = { date: day.value, time: time.value.slice(0, 5) };
     if (day.value === day.defaultValue) Object.assign(asked, e.target.dataset);  // the strike and expiry he chose
-    say("Loading…", true);
-    location.assign("/straddle?" + new URLSearchParams(asked) + "#result");
+    go("/straddle?" + new URLSearchParams(asked) + "#result");
   });
-  const chart = document.getElementById("chart");
-  if (chart) {
-    const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
-    const width = Number(chart.dataset.width);
-    let now = -1;
-    const price = (v) => (v === null ? "no price"
-      : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-    const show = (i) => {
-      now = Math.max(0, Math.min(points.length - 1, i));
-      const [at, both, call, put, index, x] = points[now];
-      chart.querySelectorAll(".cross").forEach((l) => { l.setAttribute("x1", x); l.setAttribute("x2", x); l.classList.add("on"); });
-      readout.textContent = `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
-    };
-    const follow = (e) => {
-      const box = chart.querySelector("svg").getBoundingClientRect();
-      const x = ((e.clientX - box.left) / box.width) * width;
-      let nearest = 0;
-      points.forEach((p, i) => { if (Math.abs(p[5] - x) < Math.abs(points[nearest][5] - x)) nearest = i; });
-      show(nearest);
-    };
-    chart.addEventListener("pointerdown", follow);
-    chart.addEventListener("pointermove", follow);
-    chart.addEventListener("keydown", (e) => {
-      const last = points.length;
-      const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15, Home: -last, End: last }[e.key];
-      if (by) { e.preventDefault(); show(now < 0 && e.key !== "End" ? 0 : now + by); }
-    });
-  }
+}
+const chart = document.getElementById("chart");
+if (chart) {
+  const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
+  const width = Number(chart.dataset.width);
+  let now = -1;
+  const price = (v) => (v === null ? "no price"
+    : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const show = (i) => {
+    now = Math.max(0, Math.min(points.length - 1, i));
+    const [at, both, call, put, index, x] = points[now];
+    chart.querySelectorAll(".cross").forEach((l) => { l.setAttribute("x1", x); l.setAttribute("x2", x); l.classList.add("on"); });
+    readout.textContent = `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
+  };
+  const follow = (e) => {
+    const box = chart.querySelector("svg").getBoundingClientRect();
+    const x = ((e.clientX - box.left) / box.width) * width;
+    let nearest = 0;
+    points.forEach((p, i) => { if (Math.abs(p[5] - x) < Math.abs(points[nearest][5] - x)) nearest = i; });
+    show(nearest);
+  };
+  chart.addEventListener("pointerdown", follow);
+  chart.addEventListener("pointermove", follow);
+  chart.addEventListener("keydown", (e) => {
+    const last = points.length;
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15, Home: -last, End: last }[e.key];
+    if (by) { e.preventDefault(); show(now < 0 && e.key !== "End" ? 0 : now + by); }
+  });
 }
 if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between

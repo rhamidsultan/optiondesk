@@ -9,7 +9,7 @@ import html
 import json
 import re
 from bisect import bisect_left
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from urllib.parse import urlencode
@@ -119,22 +119,36 @@ def _svg(panel: Panel, body: str, title: str, below: int) -> str:
             f'y2="{panel.height}"/></svg>')
 
 
-def charts(p: Pair) -> str:
+@dataclass(frozen=True)
+class Mark:
+    """A sale or a purchase of one of the two options."""
+    at: datetime
+    name: str  # call or put
+    price: float
+    sold: bool
+
+
+def charts(p: Pair, marks: Sequence[Mark] | None = None) -> str:
+    """The day's prices; with `marks` those sales and purchases, otherwise the pair sold and bought back whole."""
     minutes = p.minutes
     first, last = minutes[0].at - BAR, minutes[-1].at
     prices = [v for m in minutes for v in (m.both, m.call, m.put) if v is not None]
-    traded = [t.at for t in (p.sold, p.bought) if t] if p.sold else []
+    whole = p if marks is None and p.sold else None
+    traded = [t.at for t in (whole.sold, whole.bought) if t] if whole else []
     options = Panel(first, last, 0, max(prices) * 1.04, 230, 26)
     body = options.frame(False, "₹") + "".join(map(options.mark, traded))
     body += options.line(minutes, lambda m: m.call, "call") + options.line(minutes, lambda m: m.put, "put")
     body += options.line(minutes, lambda m: m.both, "both")
-    for trade in (p.sold, p.bought):
-        if trade and p.sold:
+    for trade in (whole.sold, whole.bought) if whole else ():
+        if trade:
             body += f'<circle class="dot" cx="{options.x(trade.at)}" cy="{options.y(trade.both)}" r="5"/>'
+    for m in marks or ():
+        body += (f'<circle class="dot {m.name} {"sold" if m.sold else "bought"}" cx="{options.x(m.at)}" '
+                 f'cy="{options.y(m.price)}" r="5"/>')
     x, end = options.x(p.entry), options.x(p.exit)
-    if p.sold:
+    if whole:
         body += f'<text x="{max(x, 0)}" y="15" text-anchor="{"start" if x < PLOT - 60 else "end"}">sold</text>'
-    if p.sold and p.bought and end - x > 110:
+    if whole and whole.bought and end - x > 110:
         body += f'<text x="{end}" y="15" text-anchor="end">bought back</text>'
     known = [m.index for m in minutes if m.index is not None]
     out = _svg(options, body, f"Price of the {number(p.strike)} call and put, and both together", 4)
@@ -151,6 +165,9 @@ def charts(p: Pair) -> str:
                 + _svg(index, body, "NIFTY through the day, with the strike", 26))
     data = [[f"{m.at:%H:%M}", m.both, m.call, m.put, m.index, options.x(m.at)] for m in minutes]
     keys = " ".join(f'<span class="key {name}"></span>{text}' for name, text in SERIES)
+    if marks:
+        keys += ' <span class="whole"><span class="ring sold"></span>sold</span> '
+        keys += '<span class="whole"><span class="ring"></span>bought</span>'
     return (f'<figure id="chart" tabindex="0" role="group" aria-label="Prices through the day; use the left and right '
             f'arrow keys" data-width="{WIDTH}" '
             f'data-points="{html.escape(json.dumps(data, separators=(",", ":")))}">'
@@ -193,7 +210,7 @@ def _result(p: Pair) -> str:
             f"the end of each minute.{late} All times are India's (IST).</p>")
 
 
-def _table(p: Pair) -> str:
+def table(p: Pair) -> str:
     def cell(value: float | None) -> str:
         return "–" if value is None else points(value)
 
@@ -312,5 +329,5 @@ def body(store: Store | None, query: Mapping[str, str]) -> tuple[int, str]:
         return 200, (f'{top}{head}<p class="status closed"><strong>No prices of this strike and expiry are stored.'
                      "</strong></p>")
     named = ", ".join(f"{NAMES.get(s, html.escape(s))} ({number(n)} minutes)" for s, n in p.sources.most_common())
-    return 200, (f"{top}{head}{charts(p)}{_result(p)}{_table(p)}"
+    return 200, (f"{top}{head}{charts(p)}{_result(p)}{table(p)}"
                  f'<p class="small under">Option prices from {named}, call and put counted apart.</p>')
