@@ -10,12 +10,21 @@ turns that into complete, thin or missing:
 - the index: one bar for each minute of its session;
 - the options: for each minute, the calls and puts at the money and `dq_strikes` strikes on each side, of the nearest
   expiry, until that contract stops. The money is the index's last close, at that minute or before, rounded to the
-  strike step. A contract counts from its first trade of the day, but minutes before the day's first trade of any
-  contract count for all (the recording began late); one that never traded counts as missing all day.
+  strike step. A bar with volume 0 is no price: nobody traded. A contract counts from its first trade of the day, but
+  minutes before the day's first trade of any contract count for all (the recording began late); one that never traded
+  counts as missing all day;
+- the money: of these, only the strike at the money and one on each side, in every minute. A straddle is sold there.
 
 An option is `below_intrinsic` when even its highest price in a minute is more than `dq_intrinsic_tol` under the least
 it was worth in that minute: by the index's low (calls) or high (puts), and by the forward that the pair at the money
 implies, because before expiry a put in the money is worth less than strike minus index.
+
+Wrong prices are looked for among these options, with limits that widen by the index's own range in the minute, so
+that a real crash is not thrown out as a fault. Strike + call - put is the same forward price for every strike:
+`parity` is a strike that disagrees with the others (a wrong strike, call and put swapped, a frozen or wild price),
+`index_apart` a minute in which that forward left the index (a wrong index price, frozen options), `shifted` a day
+whose options follow the index better a minute earlier or later, and `spike` a high or low far beyond the prices
+around it.
 
 The strikes come from the strike step, not from a list of the contracts that existed: that list is F-07, not built yet.
 The same bars, rules and settings always give the same bytes.
@@ -198,15 +207,15 @@ class _Day:
             return out | {"trading": True, "unknown": str(e), "issues": []}
         self.load(expiry)
         spot = self.index(Instrument("index", self.underlying), cm)
-        self.index(Instrument("index", VIX), cm, check_flat=False)
+        vix = self.index(Instrument("index", VIX), cm, check_flat=False)
         self.future(cm, fo, stop if self.monthly(expiry) and expiry == self.day else fo.close)
         options = self.options(expiry, step, _minutes(fo.windows, self.day, stop),
                                _minutes(cm.windows, self.day)[0])
         self.every_option(cm, fo)
         self.duplicates()
         self.issues.sort(key=lambda i: (i["instrument"], i["kind"], i["label"]))
-        return out | {"trading": True, "expiry": str(expiry), "coverage": {"spot": spot, "options": options},
-                      "issues": self.issues}
+        return out | {"trading": True, "expiry": str(expiry), "issues": self.issues, "coverage": {
+            "spot": spot, "vix": vix, "options": options, "money": self.money()}}
 
     def horizon(self) -> int:
         return min(HORIZON, (self.c.days.covered(self.exchange)[1] - self.day).days)
@@ -265,6 +274,8 @@ class _Day:
             self.add(name, "flat", EVENT if self.halted(first.astimezone(INDIA)) else FAULT, count, first)
 
     def future(self, cm: Session, fo: Session, stop: time) -> None:
+        if not self.files["futures"]:
+            return  # only TrueData's files have the future; the straddle does not need it
         name = str(Instrument("futures", self.underlying))
         self.minutes_table("wanted", _minutes(fo.windows, self.day, stop))
         self.missing(name, [m for (m,) in self.ask(
@@ -291,7 +302,7 @@ class _Day:
                 self.add(name, "outside_session", label, len(times), times[0])
 
     def prices(self, name: str, view: str) -> None:
-        for kind, wrong in (("not_positive", "least(open, high, low, close) <= 0"),
+        for kind, wrong in (("not_positive", "least(open, high, low, close) <= 0 OR volume < 0"),
                             ("high_low", "high < greatest(open, close, low) OR low > least(open, close, high)")):
             count, first = self.ask(f"SELECT count(*), min(start) FROM {view} WHERE {wrong}")[0]
             if count:
@@ -309,11 +320,13 @@ class _Day:
                  wide AS (SELECT m, spot, highest, lowest, now, atm, atm + n * {step} AS strike, r AS "right"
                           FROM money, range(-{each}, {each} + 1) t(n), (VALUES ('CE'), ('PE')) v(r)),
                  first AS (SELECT strike, "right", min(start) AS first FROM near_bars SEMI JOIN wanted ON start = m
-                           GROUP BY ALL)
-            SELECT w.*, b.start IS NOT NULL AS there, b.high, b.close, b.source
+                           WHERE coalesce(volume, 1) > 0 GROUP BY ALL)
+            SELECT w.*, abs(w.strike - w.atm) <= {step} AS core,
+                   b.start IS NOT NULL AND coalesce(b.volume, 1) > 0 AS there, b.open, b.high, b.low, b.close, b.source
             FROM wide w LEFT JOIN near_bars b ON b.start = w.m AND b.strike = w.strike AND b."right" = w."right"
                         LEFT JOIN first f ON f.strike = w.strike AND f."right" = w."right"
-            WHERE f.first IS NULL OR w.m >= f.first OR w.m < (SELECT min(first) FROM first)""", [opening])
+            WHERE f.first IS NULL OR w.m >= f.first OR w.m < (SELECT min(first) FROM first)
+                  OR abs(w.strike - w.atm) <= {step}""", [opening])
 
         def name(strike: int, right: str) -> str:
             return str(Instrument("options", self.underlying, expiry, strike, right))
@@ -324,6 +337,7 @@ class _Day:
         for contract, times in gone.items():
             self.missing(name(*contract), times)
         self.intrinsic(expiry, name)
+        self.together(expiry, minutes)
         halted = [m for m in minutes if self.halted(m)]
         self.minutes_table("halted", halted)
         open_minutes = "FROM near ANTI JOIN halted h ON h.m = near.m"
@@ -332,6 +346,48 @@ class _Day:
             f"SELECT m {open_minutes} GROUP BY m HAVING NOT bool_or(there)")]
         return {"expected": expected, "present": present, "empty": _ranges(empty, minutes),
                 "sources": dict(self.ask("SELECT source, count(*) FROM near WHERE there GROUP BY 1 ORDER BY 1"))}
+
+    def money(self) -> Report:
+        expected, present = self.ask("SELECT count(*), count(*) FILTER (there) FROM near ANTI JOIN halted h ON "
+                                     "h.m = near.m WHERE core")[0]
+        return {"expected": expected, "present": present}
+
+    def together(self, expiry: date, minutes: list[datetime]) -> None:
+        """Whether the options agree with each other and with the index (see the top of this file)."""
+        s, name = self.c.settings, f"{self.underlying} {expiry}"
+        self.con.execute("""CREATE OR REPLACE TEMP TABLE pairs AS
+            SELECT c.m, c.strike, c.strike + c.close - p.close AS forward, c.spot, c.highest - c.lowest AS range
+            FROM near c JOIN near p ON p.m = c.m AND p.strike = c.strike AND p."right" = 'PE'
+            WHERE c."right" = 'CE' AND c.there AND p.there AND c.now""")
+        self.con.execute("""CREATE OR REPLACE TEMP TABLE forwards AS
+            SELECT m, median(forward) AS forward, any_value(spot) AS spot, any_value(range) AS range,
+                   median(forward) - any_value(spot) AS basis FROM pairs GROUP BY m HAVING count(*) >= 3""")
+        for strike, count, first in self.ask(
+                "SELECT strike, count(*), min(m) FROM pairs p JOIN forwards f USING (m) "
+                "WHERE abs(p.forward - f.forward) > ? + f.range GROUP BY 1 ORDER BY 1", [s.dq_parity_tol]):
+            self.add(f"{name} {strike} CE and PE", "parity", FAULT, count, first)
+        count, first = self.ask(
+            "SELECT count(*), min(m) FROM (SELECT *, median(basis) OVER (ORDER BY m ROWS BETWEEN 30 PRECEDING AND 1 "
+            "PRECEDING) AS usual, median(basis) OVER () AS all_day FROM forwards) "
+            "WHERE abs(basis - usual) > ? + range OR abs(basis - all_day) > 2 * ? + range", [s.dq_index_tol] * 2)[0]
+        if count:
+            self.add(f"{name} options", "index_apart", FAULT, count, first)
+        same, other = self.ask(
+            "SELECT avg(abs(df - ds)), least(avg(abs(df - before)), avg(abs(df - after))) FROM (SELECT "
+            "forward - lag(forward) OVER w AS df, spot - lag(spot) OVER w AS ds, "
+            "lag(spot) OVER w - lag(spot, 2) OVER w AS before, lead(spot) OVER w - spot AS after "
+            "FROM forwards WINDOW w AS (ORDER BY m))")[0]
+        if same is not None and other is not None and same > 1.1 * other:
+            self.add(f"{name} options", "shifted", FAULT, len(minutes), minutes[0])
+        around = "(open, close, lag(close) OVER w, lead(open) OVER w)"
+        for strike, right, count, first in self.ask(
+                f"""WITH a AS (SELECT m, strike, "right", high, low, highest - lowest AS range, greatest{around} AS top,
+                                      least{around} AS bottom FROM near WHERE there AND now
+                               WINDOW w AS (PARTITION BY strike, "right" ORDER BY m))
+                SELECT strike, "right", count(*), min(m) FROM a WHERE m > (SELECT min(m) FROM wanted) AND (
+                    high > 1.5 * top AND high - top > ? + range OR bottom > 1.5 * low AND bottom - low > ? + range)
+                GROUP BY ALL ORDER BY ALL""", [s.dq_spike_tol, s.dq_spike_tol]):
+            self.add(f"{name} {strike} {right}", "spike", FAULT, count, first)
 
     def intrinsic(self, expiry: date, name: Any) -> None:
         until: datetime = self.ask("SELECT max(m) FROM wanted")[0][0] + BAR

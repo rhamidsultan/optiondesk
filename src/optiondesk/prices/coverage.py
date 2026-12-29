@@ -2,9 +2,12 @@
 
     coverage(store, "NIFTY", first, last)       # one Day for each trading day, in order
 
-It only reads the reports of the quality check (F-10): a day without one is missing. A day is complete when both the
-index and the options have at least `coverage_complete_pct` of the prices they should have, thin when both have at least
-`coverage_thin_pct`. The exact share decides; what is shown is cut to one decimal, so 98.96% never looks like 99%.
+It only reads the reports of the quality check (F-10): a day without one is missing. Three shares are looked at: of
+the index's minutes, of the option prices near the money, and of the prices at the money itself, where a straddle is
+sold. A day is complete when all three have at least `coverage_complete_pct` of the prices they should have, thin when
+all have at least `coverage_thin_pct`. A day that would be complete is only thin when a price is wrong (WRONG) or
+India VIX, which the straddle's day filter needs, is not complete. The exact share decides; what is shown is cut to
+one decimal, so 98.96% never looks like 99%.
 """
 from __future__ import annotations
 
@@ -23,6 +26,10 @@ from optiondesk.rules import Rules
 from optiondesk.settings import Prices
 
 COMPLETE, THIN, MISSING = "complete", "thin", "missing"
+# Faults of prices that are there; "missing" is in the shares, and a price outside the session is not used by anything.
+WRONG = frozenset({"flat", "not_positive", "high_low", "duplicate", "below_intrinsic", "parity", "index_apart",
+                   "shifted", "spike", "expired"})
+PARTS = ("spot", "options", "money")
 
 
 @dataclass(frozen=True)
@@ -47,21 +54,34 @@ def cut(percent: Fraction) -> str:
     return f"{tenths // 10}.{tenths % 10}"
 
 
+def wrong(report: Report) -> int:
+    """How many prices the check found wrong, the future left out: the straddle does not use it."""
+    return sum(i["count"] for i in report["issues"] if i["label"] == "fault" and i["kind"] in WRONG
+               and not i["instrument"].endswith(" futures"))
+
+
 def classify(report: Report, chosen: Prices) -> tuple[str, list[str]]:
     if "coverage" not in report:
         return MISSING, ["not_known"]  # the hours of that day are not in the tables, so nothing can be expected
-    parts = {"spot_pct": share(report["coverage"]["spot"]), "options_pct": share(report["coverage"]["options"])}
+    shares = {name: share(report["coverage"][name]) for name in (*PARTS, "vix")}
     complete, thin = Fraction(chosen.coverage_complete_pct), Fraction(chosen.coverage_thin_pct)
-    state = next((s for s, need in ((COMPLETE, complete), (THIN, thin)) if min(parts.values()) >= need), MISSING)
-    return state, [f"{name}={cut(value)}" for name, value in parts.items() if value < complete]
+    lowest, faults = min(shares[name] for name in PARTS), wrong(report)
+    state = COMPLETE if lowest >= complete else THIN if lowest >= thin else MISSING
+    if state == COMPLETE and (faults or shares["vix"] < complete):
+        state = THIN
+    reasons = [f"{name}_pct={cut(value)}" for name, value in shares.items() if value < complete]
+    return state, [*reasons, *([f"faults={faults}"] if faults else [])]
 
 
 def one_day(store: Store, underlying: str, day: date, chosen: Prices | None = None) -> Day:
+    """A report that is not there, is damaged or has the form of an older version is no report."""
     try:
         report: Report = json.loads(report_path(store, underlying, day).read_text())
-    except FileNotFoundError:
+        if report["date"] != str(day):
+            raise ValueError(f"{day}: this is the report of {report['date']}")
+        return Day(day, *classify(report, chosen or settings.prices()), report)
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
         return Day(day, MISSING, ["no_report"])
-    return Day(day, *classify(report, chosen or settings.prices()), report)
 
 
 def coverage(store: Store, underlying: str, first: date, last: date, *, table: Rules | None = None,

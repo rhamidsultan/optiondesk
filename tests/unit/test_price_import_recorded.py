@@ -17,23 +17,35 @@ INDEX, VIX = Instrument("index", "NIFTY"), Instrument("index", "INDIAVIX")
 SECONDS = "time,open,high,low,close,bid,ask,volume,oi,ticks,day_open,day_high"
 
 
-def second(clock: str, price: float, high: float, low: float, close: float, total="", oi="", day=DAY) -> str:
-    return f"{day} {clock},{price},{high},{low},{close},,,{total},{oi},1,,"
+def second(clock: str, price: float, high: float, low: float, close: float, total="", oi="", day=DAY,
+           day_high="") -> str:
+    return f"{day} {clock},{price},{high},{low},{close},,,{total},{oi},1,,{day_high}"
 
 
-def recording(day: date = DAY) -> dict[str, list[str]]:
-    call = [second("09:15:11", 74.1, 75, 73.3, 73.5, 1000, 500, day),
-            second("09:15:12", 78, 79, 78, 78.5, 1200, 510, day)]
-    call += [second(f"09:16:{s:02d}", 80 + s, 80.5 + s, 79.5 + s, 80.25 + s, 1300 + 10 * s, 520 + s, day)
+def heartbeat(day: date, first: str = "09:15:00", last: str = "09:20:01",
+              but: tuple[str, str] = ("x", "x")) -> list[str]:
+    """The index every second from `first` to `last`, with a hole from but[0] up to but[1]."""
+    at, end = (datetime.fromisoformat(f"{day} {t}") for t in (first, last))
+    out = []
+    while at <= end:
+        clock = f"{at:%H:%M:%S}"
+        if not but[0] <= clock < but[1]:
+            out.append(second(clock, *[25_300 + at.second] * 4, day=day))
+        at += timedelta(seconds=1)
+    return out
+
+
+def recording(day: date = DAY, **beats) -> dict[str, list[str]]:
+    call = [second("09:15:01", 74.1, 75, 73.3, 73.5, 1000, 500, day, 75),
+            second("09:15:12", 78, 79, 78, 78.5, 1200, 510, day, 79)]
+    call += [second(f"09:16:{s:02d}", 80 + s, 80.5 + s, 79.5 + s, 80.25 + s, 1300 + 10 * s, 520 + s, day, 80.5 + s)
              for s in range(60)]
-    # 09:17 is silent; the recording stops at 09:20:01
-    call += [second("09:18:30", 90, 90, 90, 90, 2000, 600, day), second("09:20:01", 7, 7, 7, 7, 2500, 700, day)]
-    index = [second(f"09:{m}:{s:02d}", 25_300 + s, 25_300 + s, 25_300 + s, 25_300 + s, day=day)
-             for m in range(15, 20) for s in range(0, 60, 5)] + [second("09:20:01", 1, 1, 1, 1, day=day)]
+    # 09:17 is silent; at 09:18 the exchange's high of the day rose to 141.7 between two ticks; it stops at 09:20:01
+    call += [second("09:18:30", 90, 90, 90, 90, 2000, 600, day, 141.7), second("09:20:01", 7, 7, 7, 7, 2500, 700, day)]
     late = [second("09:18:02", 600, 601, 599, 600, 50_000, 9, day),
             second("09:18:40", 602, 602, 602, 602, 50_500, 9, day),
             second("09:19:05", 603, 603, 603, 603, 50_600, 8, day)]
-    return {"2026-12-29_25300CE.csv": call, "2027-01-05_25900PE.csv": late, "NIFTY.csv": index,
+    return {"2026-12-29_25300CE.csv": call, "2027-01-05_25900PE.csv": late, "NIFTY.csv": heartbeat(day, **beats),
             "INDIAVIX.csv": [second("09:15:11", 13.14, 13.14, 13.14, 13.14, day=day)]}
 
 
@@ -97,14 +109,39 @@ def test_seconds_become_minutes(incoming, store, put_in):
     assert bars(store, CALL) == {
         "09:15": Bar(start, 74.1, 79, 73.3, 78.5, 1200, 510, "from_1s"),  # all volume since the open is this minute's
         "09:16": Bar(start + minute, 80, 139.5, 79.5, 139.25, 690, 579, "from_1s"),  # 1890 - 1200
-        "09:18": Bar(start + 3 * minute, 90, 90, 90, 90, 110, 600, "from_1s"),  # nothing at 09:17, so no bar
+        "09:18": Bar(start + 3 * minute, 90, 141.7, 90, 90, 110, 600, "from_1s"),  # nothing at 09:17, so no bar
     }  # and none for 09:20, the minute in which the recording stopped
     assert list(bars(store, INDEX)) == ["09:15", "09:16", "09:17", "09:18", "09:19"]
-    assert bars(store, INDEX)["09:19"].close == 25_355 and bars(store, INDEX)["09:19"].volume is None
+    assert bars(store, INDEX)["09:19"].close == 25_359 and bars(store, INDEX)["09:19"].volume is None
     assert bars(store, VIX)["09:15"].close == 13.14
     late = bars(store, LATE)
     assert (late["09:18"].volume, late["09:19"].volume) == (None, 100)  # first seen at 09:18: that minute is not known
     assert not [p for p in store.root.iterdir() if p.name.startswith(".")]  # the unpacked day is gone
+
+
+@pytest.mark.req("DATA-06")
+@pytest.mark.parametrize("beats, index, call", [
+    ({"first": "09:15:10"}, ["09:16", "09:17", "09:18", "09:19"], {"09:16": 690, "09:18": 110}),  # the usual start
+    ({"but": ("09:17:20", "09:17:40")}, ["09:15", "09:16", "09:18", "09:19"],  # a hole of 20 seconds: how much was
+     {"09:15": 1200, "09:16": 690, "09:18": None}),                            # traded in 09:18 alone is not known
+    ({"but": ("09:16:50", "09:18:00")}, ["09:15", "09:18", "09:19"], {"09:15": 1200, "09:18": None}),
+    ({"last": "09:19:55"}, ["09:15", "09:16", "09:17", "09:18", "09:19"], {"09:15": 1200, "09:16": 690, "09:18": 110}),
+])
+def test_a_minute_the_recording_did_not_cover_is_left_out(incoming, store, beats, index, call):
+    folder(incoming, recording(**beats))
+    importer.run(incoming, store, NOW, quiet)
+    assert list(bars(store, INDEX)) == index
+    assert {clock: b.volume for clock, b in bars(store, CALL).items()} == call
+
+
+@pytest.mark.req("DATA-03")
+def test_an_expiry_that_a_corrected_recording_no_longer_has_is_removed(incoming, store):
+    folder(incoming, recording())
+    importer.run(incoming, store, NOW, quiet)
+    assert bars(store, LATE)
+    (incoming / "sec1" / str(DAY) / "2027-01-05_25900PE.csv").unlink()
+    importer.run(incoming, store, NOW, quiet)
+    assert not bars(store, LATE) and bars(store, CALL)
 
 
 @pytest.mark.req("DATA-03")
@@ -113,6 +150,7 @@ def test_the_same_recording_again_changes_nothing(incoming, store):
     packed(incoming, recording())
     raw(incoming / "sec1" / f"{DAY}.sha256sums", "x", [])
     assert importer.run(incoming, store, NOW, quiet) == {DAY}
+    importer.settled(store)
     before = {p: p.read_bytes() for p in store.root.rglob("*") if p.is_file()}
     assert importer.run(incoming, store, NOW, quiet) == set()
     assert {p: p.read_bytes() for p in store.root.rglob("*") if p.is_file()} == before
@@ -145,6 +183,7 @@ def test_twenty_samples_are_worked_out_a_second_time(incoming, store, monkeypatc
     (lambda p: p.rename(p.with_name("2026-12-27.tar.gz")), "holds no prices"),  # a Sunday, and another day inside
     (lambda p: (p.parent / "2026-12-28").mkdir(), "there twice"),
     (lambda p: (p.parent / "readme.txt").write_text(""), "not a recorded day"),
+    (lambda p: packed(p.parents[1], {k: v for k, v in recording().items() if k != "NIFTY.csv"}), "no NIFTY.csv"),
 ])
 def test_a_damaged_recording_stops_the_import(incoming, store, damage, message):
     damage(packed(incoming, recording()))

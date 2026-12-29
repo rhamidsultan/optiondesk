@@ -4,7 +4,8 @@
     p.strike, p.sold, p.bought, p.minutes
 
 Nothing later than the chosen time decides anything: the strike is the one nearest to the last index close known then,
-and a leg is sold at the first price of the minute that begins at that time. A price that is not there stays None.
+and a leg is sold at the first price of the minute that begins at that time. A price that is not there stays None, and
+so does the price of a minute in which nobody traded the option (volume 0): it would be an old one.
 """
 from __future__ import annotations
 
@@ -124,8 +125,8 @@ def pair(store: Store, underlying: str, day: date, entry: time, leave: time, *, 
         if money is None:
             raise CannotDraw("There is no index price before that time, so the strike at the money is not known.")
         strike = money
-    legs = [{b.start: b for b in store.read(Instrument("options", underlying, expiry, strike, r), day, day).bars}
-            for r in RIGHTS]
+    legs = [{b.start: b for b in store.read(Instrument("options", underlying, expiry, strike, r), day, day).bars
+             if b.volume != 0} for r in RIGHTS]
     call, put = legs
 
     def close(bars: dict[datetime, Bar], start: datetime) -> float | None:

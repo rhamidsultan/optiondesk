@@ -64,6 +64,10 @@ only what is new (about 2 GB the first time) and then runs `sudo deploy/prices.s
 compares samples with the raw files and checks every day. The result is on the **Price history** page. Stopping it at any point is
 safe; run it again to go on. An app version with other market rules checks all days again at the next import.
 
+**New days** come only this way: nothing is sent by itself. Run the same command after the market closes, once a week at the
+latest, after Algo Lab's own sync has brought the day to the Mac. The page counts the trading days that are not here yet. Without
+Zerodha's candles of a day there are no prices after 15:30, where the recorder stops, and the day is thin.
+
 ## Not here
 - Live provisioning and deploys: v1.0 live PBIs. `provision.sh` and `deploy.sh` refuse anything but staging.
 - The DB password is in `/etc/optiondesk/db_password` (root, 0600) and reaches the containers as an environment

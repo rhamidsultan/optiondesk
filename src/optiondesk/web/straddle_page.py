@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 from optiondesk import settings
 from optiondesk.contracts import atm_strike_step
-from optiondesk.prices.coverage import COMPLETE, one_day
+from optiondesk.prices.coverage import COMPLETE, one_day, wrong
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import BAR, Store
 from optiondesk.prices.straddle import CannotDraw, Minute, Pair, Trade, pair
@@ -205,9 +205,11 @@ def _day_note(store: Store, day: date) -> str:
         return ""
     report = found.report or {}
     gaps = report["coverage"]["options"]["empty"] if "coverage" in report else []
-    why = f": no option price {spans(gaps)}" if gaps else ""
-    return (f'<p class="status"><strong>The prices of this day are {found.state}</strong>{why}. '
-            f'<a href="/data?date={day}">See the day</a></p>')
+    why = [f"no option price {spans(gaps)}"] if gaps else []
+    if report.get("issues") and wrong(report):
+        why.append("some prices look wrong")
+    return (f'<p class="status"><strong>The prices of this day are {found.state}</strong>'
+            f'{": " + "; ".join(why) if why else ""}. <a href="/data?date={day}#day">See the day</a></p>')
 
 
 def _form(asked: Asked, stored: list[date]) -> str:

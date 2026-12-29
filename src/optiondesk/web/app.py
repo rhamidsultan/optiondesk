@@ -260,7 +260,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/data", response_class=HTMLResponse)
     def price_history(request: Request) -> Response:
-        status, content = prices_page.body(price_store, request.query_params.get("date"))
+        today = passkeys.store.now().astimezone(pages.INDIA).date()
+        status, content = prices_page.body(price_store, request.query_params.get("date"), today)
         return HTMLResponse(pages.signed_in(environ, "Price history", content, "data",
                                             request.state.session.expires_at), status)
 
