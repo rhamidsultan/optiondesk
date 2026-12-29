@@ -25,5 +25,19 @@ on, so that I get a feeling for the straddle's days and can check the prices beh
 - AC7 Given a day without trading, a time outside the options' hours, a strike or expiry without prices, or text that is none of these, Then the page says which, and offers what does work.
 - AC8 Given two sources of a minute, Then the first in `settings.prices.source_order` is drawn, and the page names the sources with the number of minutes from each.
 
+## Test cases
+Prices are made up so that each figure can be worked out by hand; days, hours, expiries, lots and charges come from the tables.
+- TC-F-20-1 (AC1, unit) The pair at 09:20: strike, expiry, lot, both trades, result, lowest and highest.
+- TC-F-20-2 (AC2, unit) The strike before and after the index passes half way; what comes later changes neither strike nor sale.
+- TC-F-20-3 (AC5, unit) The charges of four orders, worked out a second time from the rates.
+- TC-F-20-4 (AC3, unit) Another time, strike and expiry; a time after the usual exit.
+- TC-F-20-5 (AC6, unit) A missing minute and one without a trade are gaps; no price at the chosen time means no result.
+- TC-F-20-6 (AC7, unit) A closed day, a time outside the hours, no index price yet, an expiry too far, a Muhurat day.
+- TC-F-20-7 (AC1, AC5, AC8, unit) The page in words, its links and the source.
+- TC-F-20-8 (AC6, unit) A thin day and a day with prices that look wrong.
+- TC-F-20-9 (AC7, unit) Text that is not a day, a time or a strike is not repeated.
+- TC-F-20-10 (AC4, e2e) The line follows the finger and the arrow keys at 320, 390 and 1440 px, light and dark.
+- TC-F-20-11 (AC3, e2e) Another time, strike, expiry and day, and back.
+
 ## Out of scope
 Stops, re-entries and results over many days (the backtest, v0.2); marks of real trades (T-12); prices of today while the market is open.

@@ -22,6 +22,10 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   words; `/api/data/coverage` gives the same as JSON. The Mac sends the raw files with `deploy/send-prices.command`, the server brings
   them in with `deploy/prices.sh import` (in the image of the running version, without network); the app can only read them. Not
   on staging yet.
+- F-20 (#193): the **Straddle chart** page (`/straddle`): pick a day and a time, and see the call, the put and both together from
+  then on, with NIFTY below, what one lot made without stops, and its charges. The strike is the one at the money by the last index
+  price known at that time; a minute nobody traded in is a gap. CI's test environment now brings in made-up prices
+  (`tests/raw_prices.py`) with the app's own import, and the browser tests run on them. Not on staging yet.
 - The same run compared the market rules with real prices: every one of the 547 days the calendar calls open has prices and no
   other day has any; the 111 expiries worked out by F-04 are exactly the 111 expiries of the TrueData files; no contract traded
   after its expiry; options stop at 15:30, from 3 Aug at 15:40 and on 7 Dec at 15:45.
