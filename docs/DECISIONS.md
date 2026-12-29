@@ -2,7 +2,8 @@
 
 Newest first. One line per choice the owner makes.
 
-- 2026-12-29 — A page to look up the market rules of a day goes ahead, as F-19 (Hamid: "Proceed"). It closes function 2 for NIFTY.
+- 2026-12-29 — A page to look up the market rules of a day goes ahead, as F-19 (Hamid: "Proceed"). It closes function 2 for
+  NIFTY, except the check of the charges against contract notes (#5).
 - 2026-12-27 — Market rules are filled in for NIFTY only first; Bank Nifty and Sensex (and BSE's calendar) come later (Hamid).
 - 2026-12-27 — A UI reviewer checks the screens against GUI best practice before each update (Hamid): `ui-reviewer`, required
   for every pull request that changes a screen and checked again before a version is cut.

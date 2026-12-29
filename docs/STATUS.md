@@ -12,6 +12,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   auction. Normal hours before 2026 cite a 2026 circular. Zerodha's square-off times start on 22 Oct 2026, when they were
   read. BSE is not in yet (needed for Sensex), so #3 stays open for it. The days
   are still to be compared with stored prices (price history, #8-#12).
+- 29 Dec 2026, F-03 corrected: NSE's times changed on **7 Dec 2026** and the first table missed it. F&O now trades to
+  15:45, index contracts to 15:30 on their expiry day; the closing auction is 15:30-15:40 (was 15:15-15:35). Nothing had
+  used the wrong rows yet. When a rule is looked up, look for changes *after* the newest one found as well.
 - F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
   dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
   3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
@@ -26,8 +29,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   2023-2026 because the page gives no start date: brokerage of Rs 20 per order and per expired, exercised or assigned
   contract, GST, SEBI fee and stamp duty at today's rates. Sensex (BFO) has no rates yet and raises.
 - F-19 (#185): **Market rules** page (`/rules`, behind the sign-in): pick a day and see hours, the next six expiries, lot,
-  order limit, charges and the source of each. It says when the tables were last checked (`reference_data/checked.csv`,
-  move that date only after checking) and warns from 15 days later. The environment bar now stays on screen while a page
+  order limit, charges and the source of each. It says when each group of rules was last checked
+  (`reference_data/checked.csv`: move a date only after checking that group, also for changes announced for later) and
+  warns from 15 days after it, so all four need a check before 13 Jan 2027. The environment bar now stays on screen while a page
   scrolls.
 - Next: price history (function 3).
 

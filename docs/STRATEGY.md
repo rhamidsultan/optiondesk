@@ -40,4 +40,7 @@ Underlying: NIFTY first. BANKNIFTY and SENSEX follow once NIFTY is live ("Beyond
 - Session started after 09:20, or restarted mid-day: no instant entry; the cycle's state is restored.
 - Holiday-shifted expiry (Mon 9 Nov and Mon 23 Nov 2026); expiry-day settlement.
 - Day limit hit while a re-entry order is working.
-- Index frozen after 15:15 since 3 Aug 2026 (closing auction) while F&O trades to 15:40.
+- Index frozen in the closing auction while F&O trades on: 3 Aug to 4 Dec 2026 from 15:15 (F&O to 15:40), since 7 Dec 2026
+  from 15:30 (F&O to 15:45).
+- Since 7 Dec 2026 an index option stops at 15:30 on its own expiry day, and settles on the index worked out from its
+  stocks' average prices between 15:00 and 15:30.

@@ -80,10 +80,15 @@ if (page === "sign-in") {
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
 if (page === "home") onTap("sign-out", signOut, "Signing out…");
 if (page === "rules") {
+  const day = document.getElementById("day");
   document.getElementById("pick").addEventListener("submit", (e) => {
     e.preventDefault();
-    location.assign("/rules?date=" + encodeURIComponent(document.getElementById("day").value));
+    if (!day.value) { say("Choose a day first."); return; }
+    say("Loading…", true);
+    location.assign("/rules?date=" + encodeURIComponent(day.value));
   });
+  day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
+  document.querySelectorAll(".steps a").forEach((a) => a.addEventListener("click", () => say("Loading…", true)));
 }
 if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between

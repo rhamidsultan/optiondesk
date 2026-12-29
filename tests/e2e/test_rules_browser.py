@@ -56,6 +56,24 @@ def test_choose_a_day_and_step(device):  # noqa: F811
     page.wait_for_url("**/rules?date=2026-12-25")
 
 
+def test_it_says_what_it_is_doing(device):  # noqa: F811
+    page = device()
+    add(page)
+    page.goto("/rules?date=2026-12-24")
+    page.fill("#day", "2026-12-25")
+    assert page.inner_text("#message") == "Tap Show to see this day."
+    page.fill("#day", "")
+    page.click("#pick button")
+    assert page.inner_text("#message") == "Choose a day first."
+    tap = "s => { document.querySelector(s).click(); return document.getElementById('message').textContent; }"
+    assert page.evaluate(tap, ".steps a:last-child") == "Loading…"
+    page.wait_for_url("**/rules?date=2026-12-28")
+    assert page.inner_text("#message") == ""
+    page.fill("#day", "2029-01-01")                                   # outside the tables: the page itself explains it
+    page.click("#pick button")
+    page.locator(".status").filter(has_text="The rules here cover").wait_for()
+
+
 @tc("TC-F-19-18")
 def test_signed_out_means_no_rules(device):  # noqa: F811
     page = device()

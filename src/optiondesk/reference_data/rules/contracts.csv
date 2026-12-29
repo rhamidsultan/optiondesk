@@ -1,5 +1,5 @@
 name,key,value,type,basis,valid_from,valid_to,traded_from,traded_to,source
-lot_size,NIFTY,50,int,expiry,2023-01-01,2024-04-25,,,NSE circular NSE/FAOP/61415 2024-04-02
+lot_size,NIFTY,50,int,expiry,2023-01-01,2024-04-25,,,NSE circular NSE/FAOP/61415 2024-04-02; start date assumed
 lot_size,NIFTY,50,int,expiry,2024-04-26,2024-12-26,,2024-04-25,NSE circular NSE/FAOP/61415 2024-04-02
 lot_size,NIFTY,25,int,expiry,2024-04-26,2024-12-26,2024-04-26,,NSE circular NSE/FAOP/61415 2024-04-02
 lot_size,NIFTY,75,int,expiry,2024-12-27,2025-01-29,,,NSE circular NSE/FAOP/64625 2024-10-18

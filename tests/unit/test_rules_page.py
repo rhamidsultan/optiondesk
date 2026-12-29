@@ -58,15 +58,17 @@ def test_today_in_full():
     assert "expires this day" in p.html.split("Next expiries")[1].split("</tr>")[1]
     assert "moved from Tue 26 Jan, Republic Day" in p.text
     assert p.rows() == {
-        "NIFTY options": "09:15–15:40", "NIFTY index": "09:15–15:15",
-        "Closing auction": "15:15–15:35 The index stands still from 15:15.",
+        "NIFTY options": "09:15–15:45 Contracts expiring this day stop at 15:30.", "NIFTY index": "09:15–15:30",
+        "Closing auction": "15:30–15:40 The index stands still from 15:30.",
         "Zerodha closes intraday at": "15:26",
         "Strike step": "50 points Weekly and monthly, near the price",
         "Most in one order": "1,800 units 27 lots of 65, which is 1,755 units",
         # each part rounds to a paisa per order, as F-05 says: 20 + 9.75 + 2.31 + 0.01 + 4.02
         "Sell": "₹36.09", "Buy": "₹26.54", "Sell and buy back": "₹62.63",
+        "A straddle, sold and bought back": "₹125.26",
         "Brokerage": "₹20 an order", "Held to expiry": "₹20 brokerage", "STT when you sell": "0.15% of the premium",
-        "STT when exercised": "0.15% of its value then", "NSE charge": "0.03553% of the premium",
+        "STT when exercised": "0.15% of its value at expiry The holder pays it, not the seller.",
+        "NSE charge": "0.03553% of the premium With its investor fund.",
         "SEBI fee": "₹10 a crore", "Stamp duty when you buy": "0.003% of the premium",
         "GST": "18% of brokerage, NSE and SEBI charges"}
 
@@ -99,8 +101,20 @@ def test_hours_around_3_august_and_an_unknown_square_off():
     assert "Closing auction" not in before
     assert (after["NIFTY options"], after["NIFTY index"]) == ("09:15–15:40", "09:15–15:15")
     square = "Zerodha closes intraday at"
-    assert [Page(d).rows()[square] for d in ("2026-08-03", "2026-10-21", "2026-10-22")] == [
-        "Not known", "Not known", "15:26"]
+    assert [Page(d).rows()[square] for d in ("2026-07-31", "2026-08-03", "2026-10-22")] == [
+        "Not known", "15:26", "15:26"]
+
+
+def test_hours_around_7_december_and_on_an_expiry_day():
+    def hours(day):
+        r = Page(day).rows()
+        return r["NIFTY options"], r["NIFTY index"], r["Closing auction"].split()[0]
+
+    assert hours("2026-12-04") == ("09:15–15:40", "09:15–15:15", "15:15–15:35")
+    assert hours("2026-12-07") == ("09:15–15:45", "09:15–15:30", "15:30–15:40")
+    assert hours("2026-12-01")[0] == "09:15–15:40 Contracts expiring this day stop at 15:40."
+    assert hours("2027-01-25")[0] == "09:15–15:45 Contracts expiring this day stop at 15:30."
+    assert hours("2027-01-27")[0] == "09:15–15:45"
 
 
 @tc("TC-F-19-6")
@@ -184,7 +198,8 @@ def test_one_missing_row_leaves_a_gap_and_no_guess(tmp_path, monkeypatch):
         return {k: v for k, v in p.rows().items() if v != full[k]}
 
     p = without("charges.csv", "stt_sell_pct,NFO,0.15")
-    assert changed(p) == dict.fromkeys(("STT when you sell", "Sell", "Sell and buy back"), "Not known")
+    assert changed(p) == dict.fromkeys(
+        ("STT when you sell", "Sell", "Sell and buy back", "A straddle, sold and bought back"), "Not known")
     assert changed(without("contracts.csv", "freeze_qty,NIFTY,1800,int,trade_date,2026-11-02")) == {
         "Most in one order": "Not known"}
     assert changed(without("contracts.csv", "atm_strike_step")) == {
@@ -196,24 +211,27 @@ def test_one_missing_row_leaves_a_gap_and_no_guess(tmp_path, monkeypatch):
 @tc("TC-F-19-12")
 def test_every_shown_value_has_its_source():
     s = Page().sources()
-    assert "NSE/FAOP/74467" in s["Hours, NIFTY options"] and "NSE/CMTR/75479" in s["Hours, NIFTY index"]
+    assert "NSE/FAOP/77356" in s["Hours, NIFTY options"] and "NSE/CMTR/77355" in s["Hours, NIFTY index"]
     assert "NSE/FAOP/70616" in s["Lot of 65"] and "NSE/FAOP/77189" in s["Most in one order"]
     assert "NSE/FAOP/68747" in s["Expiry day, weekly"] and "NSE/FA/73061" in s["NSE charge"]
     assert "NSE/FAOP/71777" in s["Holidays"] and "NSE/FAOP/78112" in Page("2027-01-04").sources()["Holidays"]
     assert {k for k, v in s.items() if "start date assumed" in v} == {
-        "Brokerage", "Brokerage at expiry", "SEBI fee", "Stamp duty", "GST", "Strike step"}
+        "Brokerage", "Held to expiry", "SEBI fee", "Stamp duty when you buy", "GST", "Strike step"}
+    first = Page("2023-01-05").sources()
+    assert {k for k, v in first.items() if "start date assumed" not in v} == {"Holidays", "Most in one order"}
     assert len(s) == 18 and all(s.values())
 
 
 @tc("TC-F-19-13")
 def test_age_of_the_rules_and_a_day_to_come():
-    assert rules_page.checked_on() >= TODAY
-    checked = rules_page.checked_on()
+    dates = rules_page.checked()
+    assert len(set(dates.values())) == 1, "give this test one date of its own when the groups differ"
+    checked = min(dates.values())
     for days, warns in ((0, False), (14, False), (15, True), (16, True)):
         p = Page(today=date.fromordinal(checked.toordinal() + days))
-        assert ("may be out of date" in p.text) is warns
-        assert "last checked on Tue 29 Dec 2026" in p.text
-        assert (f"{days} days ago" in p.text) is warns
+        assert ("May be out of date:" in p.text) is warns
+        assert f"last checked on {rules_page.day_text(checked)}" in p.text
+        assert p.text.count(f"checked {days} days ago") == (4 if warns else 0)
     for day, note in (("2026-12-28", False), ("2026-12-29", False), ("2026-12-30", True), ("2027-03-15", True)):
         assert ("NSE can still change" in Page(day).text) is note
 
@@ -234,9 +252,21 @@ def test_numbers_the_indian_way():
     assert rules_page.rupees(12345605) == "₹1,23,456.05"
 
 
-def test_the_checked_table_needs_one_row_per_index():
-    with pytest.raises(TableError, match="BANKNIFTY"):
-        rules_page.checked_on("BANKNIFTY")
+def test_each_group_of_rules_has_its_own_date(tmp_path, monkeypatch):
+    dates = dict.fromkeys(rules_page.GROUPS, TODAY) | {"hours": D("2026-12-14")}
+    monkeypatch.setattr(rules_page, "checked", lambda: dates)
+    p = Page()
+    assert "Last checked: " in p.text and "hours Mon 14 Dec 2026" in p.text and "charges Tue 29 Dec 2026" in p.text
+    assert "May be out of date: hours, checked 15 days ago. Ask Claude for a rules check" in p.text
+
+
+@pytest.mark.parametrize("rows", ["", "NIFTY,hours,2026-12-29,s\n", "SENSEX"])
+def test_a_group_without_a_date_stops_the_page(tmp_path, rows):
+    if rows == "SENSEX":
+        rows = "".join(f"SENSEX,{g},2026-12-29,s\n" for g in rules_page.GROUPS)
+    (tmp_path / "c.csv").write_text("index,rules,checked_on,source\n" + rows)
+    with pytest.raises(TableError, match="NIFTY needs one row each"):
+        rules_page.checked(tmp_path / "c.csv")
 
 
 # ---- through the app

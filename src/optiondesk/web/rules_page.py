@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, time
 from decimal import Decimal
+from pathlib import Path
 
 from optiondesk import calendar as trading_calendar
 from optiondesk import rules
@@ -21,7 +22,8 @@ from optiondesk.rules import Rule, RuleMissing, Rules
 
 INDEX, EXCHANGE, SEGMENT, BROKER = "NIFTY", "NSE", "NFO", "zerodha"
 SHOWN = 6  # expiries
-CHECK_AFTER = 14  # days the tables may go unchecked before the page warns
+GROUPS = {"hours", "holidays and expiry days", "lot size and order limit", "charges"}
+CHECK_AFTER = 14  # days a group may go unchecked before the page warns
 UNKNOWN = '<span class="unknown">Not known</span>'
 SPECIAL = {"budget": "Budget day, usual hours", "muhurat": "Muhurat session only", "other": "Special session"}
 
@@ -54,13 +56,13 @@ def _known[T](ask: Callable[[], T]) -> T | None:
         return None
 
 
-def checked_on(index: str = INDEX) -> date:
-    rows = [r for r in load_table(DATA / "checked.csv", ["checked_on"]) if r["index"] == index]
-    if len(rows) != 1:
-        raise TableError(f"checked.csv: {index} must be there once")
-    day = rows[0]["checked_on"]
-    assert isinstance(day, date)
-    return day
+def checked(path: Path = DATA / "checked.csv", index: str = INDEX) -> dict[str, date]:
+    """When each group of rules was last compared with its source. Move a date only after really checking that group."""
+    rows = [r for r in load_table(path, ["checked_on"]) if r["index"] == index]
+    out = {str(r["rules"]): r["checked_on"] for r in rows}
+    if set(out) != GROUPS or len(out) != len(rows):
+        raise TableError(f"checked.csv: {index} needs one row each for {', '.join(sorted(GROUPS))}")
+    return out
 
 
 @dataclass
@@ -93,14 +95,18 @@ class Sheet:
         then = f"Next trading day: {day_text(after)}." if after else "The next trading day is not known yet."
         return f'<p class="status closed"><strong>NSE is closed: {why}.</strong> {then}</p>'
 
-    def hours(self) -> str:
+    def hours(self, expiring: bool) -> str:
         day, days = self.day, self.days
         if not days.is_trading(EXCHANGE, day):
             return ""
         rows = []
         for segment, label in (("FO", "NIFTY options"), ("CM", "NIFTY index")):
             session = _known(lambda s=segment: days.session(EXCHANGE, s, day))  # type: ignore[misc]
-            rows.append((label, _windows(session) if session else None))
+            text = _windows(session) if session else None
+            if session and segment == "FO" and expiring:
+                stop = _clock(session.close_expiring) if session.close_expiring else UNKNOWN
+                text = f"{text}<br><small>Contracts expiring this day stop at {stop}.</small>"
+            rows.append((label, text))
             if session:
                 self.sources[f"Hours, {label}"] = days.session_source(EXCHANGE, segment, day)
             if session and session.auction:
@@ -109,7 +115,7 @@ class Sheet:
         square = _known(lambda: days.square_off(BROKER, "FO", day))
         rows.append(("Zerodha closes intraday at", _clock(square.value) if square else None))
         if square:
-            self.sources["Zerodha's closing time"] = square.source
+            self.sources["Zerodha closes intraday at"] = square.source
         return _section("Hours, India time", rows)
 
     # --- contracts
@@ -175,17 +181,19 @@ class Sheet:
         def pct(value: Decimal | None, of: str) -> str | None:
             return None if value is None else f"{percent(value)} {of}"
 
-        exchange, fund = rate("exchange_pct", "NSE charge"), rate("ipft_pct", "NSE investor fund")
-        order, expiry = rate("brokerage_order_rs", "Brokerage"), rate("brokerage_expiry_rs", "Brokerage at expiry")
+        exchange, fund = rate("exchange_pct", "NSE charge"), rate("ipft_pct", "NSE charge, investor fund part")
+        order, expiry = rate("brokerage_order_rs", "Brokerage"), rate("brokerage_expiry_rs", "Held to expiry")
         sebi = rate("sebi_pct", "SEBI fee")
+        exercised = "of its value at expiry<br><small>The holder pays it, not the seller.</small>"
         rows = [
             ("Brokerage", None if order is None else f"₹{order} an order"),
             ("Held to expiry", None if expiry is None else f"₹{expiry} brokerage"),
             ("STT when you sell", pct(rate("stt_sell_pct", "STT when you sell"), "of the premium")),
-            ("STT when exercised", pct(rate("stt_exercise_pct", "STT when exercised"), "of its value then")),
-            ("NSE charge", pct(None if exchange is None or fund is None else exchange + fund, "of the premium")),
+            ("STT when exercised", pct(rate("stt_exercise_pct", "STT when exercised"), exercised)),
+            ("NSE charge", pct(None if exchange is None or fund is None else exchange + fund,
+                               "of the premium<br><small>With its investor fund.</small>")),
             ("SEBI fee", None if sebi is None else f"₹{(sebi * 100_000).normalize():f} a crore"),
-            ("Stamp duty when you buy", pct(rate("stamp_buy_pct", "Stamp duty"), "of the premium")),
+            ("Stamp duty when you buy", pct(rate("stamp_buy_pct", "Stamp duty when you buy"), "of the premium")),
             ("GST", pct(rate("gst_pct", "GST"), "of brokerage, NSE and SEBI charges")),
         ]
         return self._example(lot) + _section("Charge rates at Zerodha", rows)
@@ -199,9 +207,12 @@ class Sheet:
 
         sell, buy = cost("sell"), cost("buy")
         both = None if sell is None or buy is None else sell + buy
-        return _section(f"Cost of one lot{f' ({lot})' if lot else ''} at ₹100", [
-            (label, None if paise is None else rupees(paise))
-            for label, paise in (("Sell", sell), ("Buy", buy), ("Sell and buy back", both))])
+        rows = [(label, None if paise is None else rupees(paise)) for label, paise in (
+            ("Sell", sell), ("Buy", buy), ("Sell and buy back", both),
+            ("A straddle, sold and bought back", None if both is None else 2 * both))]
+        return (_section(f"Charges on one lot{f' ({lot})' if lot else ''} at ₹100", rows)
+                + '<p class="small under">Not yet compared with a contract note. A note rounds STT and stamp duty '
+                  "to whole rupees.</p>")
 
     def source_list(self) -> str:
         rows = "".join(f"<dt>{_e(k)}</dt><dd>{_e(v)}</dd>" for k, v in self.sources.items())
@@ -247,18 +258,23 @@ def _picker(day: date, today: date, days: Calendar) -> str:
     steps += "" if day == today else '<a href="/rules">Today</a>'
     steps += (_link(after, f"{day_text(after, year=False)} ›", aria_label=f"Next trading day, {day_text(after)}")
               if after else "<span></span>")
-    return (f'<form id="pick" class="pick"><label for="day">Day</label><input id="day" type="date" required '
+    return (f'<form id="pick" class="pick" novalidate><label for="day">Day</label><input id="day" type="date" required '
             f'value="{day}" min="{first}" max="{last}"><button type="submit">Show</button></form>'
             f'<p id="message" role="alert"></p><nav class="steps" aria-label="Trading days">{steps}</nav>')
 
 
 def _age(day: date, today: date) -> str:
-    checked = checked_on()
-    old = (today - checked).days
-    text = f'<p class="small">Rules last checked on {day_text(checked)}.</p>'
-    if old > CHECK_AFTER:
-        text = (f'<p class="warn"><strong>These rules may be out of date.</strong> They were last checked on '
-                f"{day_text(checked)}, {old} days ago.</p>")
+    dates = checked()
+    if len(set(dates.values())) == 1:
+        text = f'<p class="small">Rules last checked on {day_text(min(dates.values()))}.</p>'
+    else:
+        each = ", ".join(f"{_e(group)} {day_text(d)}" for group, d in dates.items())
+        text = f'<p class="small">Last checked: {each}.</p>'
+    old = [f"{_e(group)}, checked {(today - d).days} days ago" for group, d in dates.items()
+           if (today - d).days > CHECK_AFTER]
+    if old:
+        text += (f'<p class="warn"><strong>May be out of date:</strong> {"; ".join(old)}. Ask Claude for a rules '
+                 "check; the date moves with the next version.</p>")
     if day > today:
         text += '<p class="small">This day is still to come: NSE can still change its rules.</p>'
     return text
@@ -280,8 +296,10 @@ def body(asked: str | None, today: date) -> tuple[int, str]:
                      f"{day_text(first)} to {day_text(last)}.</p>")
     sheet = Sheet(day, table, days)
     found, _ = sheet.next_expiries()
-    status, hours, contracts = sheet.status(), sheet.hours(), sheet.contracts(found, last)
+    expiring = any(e.date == day for e in found or [])
+    status, hours, contracts = sheet.status(), sheet.hours(expiring), sheet.contracts(found, last)
     lot = sheet.lot(found[0].date) if found else None
     parts = [title, status, _age(day, today), hours, contracts, sheet.orders(lot), sheet.costs(lot),
+             '<p class="small under">Not on this page yet: order types, price steps, circuit limits, event days.</p>',
              sheet.source_list()]
     return 200, "".join(parts)
