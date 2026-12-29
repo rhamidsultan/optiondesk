@@ -1,0 +1,20 @@
+name,key,value,type,basis,valid_from,valid_to,traded_from,traded_to,source
+brokerage_order_rs,NFO,20,decimal,trade_date,2023-01-01,,,,Zerodha charges page read 2026-12-27; start date assumed
+brokerage_expiry_rs,NFO,20,decimal,trade_date,2023-01-01,,,,Zerodha charges page read 2026-12-27; start date assumed
+stt_sell_pct,NFO,0.05,decimal,trade_date,2023-01-01,2023-03-31,,,Zerodha bulletin 347967 2023-04-01
+stt_sell_pct,NFO,0.0625,decimal,trade_date,2023-04-01,2024-09-30,,,Zerodha bulletin 347967 2023-04-01
+stt_sell_pct,NFO,0.1,decimal,trade_date,2024-10-01,2026-03-31,,,Velocex STT table read 2026-12-27 https://www.velocex.si/blog/fno-charges-explained/
+stt_sell_pct,NFO,0.15,decimal,trade_date,2026-04-01,,,,Zerodha charges page read 2026-12-27
+stt_exercise_pct,NFO,0.125,decimal,trade_date,2023-01-01,2026-03-31,,,Velocex STT table read 2026-12-27 https://www.velocex.si/blog/fno-charges-explained/
+stt_exercise_pct,NFO,0.15,decimal,trade_date,2026-04-01,,,,Zerodha charges page read 2026-12-27
+exchange_pct,NFO,0.053,decimal,trade_date,2023-01-01,2023-03-31,,,Zerodha bulletin 347967 2023-04-01
+exchange_pct,NFO,0.05,decimal,trade_date,2023-04-01,2024-03-31,,,Zerodha bulletin 347967 2023-04-01
+exchange_pct,NFO,0.0495,decimal,trade_date,2024-04-01,2024-09-30,,,Zerodha bulletin 373933 2024-04-01
+exchange_pct,NFO,0.03503,decimal,trade_date,2024-10-01,2026-02-28,,,NSE circular NSE/FA/73061 2026-02-27
+exchange_pct,NFO,0.0355299,decimal,trade_date,2026-03-01,,,,NSE circular NSE/FA/73061 2026-02-27
+ipft_pct,NFO,0.0000001,decimal,trade_date,2023-01-01,2023-03-31,,,NSE circular NSE/FA/56129 2023-03-24
+ipft_pct,NFO,0.0005,decimal,trade_date,2023-04-01,2026-02-28,,,NSE circular NSE/FA/56129 2023-03-24
+ipft_pct,NFO,0.0000001,decimal,trade_date,2026-03-01,,,,NSE circular NSE/FA/73061 2026-02-27
+sebi_pct,NFO,0.0001,decimal,trade_date,2023-01-01,,,,Zerodha charges page read 2026-12-27; start date assumed
+stamp_buy_pct,NFO,0.003,decimal,trade_date,2023-01-01,,,,Zerodha charges page read 2026-12-27; start date assumed
+gst_pct,NFO,18,decimal,trade_date,2023-01-01,,,,Zerodha charges page read 2026-12-27; start date assumed
