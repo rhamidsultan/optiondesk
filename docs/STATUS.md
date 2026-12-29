@@ -18,6 +18,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   the owner's prices, 547 days from 15 Oct 2024 to 29 Dec 2026: 509 complete, 34 thin, 3 missing (22, 23 and 26 Oct 2026, between
   TrueData's end and the first recording), 1 whose hours are not known (Muhurat, 8 Nov 2026). 30 of the thin days only lack prices
   after 15:30, where the recorder stops and Zerodha's candles were not on the Mac; the others are short outages of TrueData.
+  **To repeat:** this run was made before the last checks were added (spikes, prices that do not fit the other strikes, a hole at
+  the money), so a few of the 509 may turn out thin.
 - F-11 (#12): the **Price history** page (`/data`) shows each day as complete, thin or missing, a month at a time, and one day in
   words; `/api/data/coverage` gives the same as JSON. The Mac sends the raw files with `deploy/send-prices.command`, the server brings
   them in with `deploy/prices.sh import` (in the image of the running version, without network); the app can only read them. Not

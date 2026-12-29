@@ -12,6 +12,15 @@ One file holds one source's bars of one day (and, for options, of one expiry):
 so reading a few days opens only those days' files. A bar is named by its START, and its prices are known only at its
 end: `known_at`. Times are instants and are handed out in India time; a time without a zone is refused. Two sources can
 hold the same minute: both are kept, and a reader gets the bar of the first source in `settings.toml` that has it.
+
+Whoever trades on these bars must know (functional-reviewer, 29 Dec 2026):
+- `read` gives everything that is stored: also minutes before the opening and in the closing auction, and prices that
+  the quality check (`dq/`) found wrong. Ask `coverage` whether a day can be used.
+- A bar with volume 0 repeats an old price; nothing was traded. An empty volume means that it is not known.
+- Without `as_of` a bar must not be used before its `known_at`.
+- Highs and lows differ from source to source: Zerodha's reach further than TrueData's, so years with only TrueData can
+  miss a stop. A minute that the 1-second recording did not cover is not there at all, often 09:15, so the first stored
+  bar is not always the opening price.
 """
 from __future__ import annotations
 

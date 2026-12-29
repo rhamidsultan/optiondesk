@@ -19,5 +19,9 @@ As the straddle trader, I want the VIX band, VIX jump, opening gap and event-day
 - AC2 Given the VIX-jump and gap checks need the previous trading day's NIFTY and VIX closes, When a backtest starts, Then that day (from F-03) is read as warm-up, neither traded nor counted; with no previous close the day is skipped with "no previous close".
 - AC3 Given the filter's daily history, When a session restarts, Then the history is restored with the session's state.
 
+## Notes
+The first stored bar of a day is not always the opening: the 1-second recordings often lack 09:15. Without a bar that starts at the
+opening the gap is not known, and the day is skipped with "no opening price" (functional-reviewer, 29 Dec 2026).
+
 ## Test cases
 Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
