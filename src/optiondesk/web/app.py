@@ -11,6 +11,7 @@ import os
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
 from optiondesk.backtest.worker import Helper
 from optiondesk.build import build_info
+from optiondesk.paper.admin import FeedKey
+from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken
 from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
@@ -39,7 +42,8 @@ MAX_BODY = 32_768
 
 CHECKS = frozenset({"/health", "/version"})  # for the server's own checks: no HTTPS, no sign-in, no data
 OPEN = CHECKS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
-                 "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol"}
+                 "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol",
+                 "/api/feed"}  # the last one asks for a key of its own (P-01, #88)
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -86,6 +90,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             await run_in_threadpool(auth.store.create_schema)
             await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
             await run_in_threadpool(Sessions(auth.settings.database_url).create_schema)
+            await run_in_threadpool(FeedKey(auth.settings.database_url).create_schema)
         helpers = [Helper(auth.settings.database_url, prices, [sys.executable, "-m", module])
                    for module in ("optiondesk.backtest.worker", "optiondesk.paper.runner")] if auth and prices else []
         for helper in helpers:
@@ -161,7 +166,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         return app
     passkeys = auth
     runs = Runs(auth.settings.database_url, auth.store.now)
-    papers = Sessions(auth.settings.database_url)
+    papers, feed_key = Sessions(auth.settings.database_url), FeedKey(auth.settings.database_url)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -354,6 +359,38 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         except (Refused, PaperRefused) as e:
             return JSONResponse({"error": str(e)}, 400)
         return JSONResponse({"ok": True})
+
+    async def sender(request: Request) -> Intake:
+        """The server that hands in today's prices; it has a key of its own and no session (P-01, #88)."""
+        intake = Intake(Path(os.environ["OD_LIVE"])) if os.environ.get("OD_LIVE") else None
+        kind, _, key = request.headers.get("authorization", "").partition(" ")
+        if intake is None or kind != "Bearer" or not await run_in_threadpool(feed_key.opens, key):
+            log.warning("prices refused: no valid key, from %s", request.state.address)
+            raise HTTPException(401)
+        return intake
+
+    @app.get("/api/feed")
+    async def wanted_minute(request: Request) -> Response:
+        intake, now = await sender(request), auth.store.now()
+        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now))})
+
+    @app.post("/api/feed")
+    async def take_minute(request: Request) -> Response:
+        intake, now, raw = await sender(request), auth.store.now(), b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > MOST_SENT:
+                return JSONResponse({"error": "too large"}, 413)
+        try:
+            minute = datetime.strptime(request.query_params.get("minute", ""), "%Y-%m-%dT%H:%M")
+            await run_in_threadpool(intake.take, minute.replace(tzinfo=pages.INDIA), raw, now)
+        except ValueError as e:
+            log.warning("prices refused: %s", e if isinstance(e, NotTaken) else "no minute named")
+            return JSONResponse({"error": str(e) if isinstance(e, NotTaken) else "no minute named"}, 400)
+        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now))})
+
+    def wanted(minute: datetime | None) -> str:
+        return f"{minute:%Y-%m-%dT%H:%M}" if minute else ""
 
     @app.get("/api/data/coverage")
     def price_coverage(request: Request) -> Response:

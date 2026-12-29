@@ -525,4 +525,4 @@ def test_there_is_no_websocket_the_gate_would_not_see(w):
 def test_every_open_path_is_meant_to_be_open():
     assert CHECKS == {"/health", "/version"}
     assert OPEN - CHECKS == {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
-                             "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol"}
+                             "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol", "/api/feed"}

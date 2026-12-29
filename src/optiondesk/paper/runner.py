@@ -27,6 +27,7 @@ from optiondesk.backtest.engine import BEFORE, OPEN, Backtest, Day
 from optiondesk.backtest.session import Session as Strategy
 from optiondesk.backtest.session import Trade
 from optiondesk.paper.feed import Feed, FeedError, Live, Replay
+from optiondesk.paper.intake import Builder
 from optiondesk.paper.sessions import OpenLeg, PaperDay, Seen, Session, Sessions
 from optiondesk.prices import coverage
 from optiondesk.prices.store import INDIA, Store
@@ -151,15 +152,18 @@ def the_feed(environment: env.Environment, sessions: Sessions, root: Path, text:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
-    root = Path(os.environ["OD_PRICES"])
-    sessions, store = Sessions(os.environ["OD_DATABASE_URL"]), Store(root)
+    live = Path(os.environ["OD_LIVE"]) if os.environ.get("OD_LIVE") else None  # today's prices, handed in (P-01)
+    sessions, store = Sessions(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]), also=live)
     sessions.create_schema()
     parent = os.getppid()
     with sessions.only_runner() as mine:
         if not mine:
             return 0
-        feed, began = the_feed(env.current(), sessions, root, os.environ.get("OD_REPLAY"))
+        feed, began = the_feed(env.current(), sessions, live or store.root, os.environ.get("OD_REPLAY"))
+        builder = Builder(live) if live and feed.name == "live" else None
         while os.getppid() == parent:  # the app that started it is still there
+            if builder:
+                builder.build(feed.now())
             now, until = feed.now(), feed.until()
             sessions.look(Seen(feed.name, began, now, until, datetime.now(UTC)))
             if not look(sessions, store, feed):

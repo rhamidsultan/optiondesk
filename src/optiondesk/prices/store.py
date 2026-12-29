@@ -117,8 +117,9 @@ def quoted(path: Path) -> str:
 
 
 class Store:
-    def __init__(self, root: Path, order: Sequence[str] | None = None) -> None:
-        self.root = root
+    def __init__(self, root: Path, order: Sequence[str] | None = None, *, also: Path | None = None) -> None:
+        """`also` is a second store that is only read: today's prices beside the history (P-01, #88)."""
+        self.root, self.roots = root, (root, also) if also else (root,)
         self.order = tuple(order or settings.prices().source_order)
 
     @contextmanager
@@ -143,8 +144,9 @@ class Store:
 
     def days(self, segment: str, underlying: str) -> list[date]:
         """Every day with at least one file, in order."""
-        found = self.folder(segment, underlying).glob("[0-9]*/[0-9]*/????-??-??")
-        return sorted(date.fromisoformat(p.name) for p in found if any(p.glob("*.parquet")))
+        own = self.folder(segment, underlying)
+        found = (p for root in self.roots for p in (root / own.relative_to(self.root)).glob("[0-9]*/[0-9]*/????-??-??"))
+        return sorted({date.fromisoformat(p.name) for p in found if any(p.glob("*.parquet"))})
 
     def files(self, segment: str, underlying: str, first: date, last: date, *, expiry: date | None = None,
               sources: Sequence[str] | None = None) -> list[Path]:
@@ -152,10 +154,11 @@ class Store:
         wanted = self._sources(sources)
         out, day = [], first
         while day <= last:
-            folder = self.folder(segment, underlying, day)
+            own = self.folder(segment, underlying, day).relative_to(self.root)
             for source in wanted:
-                out += sorted(folder.glob(f"{expiry}.{source}.parquet" if expiry else
-                                          f"*.{source}.parquet" if segment == "options" else f"{source}.parquet"))
+                name = (f"{expiry}.{source}.parquet" if expiry else f"*.{source}.parquet" if segment == "options" else
+                        f"{source}.parquet")
+                out += [path for root in self.roots for path in sorted((root / own).glob(name))]
             day += timedelta(days=1)
         return out
 

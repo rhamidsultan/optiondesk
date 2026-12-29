@@ -222,7 +222,7 @@ def _header(path: Path) -> tuple[str, ...]:
         return tuple(next(csv.reader(f), []))
 
 
-def _load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
+def load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
     """The unit's bars as the table `bars` (COLUMNS, segment, underlying); a column its files lack stays empty."""
     con.execute(f"CREATE OR REPLACE TEMP TABLE bars ({COLUMNS}, segment VARCHAR, underlying VARCHAR)")
     con.execute('CREATE OR REPLACE TEMP TABLE names (filename VARCHAR, segment VARCHAR, underlying VARCHAR, '
@@ -421,7 +421,7 @@ def run(incoming: Path, store: Store, now: datetime, say: Say = print) -> set[da
         with unpacked(packed, store.root) as unit:
             with store.connect() as con:
                 try:
-                    _load(con, unit)
+                    load(con, unit)
                     note({d for (d,) in con.execute("SELECT DISTINCT CAST(start AS DATE) FROM bars").fetchall()})
                     written = []
                     for segment, underlying in unit.places:

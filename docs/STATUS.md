@@ -7,7 +7,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.
   Each day is worked out from the stored minutes with the backtest's engine, so a restart changes nothing, and after the day the
   backtest is compared with it. No order is placed anywhere.
-- **It has no live prices yet.** Which program brings them is Hamid's choice (`docs/DECISIONS.md`). Until then sessions wait.
+- P-01 (#88): the way for live prices is built and **not switched on** (Hamid's choice, `docs/DECISIONS.md`): `deploy/forward-prices.command`
+  on the Mac lets the Algo Lab server hand each finished minute of its recordings to staging, with a key of its own (`deploy/feed.sh`).
+  Bars are made with the importer's code and kept apart from the price history. Until it is switched on, sessions wait.
 
 ## Straddle backtest (30 Dec 2026)
 - B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of

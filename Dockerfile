@@ -27,7 +27,9 @@ LABEL org.opencontainers.image.source="https://github.com/rhamidsultan/optiondes
 COPY --from=build /dist/*.whl /tmp/
 RUN pip install --no-cache-dir /tmp/*.whl && rm -f /tmp/*.whl \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin optiondesk \
- && install -d -o root -g root -m 0755 /etc/optiondesk  # servers mount their root-owned env file here (S0-06)
+ && install -d -o root -g root -m 0755 /etc/optiondesk \
+ && install -d -o optiondesk -m 0700 /live
+# Servers mount their root-owned env file at /etc/optiondesk (S0-06), and a volume for today's prices at /live (P-01).
 USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \

@@ -328,6 +328,28 @@ jobs:
           app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
           if docker exec "$app" touch /prices/x 2>/dev/null; then echo "::error::the app can write prices"; exit 1; fi
 
+      - name: Another server may hand in today's prices, with its key only (P-01 AC1)
+        run: |
+          code() { curl -sk -o answer.txt -w '%{http_code}' --resolve "$WEB:443:127.0.0.1" -H "Authorization: Bearer $1" "https://$WEB/api/feed"; }
+          sudo deploy/feed.sh show | grep -q "No key"
+          [ "$(code nothing)" = 401 ]
+          key=$(sudo deploy/feed.sh new); echo "::add-mask::$key"
+          [ "$(code "$key")" = 200 ] && grep -q '"wanted":"20' answer.txt
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          docker exec "$app" sh -c 'touch /live/x && rm /live/x'
+          docker exec "$app" python -c "import os; assert os.environ['OD_LIVE'] == '/live'"
+          # the small program on the other server: a user of its own that reads the recordings and writes nowhere
+          sudo mkdir -p /srv/sec1; mkdir -p ~/.od-forward
+          cp deploy/forward/forward_prices.py ~/.od-forward/
+          printf '{"url": "https://%s", "key": "%s", "folder": "/srv/sec1"}' "$WEB" "$key" > ~/.od-forward/config.json
+          sudo bash -s install < deploy/forward/install.sh
+          [ ! -e ~/.od-forward ]  # the key stays only where the service reads it
+          [ "$(sudo stat -c '%U:%G:%a' /opt/optiondesk-forward/config.json)" = "root:optiondesk-forward:640" ]
+          systemctl is-active optiondesk-forward && systemctl show -p User --value optiondesk-forward | grep -qx optiondesk-forward
+          sudo bash -s remove < deploy/forward/install.sh
+          [ ! -e /opt/optiondesk-forward ] && ! id optiondesk-forward 2>/dev/null
+          sudo deploy/feed.sh remove && [ "$(code "$key")" = 401 ]
+
       - name: A version without sign-in is never public; passkeys and sessions survive going back and forth (AC8, AC9)
         run: |
           phone() { /tmp/phone/bin/python -m tests.server.client "$WEB" "$@"; }

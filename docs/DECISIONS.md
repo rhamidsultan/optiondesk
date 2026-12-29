@@ -9,7 +9,7 @@ Newest first. One line per choice the owner makes.
 - A day on which it starts after the entry time: nothing is sold, or an entry until the last entry time as in Algo Lab?
 - **Live prices for paper trading.** Only the live environment may log in to Zerodha, so staging needs another way:
   (a) the Algo Lab server passes on the prices it records anyway: a small program there reads its files and sends each minute to staging,
-  nothing in Algo Lab changes, no second login, nothing to pay (Claude's advice); (b) a paid data feed such as TrueData's; (c) an
+  nothing in Algo Lab changes, no second login, nothing to pay (Claude's advice; built, one double-click switches it on: #88); (b) a paid data feed such as TrueData's; (c) an
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
