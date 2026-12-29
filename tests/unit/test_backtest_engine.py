@@ -118,6 +118,7 @@ def test_the_command_line(tmp_path, capsys):
     assert main([*asked, "--out", str(out), "--spec", str(spec)]) == 0
     printed = capsys.readouterr().out
     assert "2026-01-21  left: no index price before the entry time" in printed and "1 of 2 days traded" in printed
+    assert "second calculation: 1 of 1 days agree" in printed
     assert "stops 1  re-entries 0" in printed and len(out.read_text().splitlines()) == 2
     spec.write_text("{}")
     assert main([*asked, "--spec", str(spec)]) == 1 and "Stopped" in capsys.readouterr().err

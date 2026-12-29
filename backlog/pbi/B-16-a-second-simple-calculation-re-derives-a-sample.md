@@ -20,4 +20,11 @@ As the straddle researcher, I want an independent re-computation of a sample of 
 - AC3 Given a published result, When it is shown, Then it states the check's outcome ("20 of 20 re-derived").
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
+Prices are drawn at random on the price step: jumps, still minutes, holes, minutes without a trade.
+- TC-B-16-1 (AC1, unit) 60 wild days under ten different settings: both calculations make the same trades; the sample is the same
+  every time.
+- TC-B-16-2 (AC2, unit) A wrong price of ₹1 and a wrong strike are found, with the day, the leg and both results.
+
+## Decided when built (29 Dec 2026)
+- `optiondesk.backtest.recheck` walks one price step at a time and shares only hours, charges and price step with the engine.
+- AC3, showing the outcome beside a result, comes with the results page (B-14, B-15).

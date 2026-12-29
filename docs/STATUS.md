@@ -16,6 +16,8 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   charges and slippage in whole paise. Closing by hand, resuming and restoring a session come with paper trading.
 - B-04 (#27): `python -m optiondesk.backtest <store> --from 2026-01-01 --to 2026-12-29` runs the straddle on stored prices, minute by
   minute, with the lots, expiries, hours and charges of each day. About 0.1 s a day.
+- B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
+  on wild made-up days under ten settings. Not run on the real prices yet.
 
 ## Price history (29 Dec 2026)
 - F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
