@@ -2,7 +2,8 @@
 
     from optiondesk import calendar
     calendar.is_trading("NSE", d)
-    calendar.session("NSE", "FO", d).windows      # ((09:15, 15:40),); two windows on a split session
+    calendar.session("NSE", "FO", d).windows      # ((09:15, 15:45),) today; two windows on a split session
+    calendar.contract_close("NSE", expiry, d)     # when an index contract stops that day: earlier on its expiry day
 
 A year without a holiday list, or a session whose times are not in the tables, raises RuleMissing: "not known" is never
 taken for "open". CM times are those of the stocks in NIFTY (all have F&O): from 3 Aug 2026 they stop before the
@@ -206,6 +207,18 @@ class Calendar:
         return Session("regular", ((at("session_open"), at("session_close")),), times[0], auction,
                        auction[0] if auction else None, expiring)
 
+    def contract_close(self, exchange: str, expiry: date, day: date) -> time:
+        """When the index contract expiring on `expiry` stops trading on `day`. Anything that prices, fills or records a
+        contract asks this, not the F&O close: since 7 Dec 2026 a contract stops 15 minutes earlier on its last day."""
+        if day > expiry:
+            raise ValueError(f"on {day} the contract expiring {expiry} no longer exists")
+        session = self.session(exchange, "FO", day)
+        if day < expiry or session.kind != "regular":
+            return session.close
+        if session.close_expiring is None:
+            raise RuleMissing("session_close_expiring", f"{exchange}|FO", day)
+        return session.close_expiring
+
     def previous_trading_day(self, exchange: str, day: date) -> date:
         """The last trading day before `day`."""
         day -= timedelta(days=1)
@@ -247,6 +260,10 @@ def is_holiday(exchange: str, day: date) -> bool:
 
 def session(exchange: str, segment: str, day: date) -> Session:
     return current().session(exchange, segment, day)
+
+
+def contract_close(exchange: str, expiry: date, day: date) -> time:
+    return current().contract_close(exchange, expiry, day)
 
 
 def previous_trading_day(exchange: str, day: date) -> date:
