@@ -31,6 +31,12 @@ KINDS = (*OPEN_KINDS, "mock")
 Window = tuple[time, time]
 
 
+@dataclass(frozen=True)
+class Holiday:
+    name: str
+    source: str
+
+
 class NotTradingDay(ValueError):
     """The market is closed that day, so there is no session to describe."""
 
@@ -63,14 +69,14 @@ def _table(path: Path, columns: tuple[str, ...], dates: tuple[str, ...]) -> list
 class Calendar:
     def __init__(self, folder: Path, times: Callable[[], Rules]) -> None:
         self._times = times
-        self._years: set[tuple[str, int]] = set()
+        self._years: dict[tuple[str, int], str] = {}  # -> source
         for r in _table(folder / "years.csv", ("exchange", "year", "first_day", "last_day", "source"),
                         ("first_day", "last_day")):
             year = r["first_day"].year
             if (r["first_day"], r["last_day"]) != (date(year, 1, 1), date(year, 12, 31)) or r["year"] != str(year):
                 raise TableError(f"years.csv: {r['exchange']} {r['year']}: a holiday list covers one whole year")
-            self._years.add((r["exchange"], year))
-        self._holidays: set[tuple[str, date]] = set()
+            self._years[r["exchange"], year] = r["source"]
+        self._holidays: dict[tuple[str, date], Holiday] = {}
         for r in _table(folder / "holidays.csv", ("exchange", "date", "name", "source"), ("date",)):
             day = (r["exchange"], r["date"])
             self._known(*day, "holidays.csv")
@@ -78,12 +84,13 @@ class Calendar:
                 raise TableError(f"holidays.csv: {day[0]} {day[1]} is there twice")
             if day[1].weekday() >= 5:
                 raise TableError(f"holidays.csv: {day[0]} {day[1]} is a weekend day, closed anyway")
-            self._holidays.add(day)
-        for exchange, year in sorted(self._years - {(e, d.year) for e, d in self._holidays}):
+            self._holidays[day] = Holiday(r["name"], r["source"])
+        for exchange, year in sorted(set(self._years) - {(e, d.year) for e, d in self._holidays}):
             raise TableError(f"holidays.csv: {exchange} {year} is in years.csv but has no holidays")  # all days open?
         self._kind: dict[tuple[str, date], str] = {}
         self._windows: dict[tuple[str, date, str], list[Window]] = defaultdict(list)
         self._pre_open: dict[tuple[str, date, str], time] = {}
+        self._special_source: dict[tuple[str, date, str], str] = {}
         for r in _table(folder / "special_sessions.csv",
                         ("exchange", "date", "kind", "segment", "pre_open", "open", "close", "source"), ("date",)):
             self._special(r)
@@ -117,6 +124,7 @@ class Calendar:
                 raise TableError(f"{where}: the pre-open belongs before the first session of the day")
             self._pre_open[exchange, day, segment] = pre_open
         windows.append((start, end))
+        self._special_source[exchange, day, segment] = r["source"]
 
     def is_trading(self, exchange: str, day: date) -> bool:
         if isinstance(day, datetime) or not isinstance(day, date):
@@ -132,6 +140,28 @@ class Calendar:
         """On the holiday list, even if a Muhurat session is held: an expiry due that day moves (F-04)."""
         self.is_trading(exchange, day)  # refuses a day it cannot know about
         return (exchange, day) in self._holidays
+
+    def holiday(self, exchange: str, day: date) -> Holiday | None:
+        self.is_trading(exchange, day)
+        return self._holidays.get((exchange, day))
+
+    def covered(self, exchange: str) -> tuple[date, date]:
+        """The first and last day with a holiday list; the years between them must all be there."""
+        years = sorted(y for e, y in self._years if e == exchange)
+        if not years or years[-1] - years[0] != len(years) - 1:
+            raise TableError(f"years.csv: the years of {exchange} are missing or have a gap")
+        return date(years[0], 1, 1), date(years[-1], 12, 31)
+
+    def list_source(self, exchange: str, day: date) -> str:
+        """Where the holiday list of that year comes from."""
+        self.is_trading(exchange, day)
+        return self._years[exchange, day.year]
+
+    def session_source(self, exchange: str, segment: str, day: date) -> str:
+        """Where the times of `session` come from."""
+        self.session(exchange, segment, day)
+        special = self._special_source.get((exchange, day, segment))
+        return special or self._times().row("session_close", f"{exchange}|{segment}", on=day).source
 
     def is_muhurat(self, exchange: str, day: date) -> bool:
         """An hour of Diwali trading, on a holiday or a weekend; no contract expires in it."""
@@ -194,6 +224,13 @@ class Calendar:
         day -= timedelta(days=1)
         while not self.is_trading(exchange, day):
             day -= timedelta(days=1)
+        return day
+
+    def next_trading_day(self, exchange: str, day: date) -> date:
+        """The first trading day after `day`."""
+        day += timedelta(days=1)
+        while not self.is_trading(exchange, day):
+            day += timedelta(days=1)
         return day
 
     def square_off(self, broker: str, segment: str, day: date, exchange: str = "NSE") -> rules.Rule:

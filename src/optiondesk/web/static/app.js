@@ -1,5 +1,5 @@
 "use strict";
-// Passkey sign-in (PBI B-19). Binary fields travel as base64url text.
+// Passkey sign-in (PBI B-19) and the day picker of the rules page (F-19). Binary fields travel as base64url text.
 const page = document.body.dataset.page;
 const message = document.getElementById("message");
 const say = (text, waiting = false) => { message.textContent = text; message.classList.toggle("wait", waiting); };
@@ -78,8 +78,22 @@ if (page === "sign-in") {
   onTap("sign-in", signIn, "Signing in…");
 }
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
-if (page === "home") {
-  onTap("sign-out", signOut, "Signing out…");
+if (page === "home") onTap("sign-out", signOut, "Signing out…");
+if (page === "rules") {
+  const day = document.getElementById("day");
+  window.addEventListener("pageshow", () => { day.value = day.defaultValue; say(""); });  // after "back" too
+  document.getElementById("pick").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!day.value) { say("Choose a day first."); return; }
+    say("Loading…", true);
+    location.assign("/rules?date=" + encodeURIComponent(day.value));
+  });
+  day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
+  document.querySelectorAll(".steps a").forEach((a) => a.addEventListener("click", (e) => {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey)) say("Loading…", true);  // those open it elsewhere
+  }));
+}
+if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between
   const check = () => { if (Date.now() / 1000 >= Number(document.body.dataset.expires)) location.replace("/signin#ended"); };
   setInterval(check, 15000);

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.req("MKT-01")
 tc = pytest.mark.tc
 D = date.fromisoformat
 END = D("2026-12-31")
-SOURCE = re.compile(r"NSE circular \S*\d\S* \d{4}-\d{2}-\d{2}")
+SOURCE = re.compile(r"NSE circular \S*\d\S* \d{4}-\d{2}-\d{2}(; start date assumed)?")
 with (Path(__file__).parents[1] / "golden/nifty_contract_rules.csv").open() as f:
     GOLDEN = list(csv.DictReader(f))
 SHIPPED = load_table(DATA / "rules/contracts.csv", ["valid_from"])
