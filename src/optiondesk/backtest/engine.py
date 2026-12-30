@@ -210,7 +210,7 @@ class Backtest:
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
         legs = {right: self._bars(Instrument("options", name, expiry, strike, right), day, now) for right in RIGHTS}
-        wrong = _wrong(checked, f"{name} {expiry}", strike) if checked else ""
+        wrong = _wrong(checked, f"{name} {expiry}", strike, spec.exit_time) if checked else ""
         if wrong:
             return left(wrong, strike=strike, **seen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
@@ -227,6 +227,10 @@ class Backtest:
         if now is None and session.unseen > self.fills.most_unseen_minutes:
             return left(f"no price of an option it had sold for {session.unseen} minutes", strike=strike,
                         unseen=session.unseen, **seen)
+        if checked and session.trades:  # a position that waited for a price is closed after the exit time
+            wrong = _wrong(checked, f"{name} {expiry}", strike, session.trades[-1].at.time())
+            if wrong:
+                return left(wrong, strike=strike, **seen)
         used = Counter(bars[m].source for bars in legs.values() for m in known if m in bars)
         cycle = session.cycle
         state = (TRADED if session.over else OPEN) if cycle else LEFT if session.over else BEFORE
@@ -295,12 +299,14 @@ def _why(checked: coverage.Day) -> str:
     return known.get(checked.reasons[0], f"missing: {', '.join(coverage.in_words(checked))}")
 
 
-def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
-    """What the quality check found wrong with the index or with these two options; other strikes do not matter."""
+def _wrong(checked: coverage.Day, contract: str, strike: int, until: time) -> str:
+    """What the quality check found wrong with the index or with these two options; other strikes do not matter, nor
+    does what is first seen after `until`, when nothing is held any more (#211)."""
     for issue in (checked.report or {}).get("issues", []):
         name = issue["instrument"]
         ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
         if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
+                and time.fromisoformat(issue["example"][11:]) <= until
                 and not name.startswith("INDIAVIX") and " futures" not in name):
             what = ("the call and the put do" if name.endswith("CE and PE") else "the call does" if name.endswith("CE")
                     else "the put does" if name.endswith("PE") else "an option price does" if "options" in name

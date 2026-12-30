@@ -21,9 +21,9 @@ def calm(store: Store, day: date, expiry: date, but: str = "TRUE", **how) -> Non
     report(store, day, expiry=expiry, **how)
 
 
-def fault(instrument: str, kind: str = "spike", label: str = "fault") -> dict:
+def fault(instrument: str, kind: str = "spike", label: str = "fault", clock: str = "11:00") -> dict:
     return {"date": str(DAY), "instrument": instrument, "kind": kind, "label": label, "count": 1,
-            "example": f"{DAY} 11:00"}
+            "example": f"{DAY} {clock}"}
 
 
 @tc("TC-B-09-1")
@@ -80,6 +80,23 @@ def test_a_thin_day_is_used_unless_its_own_prices_are_wrong(tmp_path, issues, re
     calm(store, DAY, EXPIRY, options=9_000, issues=issues)  # 92.3% of the options: thin
     day = Backtest(store, any_day()).day(DAY)
     assert (day.state, day.reason) == ("left" if reason else "traded", reason)
+
+
+@tc("TC-211-3")
+@pytest.mark.parametrize("clock, how, but, reason", [
+    ("15:15", {}, "TRUE", "the index does not look right at 15:15"),  # it is closed in that minute
+    ("15:16", {}, "TRUE", ""),
+    ("15:16", {}, "clock NOT IN ('15:15', '15:16')", "the index does not look right at 15:16"),  # closed at 15:17
+    ("15:18", {}, "clock NOT IN ('15:15', '15:16')", ""),
+    ("14:31", {"exit_time": time(14, 30)}, "TRUE", ""),
+    ("15:14", {}, "TRUE", "the index does not look right at 15:14"),
+])
+def test_what_is_wrong_after_the_exit_does_not_cost_the_day(tmp_path, clock, how, but, reason):
+    store = Store(tmp_path)
+    calm(store, DAY, EXPIRY, but, issues=[fault("NIFTY index", "flat", clock=clock)])
+    day = Backtest(store, any_day(**how)).day(DAY)
+    assert (day.state, day.reason) == ("left" if reason else "traded", reason)
+    assert bool(day.trades) != bool(reason)
 
 
 @tc("TC-B-09-7")

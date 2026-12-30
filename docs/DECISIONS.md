@@ -13,6 +13,8 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2026-12-30 — Busy expiry days count again (Hamid: "yes" to #211): a recorded volume below zero is read as the number the
+  exchange sent, and what looks wrong only after the exit time no longer costs a day in the backtest.
 - 2026-12-29 — Price history (function 3, #8-#12) goes ahead, NIFTY only (Hamid: "Proceed"). He opened his stored prices on
   the Mac for reading, to build and check it; they stay there and on his own servers, never in this repo.
 - 2026-12-29 — Claude goes on through the next functions without waiting for a yes on each (Hamid: "cover as much as possible

@@ -155,6 +155,9 @@ def check(minute: datetime, body: bytes) -> None:
         except ValueError as e:
             raise NotTaken("something that is not a number") from e
         prices = numbers[:4]
+        volume = numbers[4]
+        if volume is not None and -importer.WRAP / 2 <= volume < 0:
+            numbers[4] = volume + importer.WRAP  # the recorder's sign, past 2,147,483,647: the importer reads it so too
         if any(n is not None and not (math.isfinite(n) and 0 <= n < 1e12) for n in numbers) or None in prices:
             raise NotTaken("a price that cannot be")
         open_, high, low, close = (p or 0.0 for p in prices)

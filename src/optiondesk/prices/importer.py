@@ -20,7 +20,9 @@ A minute made from seconds (two rows of one second in the order of the file: a l
 high = max, low = min, close = last, oi = the last known. When the exchange's own high of the day (`day_high`) rose in
 that minute, the high is at least that: the stream skips trades. The recorded volume is the day's total so far, so the
 minute's is the difference to the last minute with a second; where the recording had a hole in between, or the
-contract is first seen after the open, it stays empty.
+contract is first seen after the open, it stays empty. The recorder reads the exchange's total, an unsigned
+32-bit number, as a signed one: past 2,147,483,647 (busy options on their last day) it is below zero in the file, and
+WRAP is added again (#211).
 
 A minute without any second gets no bar. Neither does a minute the recording did not cover, because its open, high and
 low would be those of a few seconds: the index moves every second, so a minute counts as covered when NIFTY.csv has a
@@ -52,6 +54,8 @@ from optiondesk import calendar, settings
 from optiondesk.prices.store import BAR, COLUMNS, INDIA, Bar, Instrument, Store, quoted
 
 FORMAT = 2  # raise it when the same raw file should give other bars: everything is imported again
+RECORDED_FORMAT = 2  # the same for the recorded days alone
+WRAP = 2 ** 32
 SAMPLES, SEED = 20, 42
 DAMAGED = (OSError, EOFError, zlib.error, ValueError)  # what a file that is cut short or not what it says raises
 UNDERLYING = "NIFTY"  # the others come later (docs/DECISIONS.md, 27 Dec 2026)
@@ -204,6 +208,8 @@ def write_json(path: Path, value: Any) -> None:
 
 def fingerprint(unit: Unit) -> str:
     total = hashlib.sha256(f"format {FORMAT}\n".encode())
+    if unit.day:
+        total.update(f"recorded {RECORDED_FORMAT}\n".encode())
     for top in unit.files:
         for path in _visible(top) if top.is_dir() else [top]:
             with path.open("rb") as f:
@@ -287,7 +293,8 @@ def _minutes(seconds: str, unit: Unit) -> str:
         holes AS (SELECT *, count(*) FILTER (NOT whole) OVER (ORDER BY m) AS so_far FROM clock),
         minutes AS (SELECT filename, date_trunc('minute', start) AS m, arg_min(open, (start, place)) AS open,
                            greatest(max(high), max(new_high)) AS high, min(low) AS low,
-                           arg_max(close, (start, place)) AS close, max(volume) AS total,
+                           arg_max(close, (start, place)) AS close,
+                           max(CASE WHEN volume < 0 THEN volume + {WRAP} ELSE volume END) AS total,
                            arg_max(oi, (start, place)) AS oi
                     FROM seconds GROUP BY ALL),
         counted AS (SELECT *, CASE
@@ -302,12 +309,18 @@ def _whole(text: str | None) -> int | None:
     return round(float(text)) if text else None
 
 
+def _total(text: str | None) -> int | None:
+    number = _whole(text)
+    return number + WRAP if number is not None and number < 0 else number
+
+
 def _raw_bars(unit: Unit, path: Path) -> list[Bar]:
     """The same bars worked out with Python's csv module, for the samples."""
     try:
+        volume = _total if unit.day else _whole
         with _open(path) as f:
             rows = [(Bar(datetime.fromisoformat(r[unit.time_column]).replace(tzinfo=INDIA), float(r["open"]),
-                         float(r["high"]), float(r["low"]), float(r["close"]), _whole(r.get("volume")),
+                         float(r["high"]), float(r["low"]), float(r["close"]), volume(r.get("volume")),
                          _whole(r.get("oi")), unit.source), float(r.get("day_high") or 0)) for r in csv.DictReader(f)]
     except DAMAGED as e:
         raise ImportFailed(f"{path}: {e}") from e

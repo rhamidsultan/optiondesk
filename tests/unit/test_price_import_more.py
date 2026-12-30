@@ -150,6 +150,30 @@ def test_an_odd_total_does_not_stop_the_import(incoming, store, rows, volumes):
     assert [b.volume for b in bars] == volumes
 
 
+@pytest.mark.req("DATA-06", "DATA-08")
+@tc("TC-211-1")
+def test_a_total_past_the_recorders_largest_number_is_read_as_the_exchange_sent_it(incoming, store):
+    """22 Dec 2026, 25300 PE: 2,147,417,675 was followed by -2,147,440,161, which is 2,147,527,135."""
+    rows = [s("09:15:10", 0.65, 2_147_000_000, 5), s("09:16:12", 0.7, 2_147_417_675, 6),
+            s("09:16:28", 0.7, -2_147_440_161, 7), s("09:17:12", 0.65, -2_147_440_096, 7)]
+    record(incoming, {"2026-12-29_25300CE.csv": rows, "NIFTY.csv": beat("09:14:00", "09:30:00")})
+    importer.run(incoming, store, NOW, quiet)
+    bars = [b for b in store.read(CALL, DAY, DAY).bars if f"{b.start:%H:%M}" >= "09:15"]
+    assert [b.volume for b in bars] == [2_147_000_000, 527_135, 65]
+
+
+@pytest.mark.req("DATA-03")
+@tc("TC-211-1")
+def test_only_recorded_days_are_read_again_after_the_change(tmp_path, monkeypatch):
+    def units() -> dict[str, str]:
+        return {u.key: importer.fingerprint(u) for u in
+                (importer.Unit("minutes", "minutes", "zerodha", {}),
+                 importer.Unit("day", "day", "from_1s", {}, day=DAY))}
+    before = units()
+    monkeypatch.setattr(importer, "RECORDED_FORMAT", 1)
+    assert [k for k, v in units().items() if v != before[k]] == ["day"]
+
+
 @pytest.mark.req("DATA-06")
 @tc("TC-F-09b-2")
 def test_the_end_of_the_recording_is_that_of_the_whole_day_not_of_files_with_the_same_columns(incoming, store):
