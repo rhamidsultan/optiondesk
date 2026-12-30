@@ -165,8 +165,9 @@ def test_a_line_that_is_still_being_written_waits(tmp_path):
     (body(row(name="BANKNIFTY")), "does not belong"), (body(row(name="../../etc/passwd")), "does not belong"),
     (body(row(name="2026-01-27_23500XX")), "does not belong"), (body(row(name="2026-02-30_23500CE")), "not a number"),
     (body(row("09:16:00")), "does not belong"), (body(row("09:15:60")), "does not belong"),
-    (body(row(prices="a,101,99,100")), "not a number"), (body(row(prices="nan,101,99,100")), "cannot be"),
-    (body(row(prices="inf,inf,99,100")), "cannot be"), (body(row(prices=",101,99,100")), "cannot be"),
+    (body(row(prices="a,101,99,100")), "not a number"), (body(row(prices="nan,101,99,100")), "not a number"),
+    (body(row(prices="100 ,101,99,100")), "not a number"), (body(row(prices='"100\n",101,99,100')), "not a number"),
+    (body(row(prices="inf,inf,99,100")), "not a number"), (body(row(prices=",101,99,100")), "cannot be"),
     (body(row(prices="-1,101,-2,100")), "cannot be"), (body(row(prices="100,99,99,100")), "contradict"),
     (body(row(rest="1e99,,")), "cannot be"), (body(row(rest="1,2")), "not whole"), (body('"NIFTY'), "CSV"),
 ])
@@ -438,3 +439,5 @@ def test_a_check_that_fails_is_not_repeated_all_the_time(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(intake.quality, "check", lambda *_: calls.append(1) or (_ for _ in ()).throw(ValueError("x")))
     assert [live.check(at("16:00")) for _ in range(3)] == [[], [], []] and len(calls) == 1
+    live.check(at("16:05"))  # but after five minutes
+    assert len(calls) == 2

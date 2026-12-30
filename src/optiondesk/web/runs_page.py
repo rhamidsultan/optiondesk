@@ -189,8 +189,9 @@ def _short(day: date) -> str:
 def _groups(title: str, found: dict[str, Group], name: Callable[[str], str] = str) -> str:
     rows = "".join(f'<tr><th scope="row">{name(k)}</th><td>{number(g.days)}</td><td>{signed(g.net)}</td></tr>'
                    for k, g in found.items())
-    return (f'<h3>{title}</h3><table class="sums"><thead><tr><th scope="col"></th><th scope="col">Days</th>'
-            f'<th scope="col">Result</th></tr></thead><tbody>{rows}</tbody></table>')
+    return (f'<h3>{title}</h3><div class="wide"><table class="sums">'
+            '<thead><tr><th scope="col"></th><th scope="col">Days</th>'
+            f'<th scope="col">Result</th></tr></thead><tbody>{rows}</tbody></table></div>')
 
 
 def _month(text: str) -> str:
@@ -217,7 +218,8 @@ def _days(run: Run, days: list[Day]) -> str:
         rows += (f'<tr><td><a href="/backtest?date={d.date}&amp;run={run.id}#result">{day_text(d.date, year=False)}</a>'
                  f"</td>{what}</tr>")
     count = _counted(len(days), "day", "days")
-    return f'<details><summary>All {count}</summary><table class="trades">{rows}</table></details>'
+    return (f'<details><summary>All {count}</summary>'
+            f'<div class="wide"><table class="trades">{rows}</table></div></details>')
 
 
 def _doubts(run: Run, f: Figures, store: Store | None) -> str:

@@ -123,7 +123,8 @@ def worked_out(sessions: Sessions, store: Store, session: Session, until: dateti
     since = session.started_at if session.started_at.date() == day else None
     found, strategy = Backtest(store, session.spec).follow(day, until, since=since,
                                                            by_hand=sessions.orders(session.id, day))
-    why = kept.left_out if kept and kept.left_out in (PRICES_CHANGED, UPDATED) else ""
+    stays = (PRICES_CHANGED, UPDATED, CAME_LATE[:30])  # once such a thing happened, the day no longer counts
+    why = kept.left_out if kept and kept.left_out.startswith(stays) else ""
     if kept and not why and found.trades[:len(kept.day.trades)] != kept.day.trades:
         why = PRICES_CHANGED if kept.build == now else UPDATED
         log.warning("paper session %s, %s: %s", session.id, day, why)
@@ -135,7 +136,7 @@ def worked_out(sessions: Sessions, store: Store, session: Session, until: dateti
         over = until >= datetime.combine(day, session.spec.entry_time, INDIA) + BAR * (fills.entry_wait_minutes + 1)
     remark = kept.remark if kept else ""
     if kept and kept.day.state == LEFT and found.trades:
-        remark = CAME_LATE.format(until, found.trades[0].at)
+        why = CAME_LATE.format(until, found.trades[0].at).rstrip(".")
     if until == _end(day) and not (kept and kept.day.trades):
         remark = AFTERWARDS.format(datetime.now(INDIA))
     return PaperDay(session.id, until, over, found, _open(strategy), why, now, feed, remark)

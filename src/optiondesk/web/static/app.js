@@ -203,6 +203,7 @@ if (page === "paper") {
     const button = e.target.closest("[data-act]");
     if (!button || Date.now() - asked < 600) return;
     const wish = wishOf(button), text = button.dataset.text;
+    now().querySelectorAll(".said").forEach((p) => { p.textContent = ""; });
     asked = Date.now();
     if (sure !== wish) {
       forget();
@@ -233,6 +234,8 @@ if (page === "paper") {
     const same = held && (held.dataset.act ? [...fresh.querySelectorAll("[data-act]")].find((b) => wishOf(b) === wishOf(held))
       : [...fresh.querySelectorAll("a")].find((a) => a.href === held.href));
     if (fresh.dataset.news !== old.dataset.news) news.textContent = fresh.dataset.news;
+    const said = old.querySelector(".said"), place = fresh.querySelector(".said");
+    if (said && place) place.textContent = said.textContent;  // why something was refused stays until the next tap
     old.replaceWith(fresh);
     if (same) same.focus({ preventScroll: true });
   };

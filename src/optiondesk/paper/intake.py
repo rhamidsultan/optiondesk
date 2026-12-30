@@ -47,6 +47,7 @@ AT_ONCE = 15  # minutes made in one go, after a pause
 TRIES = 20  # to make the bars of the same minutes, before they are given up
 KEEP_DAYS = 5  # raw days; the bars stay
 CHECK_FROM = time(15, 50)
+CHECK_PAUSE = timedelta(minutes=5)  # after a check that failed
 
 
 def folder_of(environment: Environment) -> Path | None:
@@ -148,6 +149,8 @@ def check(minute: datetime, body: bytes) -> None:
         try:
             if known[1]:
                 parse_date(known[1])
+            if any(re.search(r"[^0-9.eE+-]", v) for v in values):  # float() would let spaces and line ends pass
+                raise ValueError
             numbers = [float(v) if v else None for v in values]
         except ValueError as e:
             raise NotTaken("something that is not a number") from e
@@ -166,6 +169,7 @@ class Builder:
         self.intake, self.store = Intake(root), Store(root)
         self._read: dict[datetime, dict[str, list[str]]] = {}
         self._checked: set[date] = set()
+        self._check_again: datetime | None = None
         self._tries = 0
 
     def build(self, now: datetime) -> int:
@@ -196,12 +200,14 @@ class Builder:
         now = now.astimezone(INDIA)
         ended = {date.fromisoformat(p.name) for p in (self.intake.root / "raw").glob("????-??-??")}
         new = {d for d in ended if d < now.date() or d == now.date() and now.time() >= CHECK_FROM} - self._checked
-        if not new:
+        if not new or self._check_again and now < self._check_again:
             return []
-        self._checked |= new  # also if it fails: it is tried again when the runner starts again
         try:
-            return quality.check(quality.Checker(self.store), importer.UNDERLYING, set(), log.info)
+            done = quality.check(quality.Checker(self.store), importer.UNDERLYING, set(), log.info)
+            self._checked |= new
+            return done
         except (duckdb.Error, OSError, LookupError, ValueError) as e:
+            self._check_again = now + CHECK_PAUSE
             log.error("%s could not be checked: %s", ", ".join(map(str, sorted(new))), e)
             return []
 

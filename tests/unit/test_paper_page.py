@@ -325,6 +325,7 @@ def test_a_price_that_came_late_is_told(sessions, tmp_path, url):  # noqa: F811
     here.go(at("09:25"))
     text = here.page(id=number)[2]
     assert "only at 09:24 could it be worked out that it sold at 09:20, which no real order could have done." in text
+    assert "This day does not count: a price it needed came late" in text
 
 
 def test_a_day_shown_again_does_not_count(here):
