@@ -61,7 +61,7 @@ def test_today_in_full():
         "NIFTY options": "09:15–15:45 Contracts expiring this day stop at 15:30.", "NIFTY index": "09:15–15:30",
         "Closing auction": "15:30–15:40 The index stands still from 15:30.",
         "Zerodha closes intraday at": "15:26",
-        "Strike step": "50 points Weekly and monthly, near the price",
+        "Strike step": "50 points Weekly and monthly, near the price", "Price step": "₹0.05",
         "Most in one order": "1,800 units 27 lots of 65, which is 1,755 units",
         # each part rounds to a paisa per order, as F-05 says: 20 + 9.75 + 2.31 + 0.01 + 4.02
         "Sell": "₹36.09", "Buy": "₹26.54", "Sell and buy back": "₹62.63",
@@ -216,12 +216,12 @@ def test_every_shown_value_has_its_source():
     assert "NSE/FAOP/68747" in s["Expiry day, weekly"] and "NSE/FA/73061" in s["NSE charge"]
     assert "NSE/FAOP/71777" in s["Holidays"] and "NSE/FAOP/78112" in Page("2027-01-04").sources()["Holidays"]
     assert {k for k, v in s.items() if "start date assumed" in v} == {
-        "Brokerage", "Held to expiry", "SEBI fee", "Stamp duty when you buy", "GST", "Strike step",
+        "Brokerage", "Held to expiry", "SEBI fee", "Stamp duty when you buy", "GST", "Strike step", "Price step",
         "Opening, NIFTY options", "Opening, NIFTY index"}
     first = Page("2023-01-05").sources()
     assert {k for k, v in first.items() if "start date assumed" not in v} == {
         "Holidays", "Most in one order", "Holiday on Thu 26 Jan 2023"}
-    assert len(s) == 23 and all(s.values())
+    assert len(s) == 24 and all(s.values())
 
 
 @tc("TC-F-19-13")
@@ -282,7 +282,7 @@ def test_only_a_signed_in_device_sees_it(w):  # noqa: F811
     r = phone.get("/rules")
     assert r.status_code == 200 and "STAGING: not live, no real orders" in r.text
     assert 'data-page="rules" data-expires="' in r.text and "no-store" in r.headers["cache-control"]
-    assert '<a class="button" href="/rules">Market rules</a>' in phone.get("/").text
+    assert '<a href="/rules">Market rules</a>' in phone.get("/").text
     assert phone.get("/rules?date=abc").status_code == 400
     w.clock.go(hours=13)
     assert phone.get("/rules").status_code == 303

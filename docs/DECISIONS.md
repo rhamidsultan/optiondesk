@@ -2,6 +2,30 @@
 
 Newest first. One line per choice the owner makes.
 
+**Waiting for Hamid** (the backtest works with the first of each until he decides):
+- The opening gap: from the opening price, or from the price at the entry time as in Algo Lab?
+- A stop inside a fast minute: at its own level plus ₹0.50, as his real stops of October were filled, or worse the further the price ran?
+- A thin day (a few prices missing): used when its own two options are right, or always left out?
+- A day on which it starts after the entry time: nothing is sold, or an entry until the last entry time as in Algo Lab?
+- **Live prices for paper trading.** Only the live environment may log in to Zerodha, so staging needs another way:
+  (a) the Algo Lab server passes on the prices it records anyway: a small program there reads its files and sends each minute to staging,
+  nothing in Algo Lab changes, no second login, nothing to pay (Claude's advice; built, one double-click switches it on: #88); (b) a paid data feed such as TrueData's; (c) an
+  environment of its own that logs in to Zerodha only to read prices.
+- Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
+
+- 2026-12-29 — Price history (function 3, #8-#12) goes ahead, NIFTY only (Hamid: "Proceed"). He opened his stored prices on
+  the Mac for reading, to build and check it; they stay there and on his own servers, never in this repo.
+- 2026-12-29 — Claude goes on through the next functions without waiting for a yes on each (Hamid: "cover as much as possible
+  without waiting for my permission"). Pull requests still wait for his merge.
+- 2026-12-29 — A day is judged on the index and 6 strikes on each side of the money, not 10: further in the money an option is
+  not traded every minute, and nearly every day would look thin (Claude, from the real prices; Hamid can change it in
+  `settings.toml`).
+- 2026-12-29 — One wrong price, or an India VIX with holes, makes a complete day thin. A price is wrong when it breaks a limit
+  chosen from his real prices, so that ordinary days stay clean: an option ₹5 below its worth, ₹20 away from the other strikes,
+  a high or low ₹20 beyond its surroundings, options and index 50 points apart; each widens on days of big moves (Claude, after
+  the data and functional reviews; in `settings.toml`).
+- 2026-12-29 — Where two sources have the same minute, Zerodha's bar is used first, then TrueData's, then the one made from the
+  1-second recordings; a backtest can ask for one source only (Claude, from comparing the stored files; Hamid can change it).
 - 2026-12-29 — A page to look up the market rules of a day goes ahead, as F-19 (Hamid: "Proceed"). It closes function 2 for
   NIFTY, except the check of the charges against contract notes (#5).
 - 2026-12-27 — Market rules are filled in for NIFTY only first; Bank Nifty and Sensex (and BSE's calendar) come later (Hamid).

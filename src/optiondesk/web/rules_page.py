@@ -17,6 +17,7 @@ from optiondesk.calendar import Calendar, Session
 from optiondesk.charges import Order, order_charges
 from optiondesk.contracts import lot_size
 from optiondesk.expiries import Expiry, expiries
+from optiondesk.numbers import indian
 from optiondesk.reference import DATA, TableError, load_table, parse_date
 from optiondesk.rules import Rule, RuleMissing, Rules
 
@@ -38,11 +39,7 @@ def rupees(paise: int) -> str:
 
 
 def number(n: int) -> str:
-    """12,34,567: the last three digits, then pairs."""
-    text = str(n)
-    head, tail = text[:-3], text[-3:]
-    pairs = [head[max(0, i - 2):i] for i in range(len(head), 0, -2)][::-1]
-    return ",".join([*pairs, tail])
+    return indian(n)
 
 
 def percent(value: Decimal) -> str:
@@ -173,6 +170,7 @@ class Sheet:
 
     def orders(self, lot: int | None) -> str:
         step = self.rule("atm_strike_step", INDEX, "Strike step")
+        tick = self.rule("price_step", SEGMENT, "Price step")
         freeze = self.rule("freeze_qty", INDEX, "Most in one order")
         limit = None
         if freeze and isinstance(freeze.value, int):
@@ -182,6 +180,7 @@ class Sheet:
                 limit += f"<br><small>{lots} lots of {lot}, which is {number(lots * lot)} units</small>"
         near = "<br><small>Weekly and monthly, near the price</small>"
         return _section("Orders", [("Strike step", f"{step.value} points{near}" if step else None),
+                                   ("Price step", f"₹{tick.value}" if tick else None),
                                    ("Most in one order", limit)])
 
     # --- costs
@@ -317,7 +316,7 @@ def body(asked: str | None, today: date) -> tuple[int, str]:
     status, hours, contracts = sheet.status(), sheet.hours(expiring), sheet.contracts(found, last)
     lot = sheet.lot(found[0].date) if found else None
     parts = [title, status, _age(day, today), hours, contracts, sheet.orders(lot), sheet.costs(lot),
-             '<p class="small under">Not on this page yet: order types, price steps, circuit limits, event days, '
+             '<p class="small under">Not on this page yet: order types, circuit limits, event days, '
              "the settlement price at expiry.</p>",
              sheet.source_list()]
     return 200, "".join(parts)

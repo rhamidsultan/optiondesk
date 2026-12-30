@@ -2,7 +2,93 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Paper trading (30 Dec 2026)
+- P-03 (#90), with parts of P-05, P-06 and P-21: the **Paper trading** page (`/paper`): start a session with any settings (it needs a day loss
+  limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.
+  Each day is worked out from the stored minutes with the backtest's engine, so a restart changes nothing, and after the day the
+  backtest is compared with it. No order is placed anywhere.
+- P-01 (#88): the way for live prices is built and **not switched on** (Hamid's choice, `docs/DECISIONS.md`): `deploy/forward-prices.command`
+  on the Mac lets the Algo Lab server hand each finished minute of its recordings to staging, with a key of its own (`deploy/feed.sh`).
+  Bars are made with the importer's code and kept apart from the price history; after the close the day is checked, because the next
+  day's filters need its closing prices. Until it is switched on, sessions wait.
+
+## Straddle backtest (30 Dec 2026)
+- B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of
+  `docs/STRATEGY.md` with its unit and limits, anything else refused by name. It has the two rules Hamid gave his live straddle on
+  28 Dec, off by default: the stop counted from the leg's lowest price, and the re-entry a set % below the high since the stop.
+- B-03 (#26): a spec without a day loss limit, or with more than 5 lots a leg, is for research only; paper and live will refuse it.
+- B-06 (#29): `optiondesk.backtest.leg` and `.cycle` are the straddle's rules inside a minute: open, nearer extreme, other extreme,
+  close; a stop at its level plus slippage, or at the price it jumped to; stops before re-entries; the other leg's stop to cost
+  from the next minute on. What is a guess is counted. The slippages in `settings.toml` are provisional.
+- B-07 (#30): a stop is a stop-limit order, at most 3% above its trigger; a price that jumps over it costs the price it jumped to.
+- B-10 (#33): `optiondesk.backtest.session` is a whole day of the strategy: entry, stops, re-entries, day limits, square-off, with
+  charges and slippage in whole paise. Closing by hand, resuming and restoring a session come with paper trading.
+- B-04 (#27): `python -m optiondesk.backtest <store> --from 2026-01-01 --to 2026-12-29` runs the straddle on stored prices, minute by
+  minute, with the lots, expiries, hours and charges of each day. A tester (30 Dec) worked
+  through odd days, cheap options, large orders and wrong files (`tests/unit/test_backtest_*_more.py`): random settings on thousands of
+  random days, options down to 10 paise, give the same trades here and in the second calculation. All faults found are repaired.
+- B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
+  on wild made-up days under ten settings.
+- **Not checked yet: the backtest on the real prices.** Until that is done, and compared with Algo Lab on the same days, no figure of it
+  should decide anything. It waits for free disk space on the Mac.
+- B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
+  by year, month, weekday, days to expiry, re-entries and event days. Margins are still missing (B-13).
+- B-18 (#41), B-02 (#25): the **Backtests** page (`/runs`): ask for many days with any settings, watch the progress, stop it, and read
+  the result with its chart, groups and days. A process of its own works them off one at a time, at low priority, and goes on where
+  it was after a restart. Each run keeps its settings, the version of the prices and of the app.
+- B-15 (#38): the **Backtest of a day** page (`/backtest`): what the straddle did that day, trade by trade with the reason, its result
+  after charges, the chart with every sale and purchase, what in it is a guess, and a file of the trades. From a run it uses that run's settings.
+- B-11 (#34): the day filters: India VIX's band and jump, the opening gap, scheduled events. Each day left alone says why; a number that
+  is not there keeps the strategy out.
+- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index, nor those
+  with more than 5 minutes in which a stop could not be seen. Every day left alone is listed with its reason.
+- B-05 (#28): tests that change every price from some minute on and expect every earlier trade, stop and strike to stay the same.
+
+## Price history (29 Dec 2026)
+- F-08 (#8): `optiondesk.prices.store` keeps 1-minute bars in Parquet files, one per day, source and (for options) expiry,
+  read with DuckDB. A bar is known only at its end (`as_of`), every bar keeps its source, and a reader can ask for one source
+  only. Which source wins when two have the same minute is in `src/optiondesk/settings.toml`, the file for our own choices
+  (not market rules).
+- F-09a (#9): `python -m optiondesk.prices import <incoming> <store>` brings the owner's TrueData files in: the index, India VIX,
+  the near future and NIFTY options. Run on the real files on 29 Dec: 57.9 million option bars, 500 trading days, 15 Oct 2024 to
+  21 Oct 2026, no bar twice, 80 samples equal to their raw files. TrueData has no minutes before 15 Oct 2024, and its last day
+  is 21 Oct, not 22 Oct as #9 says. Bank Nifty's index is left for later (NIFTY only).
+
+- F-09b (#10): Zerodha's minutes and the 1-second recordings come in too, the recordings made into minutes. Run on the real files:
+  4 expiries of Zerodha candles and 45 recorded days, 27 Oct to 29 Dec 2026; the samples equal a second calculation.
+- F-10 (#11): `optiondesk.prices.quality` checks every day after an import and keeps a report per day (`dq/NIFTY/<day>.json`). On
+  the owner's prices, 547 days from 15 Oct 2024 to 29 Dec 2026: 509 complete, 34 thin, 3 missing (22, 23 and 26 Oct 2026, between
+  TrueData's end and the first recording), 1 whose hours are not known (Muhurat, 8 Nov 2026). 30 of the thin days only lack prices
+  after 15:30, where the recorder stops and Zerodha's candles were not on the Mac; the others are short outages of TrueData.
+  **To repeat:** this run was made before the last checks were added (spikes, prices that do not fit the other strikes, a hole at
+  the money), so a few of the 509 may turn out thin.
+- The tester's cases (`tests/unit/test_price_*_more.py`, 29 Dec) count 14 real calendar days a second time in plain Python, draw random
+  recordings, stop imports half way and feed damaged files. Mended because of them: an index price of 0 stopped every later check, a
+  second recorded twice stopped the import, a second folder of an expiry replaced the first, and running the import again could
+  take the files away from one that was still going.
+- F-11 (#12): the **Price history** page (`/data`) shows each day as complete, thin or missing, a month at a time, and one day in
+  words; `/api/data/coverage` gives the same as JSON. The Mac sends the raw files with `deploy/send-prices.command`, the server brings
+  them in with `deploy/prices.sh import` (in the image of the running version, without network); the app can only read them. Not
+  on staging yet.
+- F-20 (#193): the **Straddle chart** page (`/straddle`): pick a day and a time, and see the call, the put and both together from
+  then on, with NIFTY below, what one lot made without stops, and its charges. The strike is the one at the money by the last index
+  price known at that time; a minute nobody traded in is a gap. CI's test environment now brings in made-up prices
+  (`tests/raw_prices.py`) with the app's own import, and the browser tests run on them. Not on staging yet.
+- The same run compared the market rules with real prices: every one of the 547 days the calendar calls open has prices and no
+  other day has any; the 111 expiries worked out by F-04 are exactly the 111 expiries of the TrueData files; no contract traded
+  after its expiry; options stop at 15:30, from 3 Aug at 15:40 and on 7 Dec at 15:45.
+- Known limits: TrueData's minute highs and lows are narrower than Zerodha's in two of three minutes where both exist, so a stop
+  touched inside a minute can be missed in the two years that only TrueData covers. The strikes a day should have come from the
+  strike step, not from a list of the contracts that existed (F-07, #7).
+
 ## Market rules (27 Dec 2026)
+- F-16 (#48): `optiondesk.events` knows the days of RBI policy decisions and Union Budgets, 1 Oct 2024 to 31 Jan 2027, each with its
+  source. Outside that time it raises. **To add:** the 2027 Budget once its day is announced, and the RBI's dates from April 2027.
+- 29 Dec: `0.1.0-rc.3` runs on staging, with the Market rules page; the owner checked it on his iPhone.
+- 29 Dec: the hours of F-03 agree with the owner's own recordings. The index stood still from 15:15 on 27 Nov, 30 Nov, 3 and
+  4 Dec and moved until 15:30 on 7, 8, 9, 28 and 29 Dec; Zerodha's option candles end at 15:39 up to 4 Dec, also for the contract
+  that expired on 1 Dec, and at 15:44 on 7 Dec. Not seen yet: an expiring contract stopping at 15:30 (the recorder itself
+  stops at 15:30 and the Mac has no Zerodha candles after 7 Dec).
 - F-01a (#1): `optiondesk.rules` reads rules by trade date, or by contract and trade date, from CSV tables with a source on
   every row; a missing rule raises, nothing is guessed. The tables live in the package (`src/optiondesk/reference_data/rules/`,
   not `reference/rules/`), so the image carries exactly the version it was tested with.
@@ -14,8 +100,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   are still to be compared with stored prices (price history, #8-#12).
 - 29 Dec 2026, F-03 corrected: NSE's times changed on **7 Dec 2026** and the first table missed it. F&O now trades to
   15:45, index contracts to 15:30 on their expiry day; the closing auction is 15:30-15:40 (was 15:15-15:35). Nothing had
-  used the wrong rows yet. Anything that prices, fills or records a contract asks `calendar.contract_close`. Still to be
-  seen in recorded prices: on 8, 15, 22 and 29 Dec the expiring contract should stop at 15:30, the next at 15:45. When a rule is looked up, look for changes *after* the newest one found as well.
+  used the wrong rows yet. Anything that prices, fills or records a contract asks `calendar.contract_close`. When a rule is looked up, look for changes *after* the newest one found as well.
 - F-04 (#4): `optiondesk.expiries` works out NIFTY's weekly and monthly expiry dates, 2023 to 2027, moved for holidays. The
   dates are worked out, not read from the exchange; comparing them with real option files comes with price history. From
   3 Oct 2027 the usual 90-day look ahead raises until NSE's 2028 list is added (it comes in December): ask for fewer days.
@@ -34,7 +119,6 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   (`reference_data/checked.csv`: move a date only after checking that group, also for changes announced for later) and
   warns from 15 days after it, so all four need a check before 13 Jan 2027. The environment bar now stays on screen while a page
   scrolls.
-- Next: price history (function 3).
 
 ## Phone access and sign-in (27 Dec 2026)
 - 27 Dec: `0.1.0-rc.2` runs on staging. The owner added his iPhone and signed in (TC-B-19-31, first part).

@@ -1,0 +1,2 @@
+name,key,value,type,basis,valid_from,valid_to,traded_from,traded_to,source
+price_step,NFO,0.05,decimal,trade_date,2023-01-01,,,,NSE contract specifications page read 2026-12-29 https://nseindia.com/products/content/derivatives/equities/contract_specifitns.htm; start date assumed

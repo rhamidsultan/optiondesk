@@ -28,4 +28,17 @@ As the straddle trader, I want entry, leg stops, trail to cost, re-entries, day 
 Algo Lab enters on the first bar inside [entry_time, last_entry_time), so a late start does enter; docs/STRATEGY.md (AC6) says it must not. Owner to confirm before refining.
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit, golden.
+Days written by hand, one lot of 10 units, every order ₹1; every figure is worked out in the test's comments.
+- TC-B-10-1 (AC1, unit) A calm day: both sold at 09:20, both bought at 15:15, slippage and charges.
+- TC-B-10-2 (AC2, unit) One leg stops, the other's stop comes to its sold price.
+- TC-B-10-3 (AC3, unit) Sold again at the first price with a new stop; not from `last_entry_time` on.
+- TC-B-10-4 (AC4, unit) Day stop and day target: reached exactly, one paisa short; everything is bought at the next price.
+- TC-B-10-6 (AC6, unit) A start after the entry time; no price at the entry time.
+- TC-B-10-8 (AC8, unit) The day stop wins over a re-entry at the same price. Its second half, a stop being chased, comes with orders (B-07).
+
+## Decided when built (29 Dec 2026)
+- A day limit is looked at when a minute is over, on the last prices of both legs, and closes at the next minute's first price: the
+  highs of the call and of the put belong to different moments, and adding them would stop days that never lost that much.
+- When one of the two options has no price at the entry time, the pair waits up to 5 minutes (`fills.entry_wait_minutes`).
+- AC5 to AC7 are about a person or a restart. The engine has what they need (`Leg.close`, "started after the entry time");
+  their test cases come with paper trading, where a session can be closed by hand and restored.

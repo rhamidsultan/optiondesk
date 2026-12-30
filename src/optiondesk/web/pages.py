@@ -59,7 +59,9 @@ def home(environment: Environment, version: str, device: str, expires_at: dateti
     return signed_in(environment, "Start", f'''<h1>optiondesk</h1>
 <dl><dt>Environment</dt><dd>{environment.name.upper()}</dd><dt>Version</dt><dd>{html.escape(version)}</dd>
 <dt>Signed in on</dt><dd>{html.escape(device)}</dd><dt>Until</dt><dd>{until:%d %b %Y, %H:%M} IST</dd></dl>
-<p><a class="button" href="/rules">Market rules</a></p>
+<nav class="menu" aria-label="Pages"><a href="/paper">Paper trading</a><a href="/runs">Backtests</a>
+<a href="/backtest">Backtest of a day</a><a href="/straddle">Straddle chart</a><a href="/data">Price history</a>
+<a href="/rules">Market rules</a></nav>
 <button id="sign-out" type="button" class="quiet">Sign out</button>
 <p id="message" role="alert"></p>''', "home", expires_at)
 

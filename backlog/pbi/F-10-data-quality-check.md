@@ -32,3 +32,16 @@ Spot vs futures vs options consistency (a separate PBI for v0.2).
 - TC-F-10-7 (AC2, unit) Missing minutes inside a fixture halt row → market_event; the same minutes with no row → fault.
 - TC-F-10-5 (AC3, unit) Every issue in the JSON has all five fields.
 - TC-F-10-4 (AC4, unit) Two runs, same bytes.
+## Changed when built, from the owner's real prices (29 Dec 2026)
+- AC1, first trade: minutes before the day's first trade of *any* contract count as missing for all of them. On 9 Nov 2026 the
+  recording began at 09:30, and the rule as written hid that.
+- AC1, intrinsic: as written it flagged 53,387 of 617,060 prices in 40 days, because a put in the money is worth less than strike
+  minus index before expiry and the two prices are not from the same second. Now an option is flagged when its *highest* price in a
+  minute is more than ₹5 below the least it was worth in that minute, by the index's range and the forward from the pair at the
+  money: 32 in the same prices. In the last 30 minutes of its last day it is not compared (it follows the settlement average).
+- `dq_strikes` is 6, not 10: from 7 strikes in the money an option is not traded every minute, which is no fault of the data.
+- The report is `dq/<underlying>/<date>.json`; the index's closing value, published up to 10 minutes after the close, is a market event.
+- Prices that are there but wrong (data-reviewer, 29 Dec): strike + call - put compared between strikes and with the index, a day
+  shifted by a minute, a lone high or low; each limit widens by the index's range in the minute. A bar with volume 0 is no price.
+  The strikes at the money are expected from the first minute of the session, traded or not.
+- The near future is checked only on days that have it: Zerodha's files and the recordings do not.

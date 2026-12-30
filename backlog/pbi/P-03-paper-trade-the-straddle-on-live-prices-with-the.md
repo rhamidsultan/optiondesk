@@ -23,4 +23,21 @@ As the straddle trader, I want paper sessions that run the backtest engine on li
 - AC6 Given a version about to start in paper, When the start sheet opens, Then T-03's diff against the version running there is shown first.
 
 ## Test cases
-Written by test-designer when release v0.4 is refined. Expected levels: e2e, replay.
+- TC-P-03-1 (AC1, unit) A day as far as it is known: at every minute the trades so far are the first ones of the whole day; the end is the
+  backtest's day, also on wild random days. The runner is a process of its own.
+- TC-P-03-2 (AC2, unit) Two sessions with other settings side by side.
+- TC-P-03-3 (AC3, unit) After the day its backtest is compared trade by trade: the same, near (1 minute, ₹0.50), or other.
+- TC-P-03-4 (unit) The pages of a session before, during and after its day; starting one.
+- TC-P-03-5 (AC5, unit) What the owner closes is bought at the next minute's price and not sold again that day.
+- TC-P-03-6 (e2e) From starting to stopping at 320, 390 and 1440 px, light and dark.
+
+## Decided when built (30 Dec 2026)
+- A session is not a program that remembers: its day is worked out again from the first minute each time a new minute is complete, from the
+  stored prices, the settings and what the owner closed by hand, with the backtest's own engine. So paper fills are the backtest's (P-04),
+  and a restart can neither lose nor repeat a trade (P-05).
+- It is a minute behind: what happens in a minute is shown when the minute is over.
+- Where the live prices come from is open (`docs/DECISIONS.md`); `paper.feed` only asks that they are in the store, minute by minute.
+  `OD_REPLAY="2026-12-29 09:10 x60"` shows a stored day again, for tests and for trying the app; never on live.
+- "The backtest makes the same trades" proves only that no price changed: both use the same stored minutes. The page says so, and it is
+  asked again whenever prices are brought in (functional-reviewer, 30 Dec).
+- AC4: a day limit wins over a re-entry in the same minute (B-10). AC5's Resume and AC6 (what changed against the running version) are open.

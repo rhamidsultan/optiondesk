@@ -21,4 +21,13 @@ As the straddle trader, I want every rule in docs/STRATEGY.md expressed as one s
 - AC4 Given a spec field that is not in the schema, When it is validated, Then it is refused with the field's name.
 
 ## Test cases
-Written by test-designer when release v0.2 is refined. Expected levels: unit.
+- TC-B-01-1 (AC1, unit) The spec has exactly the settings named in docs/STRATEGY.md, each with a unit.
+- TC-B-01-2 (AC1, unit) A full spec and an empty one, which has the defaults.
+- TC-B-01-3 (unit) Equal specs are equal text; nothing is lost on the way.
+- TC-B-01-4 (AC3, unit) Leg stop: the broker, on the option premium. Day stop and target: the app, in net rupees.
+- TC-B-01-5 (AC1, AC4, unit) Unknown, missing, impossible and contradictory settings are refused by name.
+- TC-B-01-6 (AC2, unit) No other module reads spec files.
+
+## Added when built (29 Dec 2026)
+- `stop_from_low`, `stop_order_step` and `reentry_drop_pct`: Hamid's rules of 28 Dec 2026 for his live straddle (Algo Lab's
+  docs/DECISIONS.md). Off by default, so a spec without them is the strategy as it was.

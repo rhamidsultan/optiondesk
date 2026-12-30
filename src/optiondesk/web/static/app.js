@@ -1,5 +1,6 @@
 "use strict";
-// Passkey sign-in (PBI B-19) and the day picker of the rules page (F-19). Binary fields travel as base64url text.
+// Passkey sign-in (PBI B-19), the day picker (F-19, B-15) and the straddle chart (F-20).
+// Binary fields travel as base64url text.
 const page = document.body.dataset.page;
 const message = document.getElementById("message");
 const say = (text, waiting = false) => { message.textContent = text; message.classList.toggle("wait", waiting); };
@@ -73,25 +74,213 @@ function onTap(id, action, waiting) {
   });
 }
 
+function go(path) {
+  say("Loading…", true);
+  const to = new URL(path, location.href);
+  if (to.pathname + to.search !== location.pathname + location.search) { location.assign(to); return; }
+  location.hash = to.hash;  // the same page again: assign() would only scroll
+  location.reload();
+}
+
 if (page === "sign-in") {
   if (location.hash === "#ended") say("Your sign-in has ended. Sign in again.", true);
   onTap("sign-in", signIn, "Signing in…");
 }
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
 if (page === "home") onTap("sign-out", signOut, "Signing out…");
-if (page === "rules") {
+if ((page === "rules" || page === "backtest") && document.getElementById("pick")) {
   const day = document.getElementById("day");
   window.addEventListener("pageshow", () => { day.value = day.defaultValue; say(""); });  // after "back" too
   document.getElementById("pick").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!day.value) { say("Choose a day first."); return; }
-    say("Loading…", true);
-    location.assign("/rules?date=" + encodeURIComponent(day.value));
+    const run = e.target.dataset.run ? `&run=${e.target.dataset.run}` : "";  // that backtest's settings
+    go(`/${page}?date=${encodeURIComponent(day.value)}${run}` + (page === "backtest" ? "#result" : ""));
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
-  document.querySelectorAll(".steps a").forEach((a) => a.addEventListener("click", (e) => {
-    if (!(e.metaKey || e.ctrlKey || e.shiftKey)) say("Loading…", true);  // those open it elsewhere
+}
+if (message) document.querySelectorAll(".steps a, .menu a").forEach((a) => {
+  a.addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
+    a.classList.add("busy");
+    say("Loading…", true);
+  });
+  window.addEventListener("pageshow", () => a.classList.remove("busy"));
+});
+if (page === "straddle" && document.getElementById("pick")) {
+  const day = document.getElementById("day"), time = document.getElementById("time");
+  window.addEventListener("pageshow", () => { day.value = day.defaultValue; time.value = time.defaultValue; say(""); });
+  document.getElementById("pick").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!day.value || !time.value) { say("Choose a day and a time first."); return; }
+    const asked = { date: day.value, time: time.value.slice(0, 5) };
+    if (day.value === day.defaultValue) Object.assign(asked, e.target.dataset);  // the strike and expiry he chose
+    go("/straddle?" + new URLSearchParams(asked) + "#result");
+  });
+}
+const act = async (button, what) => {
+  button.disabled = true;
+  say("");
+  try { await what(); } catch (e) { say(e.message); button.disabled = false; }
+};
+const readSettings = (form) => {
+  const settings = {};
+  for (const field of form.querySelectorAll("[data-setting]")) {
+    const kind = field.dataset.kind;
+    if (field.value === "") throw new Error(`Fill in “${field.labels[0].textContent}” first.`);
+    settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
+      : field.value.slice(0, 5);
+  }
+  return settings;
+};
+const inIndia = (t) => t.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
+if (page === "runs") {
+  const ask = document.getElementById("ask"), progress = document.getElementById("progress");
+  if (ask) ask.addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(ask.querySelector("button"), async () => {
+      const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) });
+      say("Starting…", true);
+      location.assign("/runs?id=" + id);
+    });
+  });
+  const stop = document.getElementById("stop"), remove = document.getElementById("delete");
+  if (stop) stop.addEventListener("click", () => act(stop, async () => {
+    await post("/api/runs/stop", { id: progress.dataset.run });
+    location.reload();
   }));
+  let asked = 0;
+  if (remove) remove.addEventListener("click", () => act(remove, async () => {
+    if (Date.now() - asked < 600) { remove.disabled = false; return; }  // a double tap is no answer
+    if (remove.dataset.sure !== "yes") {  // a second tap within 5 seconds
+      asked = Date.now();
+      remove.dataset.sure = "yes";
+      remove.textContent = "Tap again to delete it";
+      setTimeout(() => { remove.dataset.sure = ""; remove.textContent = "Delete this backtest"; }, 5000);
+      remove.disabled = false;
+      return;
+    }
+    await post("/api/runs/delete", { id: message.dataset.run });
+    location.replace("/runs");
+  }));
+  if (progress) {
+    let seen = new Date(), lost = false;
+    const look = async () => {
+      const r = await fetch("/api/runs?id=" + progress.dataset.run).catch(() => null);
+      if (r && r.status === 401) { location.replace("/signin#ended"); return; }
+      const run = r && r.ok ? await r.json().catch(() => null) : null;
+      if (run && lost) say("");
+      if (run) seen = new Date();
+      else say(`No connection. This is how it stood at ${inIndia(seen)}.`);
+      lost = !run;
+      if (run && (run.state !== progress.dataset.state)) { location.reload(); return; }
+      const done = document.getElementById("done"), bar = document.getElementById("bar");
+      if (run && done) { done.textContent = run.done.toLocaleString("en-IN"); bar.value = run.done; }
+      setTimeout(look, 2000);
+    };
+    setTimeout(look, 1000);
+  }
+}
+if (page === "paper") {
+  const start = document.getElementById("start");
+  if (start) start.addEventListener("submit", (e) => {
+    e.preventDefault();
+    act(start.querySelector("button"), async () => {
+      const { id } = await post("/api/paper", { name: document.getElementById("name").value, settings: readSettings(start) });
+      say("Starting…", true);
+      location.assign("/paper?id=" + id);
+    });
+  });
+  // Close and Stop ask once: a second tap within 5 seconds, but not a double tap, does it.
+  let sure = null, asked = 0, seen = new Date();
+  const wishOf = (button) => button.dataset.act + button.dataset.rights;
+  const now = () => document.getElementById("now"), lost = document.getElementById("lost"), news = document.getElementById("news");
+  const forget = () => {
+    sure = null;
+    document.querySelectorAll("[data-act]").forEach((b) => { b.textContent = b.dataset.text; });
+  };
+  document.querySelector("main").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-act]");
+    if (!button || Date.now() - asked < 600) return;
+    const wish = wishOf(button), text = button.dataset.text;
+    now().querySelectorAll(".said").forEach((p) => { p.textContent = ""; });
+    asked = Date.now();
+    if (sure !== wish) {
+      forget();
+      sure = wish;
+      button.textContent = `Tap again to ${text[0].toLowerCase()}${text.slice(1)}`;
+      const mine = asked;
+      setTimeout(() => { if (asked === mine) forget(); }, 5000);
+      return;
+    }
+    forget();
+    act(button, async () => {
+      try {
+        await post("/api/paper/" + button.dataset.act, { id: now().dataset.id, rights: button.dataset.rights });
+      } catch (e) {  // the reason stands above the buttons, where he is looking
+        now().querySelector(".said").textContent = e.message;
+        button.disabled = false;
+        return;
+      }
+      await renew();
+    });
+  });
+  // The part that changes during the day is fetched again when there is something new; the rest of the page stays.
+  const renew = async () => {
+    const text = await fetch(location.href).then((p) => (p.ok ? p.text() : "")).catch(() => "");
+    const fresh = text && new DOMParser().parseFromString(text, "text/html").getElementById("now");
+    if (!fresh || sure !== null) return;
+    const old = now(), held = old.contains(document.activeElement) ? document.activeElement : null;
+    const same = held && (held.dataset.act ? [...fresh.querySelectorAll("[data-act]")].find((b) => wishOf(b) === wishOf(held))
+      : [...fresh.querySelectorAll("a")].find((a) => a.href === held.href));
+    if (fresh.dataset.news !== old.dataset.news) news.textContent = fresh.dataset.news;
+    const said = old.querySelector(".said"), place = fresh.querySelector(".said");
+    if (said && place) place.textContent = said.textContent;  // why something was refused stays until the next tap
+    old.replaceWith(fresh);
+    if (same) same.focus({ preventScroll: true });
+  };
+  const look = async () => {
+    const r = await fetch("/api/paper").catch(() => null);
+    if (r && r.status === 401) { location.replace("/signin#ended"); return; }
+    const state = r && r.ok ? await r.json().catch(() => null) : null;
+    if (state) seen = new Date();
+    lost.hidden = !!state;
+    lost.textContent = state ? "" : `No connection. What you see is old: it is how it stood at ${inIndia(seen)}.`;
+    if (state && state.seen !== now().dataset.seen && sure === null) await renew();
+    setTimeout(look, 2000);
+  };
+  if (now()) setTimeout(look, 2000);
+}
+const chart = document.getElementById("chart");
+if (chart) {
+  const points = JSON.parse(chart.dataset.points), readout = document.getElementById("readout");
+  const width = Number(chart.dataset.width);
+  let now = -1;
+  const price = (v) => (v === null ? "no price"
+    : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const rupees = (v) => (v < 0 ? "−₹" : "₹") + price(Math.abs(v));
+  const place = points[0].length - 1;  // where a point stands from left to right
+  const show = (i) => {
+    now = Math.max(0, Math.min(points.length - 1, i));
+    const [at, both, call, put, index] = points[now], x = points[now][place];
+    chart.querySelectorAll(".cross").forEach((l) => { l.setAttribute("x1", x); l.setAttribute("x2", x); l.classList.add("on"); });
+    readout.textContent = chart.dataset.kind === "total" ? `${at}: ${rupees(both)} in all, ${rupees(call)} that day`
+      : `${at}  both ${price(both)}, call ${price(call)}, put ${price(put)}, NIFTY ${price(index)}`;
+  };
+  const follow = (e) => {
+    const box = chart.querySelector("svg").getBoundingClientRect();
+    const x = ((e.clientX - box.left) / box.width) * width;
+    let nearest = 0;
+    points.forEach((p, i) => { if (Math.abs(p[place] - x) < Math.abs(points[nearest][place] - x)) nearest = i; });
+    show(nearest);
+  };
+  chart.addEventListener("pointerdown", follow);
+  chart.addEventListener("pointermove", follow);
+  chart.addEventListener("keydown", (e) => {
+    const last = points.length;
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -15, PageDown: 15, Home: -last, End: last }[e.key];
+    if (by) { e.preventDefault(); show(now < 0 && e.key !== "End" ? 0 : now + by); }
+  });
 }
 if (document.body.dataset.expires) {
   // leave when the session ends, also if the phone slept in between

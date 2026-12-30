@@ -6,7 +6,9 @@ Quantities are in units, not lots. An index or date that is not in the tables ra
 """
 from __future__ import annotations
 
+import math
 from datetime import date
+from decimal import Decimal
 
 from optiondesk import rules
 from optiondesk.reference import TableError
@@ -31,6 +33,25 @@ def atm_strike_step(index: str, *, on: date, table: Rules | None = None) -> int:
     return _units("atm_strike_step", index, table, on)
 
 
+def at_the_money(price: float, step: int) -> int:
+    """The strike nearest to the index; a price half way between two goes to the higher one."""
+    return math.floor(price / step + 0.5) * step
+
+
 def freeze_qty(index: str, *, on: date, table: Rules | None = None) -> int:
     """The most units NSE takes in one order. It need not be whole lots: 1,800 is 27 lots of 65 (1,755)."""
     return _units("freeze_qty", index, table, on)
+
+
+def order_sizes(index: str, quantity: int, lot: int, *, on: date, table: Rules | None = None) -> list[int]:
+    """The orders one sale or purchase needs: whole lots, none larger than NSE takes."""
+    most = freeze_qty(index, on=on, table=table) // lot * lot
+    return [most] * (quantity // most) + [quantity % most] * (quantity % most > 0)
+
+
+def price_step(segment: str, *, on: date, table: Rules | None = None) -> Decimal:
+    """The smallest step between two prices, in rupees."""
+    row = (table or rules.current()).row("price_step", segment, on=on)
+    if not isinstance(row.value, Decimal) or row.value <= 0:
+        raise TableError(f"{row.where}: price_step must be a decimal number above 0, not {row.value!r}")
+    return row.value

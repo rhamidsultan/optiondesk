@@ -29,3 +29,7 @@ Buying more vendor history (open question in the requirements).
 - TC-F-09a-2 (AC2, unit) Second import of a fixture writes nothing.
 - TC-F-09a-3 (AC3, unit) Seeded sample comparison on fixtures.
 - TC-F-09a-4 (AC4, unit) Import log references the saved DQ report.
+
+## Changed when built (29 Dec 2026)
+- The option files begin on 15 Oct 2024 and end on 21 Oct 2026; the futures, NIFTY and India VIX begin where their files begin.
+- Bank Nifty is left out: NIFTY only until it is live (Hamid, 28 Dec).

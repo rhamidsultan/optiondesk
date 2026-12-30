@@ -1,0 +1,54 @@
+# Choices that are ours, not the market's: the market's rules live in reference_data/. Read by optiondesk.settings.
+
+[prices]
+# When two sources have the same minute, the first one here is used. Zerodha is first: where both have a minute, its
+# highs and lows contain TrueData's almost always, and are wider in two of three (Sep-Oct 2026, stored files).
+source_order = ["zerodha", "truedata", "from_1s"]
+
+# The index file that Algo Lab keeps (NIFTY_minute.csv) is TrueData's up to the end of the trial and Zerodha's after it.
+# Only the days from here on are taken from it, as Zerodha's.
+zerodha_index_from = 2026-10-22
+
+# The quality check of a day (F-10) and its coverage (F-11). Chosen on the owner's own files, Oct 2024 to Dec 2026: near the
+# money no minute is missing, but from 7 strikes in the money on an option is not traded every minute (1.6% of minutes
+# there without a price, 21% at 10 strikes), which says nothing about the data.
+dq_strikes = 6             # strikes on each side of the money that must have a price every minute (300 points)
+dq_intrinsic_tol = 5.0     # rupees an option's best price in a minute may be below the least it was worth in it
+# Points a price may be off before it is a fault, on top of the index's own range in that minute, so that a wild minute is
+# not taken for a wrong price. Measured on real days: strike + call - put differs between strikes by less than 12 points in
+# 99.99% of the minutes, and the forward it gives stays within 32 of its usual distance to the index on 248 days of 250.
+dq_parity_tol = 20.0       # strike + call - put of one strike against the other strikes
+dq_index_tol = 50.0        # that forward less the index, against the half hour before (twice this against the day)
+dq_spike_tol = 20.0        # a high or low this far, and half as much again, beyond the prices around it
+dq_index_spike_pct = 2.0   # an index price this far from both the one before and the one after it is wrong
+dq_flat_minutes = 10       # an index that does not move this long is a fault, unless the market explains it
+dq_settling_minutes = 30   # at the end of its last day an option follows the settlement average, not the index of now
+dq_closing_minutes = 10    # the index's closing value is published up to this long after the close
+coverage_complete_pct = 99  # of the expected prices, for a day to be complete
+coverage_thin_pct = 80      # and to be thin; below it the day is missing
+
+[straddle]
+# docs/STRATEGY.md: sell the call and the put at the money at the entry time, close at the exit time.
+entry_time = 09:20:00
+exit_time = 15:15:00
+
+[fills]
+# How much worse than the price on the screen an order fills, in rupees a unit. Provisional: the owner's 12 real stop fills
+# of Oct 2026 were 0.18 worse than their trigger on average, the worst 1.70. To be measured again from paper (P-11, #98).
+stop_slippage = 0.50
+reentry_slippage = 0.25
+market_slippage = 0.25  # the first sale and every purchase that is not a stop
+# A stop is a stop-limit order: inside a minute it pays at most this much above its trigger. When the price jumps over it,
+# it pays the price it jumped to.
+stop_limit_pct = 3.0
+# When nobody trades one of the two options at the entry time, the pair waits this long for a price; then the day is left.
+entry_wait_minutes = 5
+# A day in which an option that was sold had no price for more minutes than this is left out: its stop could not be seen.
+most_unseen_minutes = 5
+
+[trading]
+# Paper and live only: most lots of one leg in a session. Chosen low on purpose; the owner's own sessions sell one lot.
+most_lots = 5
+# A paper day agrees with the backtest of that day when every trade is this near: minutes and rupees a unit.
+paper_minutes = 1
+paper_rupees = 0.50

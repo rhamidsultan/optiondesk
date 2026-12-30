@@ -86,7 +86,8 @@ def test_deploy_needs_root():
     assert r.returncode == 1 and "root" in r.stderr
 
 
-@pytest.mark.parametrize("script", ["provision.sh", "deploy.sh", "egress-block.sh", "lib.sh"])
+@pytest.mark.parametrize("script", ["provision.sh", "deploy.sh", "egress-block.sh", "lib.sh", "passkey.sh",
+                                    "prices.sh", "send-prices.command"])
 def test_scripts_pass_shellcheck(script):
     shellcheck = shutil.which("shellcheck")
     if not shellcheck:
