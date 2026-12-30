@@ -54,6 +54,10 @@ def test_the_start_page_says_when_it_is_old(device):  # noqa: F811
     page.wait_for_selector("#now:not([data-seen=older])")
     assert page.get_attribute("#now", "data-seen").split()[0] == before.split()[0]
     assert any(u.endswith("/api/paper") for u in asked)
+    page.evaluate("document.addEventListener('click', (e) => e.preventDefault())")  # stay here, to look at the line
+    page.click("text=Paper trading ›")
+    page.click(".menu >> text=Market rules")
+    assert "loading" in page.get_attribute("body", "class")
     page.context.set_offline(True)
     page.wait_for_selector("#lost:not([hidden])")
     assert "No connection. What you see is old" in page.inner_text("#lost")

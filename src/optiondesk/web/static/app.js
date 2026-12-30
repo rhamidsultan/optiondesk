@@ -100,15 +100,20 @@ if ((page === "rules" || page === "backtest") && document.getElementById("pick")
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
 }
-if (message) document.querySelectorAll(".steps a, .menu a, .tabs a").forEach((a) => {
-  a.addEventListener("click", (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
+const LINKS = ".steps a, .menu a, .tabs a";
+if (message) {
+  document.addEventListener("click", (e) => {  // on the document: a part that is fetched again brings new links
+    const a = e.target.closest(LINKS);
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
     a.classList.add("busy");
     document.body.classList.add("loading");
     say("Loading…", true);
   });
-  window.addEventListener("pageshow", () => { a.classList.remove("busy"); document.body.classList.remove("loading"); });
-});
+  window.addEventListener("pageshow", () => {
+    document.querySelectorAll(".busy").forEach((a) => a.classList.remove("busy"));
+    document.body.classList.remove("loading");
+  });
+}
 if (page === "straddle" && document.getElementById("pick")) {
   const day = document.getElementById("day"), time = document.getElementById("time");
   window.addEventListener("pageshow", () => { day.value = day.defaultValue; time.value = time.defaultValue; say(""); });

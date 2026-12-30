@@ -3,7 +3,7 @@
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
 ## The look (31 Dec 2026)
-- #213: tabs (Home, Paper, Chart, Backtest, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
+- #213: tabs (Home, Paper, Chart, Backtests, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
   and the last backtest; an option it has sold shows where its price stands between nothing and its stop; a backtest shows its
   figures as tiles and its months in colour; settings in groups, a backtest's span with one tap. Light and dark, 320 to 1440 px.
   Pieces the pages share are in `optiondesk.web.parts`, every colour is a name at the top of `static/app.css`, and a test measures
