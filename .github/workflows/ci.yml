@@ -339,19 +339,19 @@ jobs:
           docker exec "$app" sh -c 'touch /live/x && rm /live/x'
           docker exec "$app" python -c "import os; assert os.environ['OD_LIVE'] == '/live'"
           # the small program on the other server: a user of its own that reads the recordings and writes nowhere
-          sudo mkdir -p /srv/sec1; mkdir -p ~/.od-forward
+          sudo mkdir -p /opt/algolab/data/sec1 /opt/algolab/runtime /opt/trader; mkdir -p ~/.od-forward  # as on that server
+          echo secret | sudo tee /opt/trader/.secret_key /opt/algolab/secrets.yaml > /dev/null; sudo chmod 750 /opt/algolab
           cp deploy/forward/forward_prices.py ~/.od-forward/
-          printf '{"url": "https://%s", "key": "%s", "folder": "/srv/sec1"}' "$WEB" "$key" > ~/.od-forward/config.json
+          printf '{"url": "https://%s", "key": "%s", "folder": "/opt/algolab/data/sec1"}' "$WEB" "$key" > ~/.od-forward/config.json
           sudo bash -s install < deploy/forward/install.sh
           [ ! -e ~/.od-forward ]  # the key stays only where the service reads it
           [ "$(sudo stat -c '%U:%G:%a' /opt/optiondesk-forward/config.json)" = "root:optiondesk-forward:640" ]
           systemctl is-active optiondesk-forward && systemctl show -p User --value optiondesk-forward | grep -qx optiondesk-forward
           # it is in no other group, and of /opt, where Algo Lab lives, it sees only itself
-          sudo mkdir -p /opt/trader && echo secret | sudo tee /opt/trader/.secret_key > /dev/null
           pid=$(systemctl show -p MainPID --value optiondesk-forward)
           [ "$(sudo awk '/^Groups:/ {print NF - 1}' "/proc/$pid/status")" -le 1 ]
-          [ "$(sudo nsenter -t "$pid" -m ls -A /opt)" = optiondesk-forward ]
-          sudo nsenter -t "$pid" -m ls /srv/sec1
+          sees=$(sudo nsenter -t "$pid" -m find /opt -mindepth 1 | sort | tr '\n' ' '); echo "$sees"
+          [ "$sees" = "/opt/algolab /opt/algolab/data /opt/algolab/data/sec1 /opt/optiondesk-forward /opt/optiondesk-forward/config.json /opt/optiondesk-forward/forward_prices.py " ]
           sudo bash -s remove < deploy/forward/install.sh
           [ ! -e /opt/optiondesk-forward ] && ! id optiondesk-forward 2>/dev/null
           sudo deploy/feed.sh remove && [ "$(code "$key")" = 401 ]
