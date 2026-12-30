@@ -42,6 +42,9 @@ MOST_AT_ONCE = 5  # days compared before the feed is looked at again
 MISSED = 20  # days back in which a trading day without anything is listed afterwards
 PRICES_CHANGED = "prices of earlier minutes changed, and with them trades it had shown"
 UPDATED = "the app was updated during the day and works its earlier trades out differently"
+AFTERWARDS = "worked out afterwards, on {:%d %b}: at the time there were no prices, or nothing ran"
+CAME_LATE = ("a price it needed came late: only at {:%H:%M} could it be worked out that it sold at {:%H:%M}, which no "
+             "real order could have done")
 UNSEEN = "for {} minutes an option it had sold had no price, so its stop could not be seen"
 # What `compared` says of a day that is over; "other" with the paise the backtest made, "left" with its reason.
 SAME, NEAR, BY_HAND, STARTED_LATE, OTHER, LEFT_ALONE = "same", "near", "by hand", "started late", "other", "left"
@@ -130,7 +133,12 @@ def worked_out(sessions: Sessions, store: Store, session: Session, until: dateti
     if found.state == LEFT and not found.filtered and found.reason not in (LATE, STOPPED_BEFORE):
         # a price or a rule it needs is not there: it may still come while the entry waits for a price anyway
         over = until >= datetime.combine(day, session.spec.entry_time, INDIA) + BAR * (fills.entry_wait_minutes + 1)
-    return PaperDay(session.id, until, over, found, _open(strategy), why, now, feed)
+    remark = kept.remark if kept else ""
+    if kept and kept.day.state == LEFT and found.trades:
+        remark = CAME_LATE.format(until, found.trades[0].at)
+    if until == _end(day) and not (kept and kept.day.trades):
+        remark = AFTERWARDS.format(datetime.now(INDIA))
+    return PaperDay(session.id, until, over, found, _open(strategy), why, now, feed, remark)
 
 
 def _open(strategy: Strategy | None) -> tuple[OpenLeg, ...]:

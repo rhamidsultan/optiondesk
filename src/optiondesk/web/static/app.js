@@ -214,7 +214,13 @@ if (page === "paper") {
     }
     forget();
     act(button, async () => {
-      await post("/api/paper/" + button.dataset.act, { id: now().dataset.id, rights: button.dataset.rights });
+      try {
+        await post("/api/paper/" + button.dataset.act, { id: now().dataset.id, rights: button.dataset.rights });
+      } catch (e) {  // the reason stands above the buttons, where he is looking
+        now().querySelector(".said").textContent = e.message;
+        button.disabled = false;
+        return;
+      }
       await renew();
     });
   });

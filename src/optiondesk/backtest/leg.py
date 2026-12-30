@@ -123,8 +123,10 @@ class Leg:
         filled = down(at - self.fills.reentry_slippage, self.tick)
         self.used += 1
         self._start(filled)
-        self.low = min(filled, price)
         events = [Event(REENTERED, self.right, filled, level, at)]
+        if at >= self.stop:  # below about one rupee slippage is more than the stop allows: it is past it already
+            return events + self._watch_stop(at, True)
+        self.low = min(filled, price)
         if self.spec.stop_from_low:
             self.stop = min(self.stop, self._above(self.low))
         return events
@@ -137,7 +139,8 @@ class Leg:
         if self.high is None:
             return None
         if self.spec.reentry_drop_pct > 0:
-            return down(self.high * (1 - Decimal(str(self.spec.reentry_drop_pct)) / HUNDRED), self.tick)
+            wanted = self.high * (1 - Decimal(str(self.spec.reentry_drop_pct)) / HUNDRED)
+            return (wanted / self.tick).to_integral_value(ROUND_FLOOR) * self.tick  # 0 is never reached
         return self.first if self.high > self.first else None
 
     def _watch_stop(self, price: Decimal, jump: bool) -> list[Event]:

@@ -84,7 +84,8 @@ def _compare(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequence
 
 def _charges(spec: Spec, day: Day, side: str, price: int) -> int:
     """Paise for one sale or purchase, in as many orders as the exchange's limit asks for."""
-    most, tick = freeze_qty(spec.underlying, on=day.date), price_step(SEGMENT, on=day.date)
+    lot, tick = day.quantity // spec.lots, price_step(SEGMENT, on=day.date)
+    most = freeze_qty(spec.underlying, on=day.date) // lot * lot
     return sum(order_charges(Order(SEGMENT, side, day.date, ((price * tick, min(most, day.quantity - n)),))).total
                for n in range(0, day.quantity, most))
 
@@ -110,7 +111,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
     step = Fraction(price_step(SEGMENT, on=day.date))
 
     def steps(price: float) -> int:
-        return round(Fraction(str(price)) / step)
+        return max(1, round(Fraction(str(price)) / step))  # a price between nothing and half a step is one step
 
     bars: dict[str, dict[str, Bar]] = {}
     for right in ("CE", "PE"):
@@ -159,6 +160,8 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         if (percent["drop"] or leg.peak > leg.first) and now <= level and at < late and leg.again < spec.reentries:
             leg.again += 1
             sell(at, right, max(1, now - again_worse), now)
+            if now >= leg.stop:  # sold so far below the market that it is past the stop already
+                cover(at, right, now + stop_worse, now)
 
     def result() -> Fraction:
         """Rupees after charges, the open legs at their last prices."""

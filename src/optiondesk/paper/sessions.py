@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS paper_days (
   legs text NOT NULL,
   build text NOT NULL,
   feed text NOT NULL,
+  remark text NOT NULL,
   compared text NOT NULL DEFAULT '',
   compared_with text NOT NULL DEFAULT '',
   PRIMARY KEY (session_id, day));
@@ -107,6 +108,7 @@ class PaperDay:
     left_out: str  # why it does not count, or nothing
     build: str  # version and commit of the app that worked it out
     feed: str  # "live", or which stored day was shown again
+    remark: str = ""  # how it came about, when not minute by minute
     compared: str = ""  # what the backtest of that day says, once its prices are checked
 
 
@@ -133,7 +135,7 @@ def _day(r: dict[str, Any]) -> PaperDay:
     legs = tuple(OpenLeg(leg["right"], *(Decimal(leg[k]) for k in ("sold", "stop", "last")))
                  for leg in json.loads(r["legs"]))
     return PaperDay(r["session_id"], _india(r["until"]), r["over"], Day.from_json(json.loads(r["result"])), legs,
-                    r["left_out"], r["build"], r["feed"], r["compared"])
+                    r["left_out"], r["build"], r["feed"], r["remark"], r["compared"])
 
 
 class Sessions:
@@ -257,13 +259,13 @@ class Sessions:
         """A day that is over stays as it is."""
         legs = json.dumps([{k: str(v) for k, v in vars(leg).items()} for leg in d.legs])
         with self._tx() as cur:
-            cur.execute("INSERT INTO paper_days (session_id, day, until, over, left_out, result, legs, build, feed) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id, day) DO UPDATE SET until "
-                        "= excluded.until, over = excluded.over, left_out = excluded.left_out, result = "
-                        "excluded.result, legs = excluded.legs, build = excluded.build, feed = excluded.feed "
-                        "WHERE NOT paper_days.over",
+            cur.execute("INSERT INTO paper_days (session_id, day, until, over, left_out, result, legs, build, feed, "
+                        "remark) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_id, day) DO "
+                        "UPDATE SET until = excluded.until, over = excluded.over, left_out = excluded.left_out, "
+                        "result = excluded.result, legs = excluded.legs, build = excluded.build, feed = excluded.feed, "
+                        "remark = excluded.remark WHERE NOT paper_days.over",
                         (d.session, d.day.date, d.until, d.over, d.left_out,
-                         json.dumps(d.day.as_json(), sort_keys=True), legs, d.build, d.feed))
+                         json.dumps(d.day.as_json(), sort_keys=True), legs, d.build, d.feed, d.remark))
 
     def fault(self, number: int, text: str) -> None:
         with self._tx() as cur:
