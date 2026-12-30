@@ -175,4 +175,7 @@ def check_for_trading(spec: Spec, most_lots: int) -> None:
 
 
 def read(path: Path) -> Spec:
-    return load(path.read_text())
+    try:
+        return load(path.read_text())
+    except UnicodeDecodeError as e:
+        raise SpecError(f"{path} is not a text file") from e

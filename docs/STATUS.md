@@ -6,7 +6,6 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - B-01 (#24): `optiondesk.spec` is the one form of the straddle's settings, for backtest, paper and live: every setting of
   `docs/STRATEGY.md` with its unit and limits, anything else refused by name. It has the two rules Hamid gave his live straddle on
   28 Dec, off by default: the stop counted from the leg's lowest price, and the re-entry a set % below the high since the stop.
-  Nothing trades on it yet.
 - B-03 (#26): a spec without a day loss limit, or with more than 5 lots a leg, is for research only; paper and live will refuse it.
 - B-06 (#29): `optiondesk.backtest.leg` and `.cycle` are the straddle's rules inside a minute: open, nearer extreme, other extreme,
   close; a stop at its level plus slippage, or at the price it jumped to; stops before re-entries; the other leg's stop to cost
@@ -15,7 +14,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 - B-10 (#33): `optiondesk.backtest.session` is a whole day of the strategy: entry, stops, re-entries, day limits, square-off, with
   charges and slippage in whole paise. Closing by hand, resuming and restoring a session come with paper trading.
 - B-04 (#27): `python -m optiondesk.backtest <store> --from 2026-01-01 --to 2026-12-29` runs the straddle on stored prices, minute by
-  minute, with the lots, expiries, hours and charges of each day. About 0.1 s a day.
+  minute, with the lots, expiries, hours and charges of each day. A tester (30 Dec) worked
+  through odd days, cheap options, large orders and wrong files (`tests/unit/test_backtest_*_more.py`): random settings on thousands of
+  random days, options down to 10 paise, give the same trades here and in the second calculation. All faults found are repaired.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings.
 - **Not checked yet: the backtest on the real prices.** Until that is done, and compared with Algo Lab on the same days, no figure of it

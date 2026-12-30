@@ -34,6 +34,7 @@ session there.
 | --- | --- | --- |
 | Opening gap | NIFTY at the entry time against the close before | NIFTY's opening price against it |
 | VIX or the close before is not known | that check is skipped, and it trades | it does not trade |
+| The last index price is more than 5 minutes older than the entry time | the strike is taken from it | nothing is sold that day |
 | Started after the entry time | enters until the last entry time | nothing is sold that day |
 | The other stop to cost | at once | from the next minute on |
 | Day loss and profit limit | at every price | when a minute is over, closed at the next price; a jump can go past the limit |
