@@ -83,6 +83,15 @@ def test_a_thin_day_is_used_unless_its_own_prices_are_wrong(tmp_path, issues, re
 
 
 @tc("TC-211-3")
+@pytest.mark.parametrize("kind", ["index_apart", "parity"])
+@pytest.mark.parametrize("clock, state", [("15:25", "left"), ("15:26", "traded")])
+def test_prices_that_drift_apart_went_wrong_before_it_is_noticed(tmp_path, kind, clock, state):
+    """A call that stands still from 15:10 is noticed at 15:18: the price at 15:15 was wrong too."""
+    calm(Store(tmp_path), DAY, EXPIRY, issues=[fault(f"{NEAR} options", kind, clock=clock)])
+    assert Backtest(Store(tmp_path), any_day()).day(DAY).state == state
+
+
+@tc("TC-211-3")
 @pytest.mark.parametrize("clock, how, but, reason", [
     ("15:15", {}, "TRUE", "the index does not look right at 15:15"),  # it is closed in that minute
     ("15:16", {}, "TRUE", ""),

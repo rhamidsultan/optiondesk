@@ -148,7 +148,7 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
     if len(day.sources) > 1:
         out.append("The day mixes prices of several sources; the file of the trades names each one's.")
     if one_day(store, INDEX, day.date).state == THIN:
-        out.append("The prices of this day are thin, but not those of the two options it sold.")
+        out.append("The prices of this day are thin, but not those of the two options it sold, up to their close.")
     if day.both_crossed:
         out.append(f"In {_minutes(day.both_crossed)} both options reached a level; which came first is a guess.")
     if day.only_touched:
