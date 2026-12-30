@@ -29,8 +29,14 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   random days, options down to 10 paise, give the same trades here and in the second calculation. All faults found are repaired.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings.
-- **Not checked yet: the backtest on the real prices.** Until that is done, and compared with Algo Lab on the same days, no figure of it
-  should decide anything. It waits for free disk space on the Mac.
+- **Run on the real prices, 30 Dec 2026** (default settings, 1 lot, 1 Oct 2024 to 30 Dec 2026, 32 seconds): 422 of 557 days
+  traded, net Rs 58,054 after charges and slippage; 2024 +6,621, 2025 +51,473, 2026 -40; deepest fall Rs 64,936. The second
+  calculation agrees on 20 of 20 days. Beside Algo Lab's 1-minute backtest with equal settings, 1 Sep to 7 Dec 2026, 37 of the 41
+  days both traded are within Rs 500; on the other 4 a stop was just touched in one and just missed in the other. The fall is
+  larger than the profit and nearly all of it is of 2025, so **no figure should decide anything with real money yet**.
+- #211: past 2,147,483,647 the recorder writes a day's volume below zero. It is read as the exchange sent it, on import and in the
+  live feed, and a fault first seen after the exit no longer costs the day. That brought back 12 days, 7 of them expiry days.
+  The 44 recorded days are imported again by themselves the next time prices are brought in.
 - B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
   by year, month, weekday, days to expiry, re-entries and event days. Margins are still missing (B-13).
 - B-18 (#41), B-02 (#25): the **Backtests** page (`/runs`): ask for many days with any settings, watch the progress, stop it, and read
