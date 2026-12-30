@@ -234,7 +234,8 @@ def _buttons(session: Session, kept: PaperDay | None, waiting: set[str]) -> str:
             out += _button("close", "CE PE", "Close both")
         out += '<p class="small">Closed at the next minute\'s price, and not sold again that day.</p>'
     said = '<p class="said" role="alert"></p>'  # why something he asked for was refused, above the buttons
-    return (f'<div class="acts">{said}{out}{_button("stop", "", "Stop this session")}<p class="small">It closes what is open '
+    return (f'<div class="acts">{said}{out}{_button("stop", "", "Stop this session")}'
+            '<p class="small">It closes what is open '
             "and sells nothing any more. It cannot go on afterwards; its days stay.</p></div>")
 
 
