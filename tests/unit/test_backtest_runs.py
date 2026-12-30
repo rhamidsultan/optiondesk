@@ -343,8 +343,8 @@ def test_the_settings_in_words():
     spec = any_day(day_stop=25_000.0, reentry_drop_pct=20.0, max_gap_pct=0.0)
     said = " | ".join(spec_view.changed(spec))
     assert "Close for the day at this loss: ₹25,000 (usually off)" in said
-    assert "Sell it again this much below its high since the stop: 20 (usually at its first sold price)" in said
-    assert "Skip the day if NIFTY opened further than this from yesterday's close: off (usually 0.6)" in said
+    assert "Sell it again this much below its high since the stop: 20% (usually at its first sold price)" in said
+    assert "Skip the day if NIFTY opened further than this from yesterday's close: off (usually 0.6%)" in said
     assert spec_view.shown("day_stop", 4_000.5) == "₹4000.50"
 
 

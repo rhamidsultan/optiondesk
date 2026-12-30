@@ -32,10 +32,12 @@ dd { margin: 0; font-weight: 600; }
 a.button { display: block; padding: 12px 16px; text-align: center; text-decoration: none; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 h2 { font-size: 20px; margin: 28px 0 8px; }
-/* two columns; one when the text is so large that they would not fit */
-.rows { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7.4em, 34%)), 1fr)); margin: 10px 0 0; }
+/* the label above its value on a phone, beside it where there is room */
+.rows { grid-template-columns: minmax(0, 1fr); margin: 10px 0 0; }
+.rows dd { margin-bottom: 8px; }
+@media (min-width: 481px) { .rows { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .rows dd { margin-bottom: 0; } }
 .rows dt { overflow-wrap: anywhere; }
-.whole { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }  /* on a line of its own rather than broken */
+.whole { display: inline-block; }  /* on a line of its own rather than broken */
 small { display: block; font-size: 14px; font-weight: 400; color: var(--soft); }
 .pick { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin-top: 12px; }
 .pick label { grid-column: 1 / -1; color: var(--soft); }

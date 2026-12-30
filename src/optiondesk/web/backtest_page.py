@@ -11,10 +11,11 @@ from optiondesk.backtest.leg import REENTERED, STOPPED
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.runs import Run, outdated
 from optiondesk.backtest.session import BY_HAND, DAY_STOP, DAY_TARGET, ENTRY, LAST_PRICE, SELL, SQUARE_OFF, Trade
+from optiondesk.contracts import order_sizes
 from optiondesk.prices.coverage import THIN, one_day
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import Store
-from optiondesk.prices.straddle import pair
+from optiondesk.prices.straddle import CannotDraw, pair
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import Spec
@@ -91,8 +92,9 @@ def _small(text: str) -> str:
     return f"<small>{text}</small>" if text else ""
 
 
-def _money(day: Day) -> str:
-    before = f"{signed(day.gross)} before {rupees(day.charges)} of charges at Zerodha for {len(day.trades)} orders"
+def _money(day: Day, spec: Spec) -> str:
+    orders = len(day.trades) * len(order_sizes(INDEX, day.quantity, day.quantity // spec.lots, on=day.date))
+    before = f"{signed(day.gross)} before {rupees(day.charges)} of charges at Zerodha for {orders} orders"
     return (f'<dl class="rows"><dt>Result</dt><dd>{signed(day.net)}{_small(before)}</dd><dt>Slippage in it</dt>'
             f"<dd>{rupees(day.slippage)}{_small('assumed: orders fill worse than the traded price')}</dd></dl>")
 
@@ -206,8 +208,13 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
                        f"{_small('' if day.filtered else seen)}",
                        f'<p><a href="/straddle?date={chosen}#result">See the prices of a straddle that day</a></p>')
     assert day.expiry and day.strike and day.index is not None
-    p = pair(store, INDEX, chosen, spec.entry_time, spec.exit_time, expiry=day.expiry, strike=day.strike)
     marks = [Mark(t.at, LEGS[t.right], float(t.traded), t.side == SELL) for t in day.trades]
+    try:
+        p = pair(store, INDEX, chosen, spec.entry_time, spec.exit_time, expiry=day.expiry, strike=day.strike)
+        drawn, minutes = f'{charts(p, marks)}<p class="small">All times are India\'s (IST).</p>', table(p)
+    except CannotDraw as e:  # an expiry further away than the chart knows
+        minutes = ""
+        drawn = f'<p class="status closed"><strong>No chart of these options.</strong> {html.escape(str(e))}</p>'
     expires = "this day" if day.expiry == chosen else day_text(day.expiry)
     lots = f"{spec.lots} lot{'s' if spec.lots != 1 else ''} of {day.quantity // spec.lots}"
     return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
@@ -215,8 +222,7 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
                  f"what the strategy would have done with {_whose(run)}.</p>"
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
                  f"{points(float(day.index))} at {spec.entry_time:%H:%M}.{_small(seen)}</p>"
-                 f"{trades_table(day, spec)}{_money(day)}"
+                 f"{trades_table(day, spec)}{_money(day, spec)}"
                  f'<p><a href="/backtest.csv?date={chosen}{_of(run)}" download="backtest-{chosen}.csv">Trades as a file'
                  "</a></p>"
-                 f'{charts(p, marks)}<p class="small">All times are India\'s (IST).</p>'
-                 f"{_doubts(store, day, spec)}{table(p)}{spec_view.listed(spec)}")
+                 f"{drawn}{_doubts(store, day, spec)}{minutes}{spec_view.listed(spec)}")

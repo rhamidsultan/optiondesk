@@ -43,6 +43,12 @@ def freeze_qty(index: str, *, on: date, table: Rules | None = None) -> int:
     return _units("freeze_qty", index, table, on)
 
 
+def order_sizes(index: str, quantity: int, lot: int, *, on: date, table: Rules | None = None) -> list[int]:
+    """The orders one sale or purchase needs: whole lots, none larger than NSE takes."""
+    most = freeze_qty(index, on=on, table=table) // lot * lot
+    return [most] * (quantity // most) + [quantity % most] * (quantity % most > 0)
+
+
 def price_step(segment: str, *, on: date, table: Rules | None = None) -> Decimal:
     """The smallest step between two prices, in rupees."""
     row = (table or rules.current()).row("price_step", segment, on=on)

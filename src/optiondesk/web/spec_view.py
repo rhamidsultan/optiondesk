@@ -30,17 +30,23 @@ def shown(name: str, value: object) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
+def _with_unit(name: str, value: object) -> str:
+    text = shown(name, value)
+    return f"{text}%" if FIELDS[name].unit.startswith("%") and text[-1:].isdigit() else text
+
+
 def changed(spec: Spec) -> list[str]:
     """The settings that are not the usual ones."""
     usual = Spec()
-    return [f"{label(name)}: {shown(name, getattr(spec, name))} (usually {shown(name, getattr(usual, name))})"
+    return [f"{label(name)}: {_with_unit(name, getattr(spec, name))} (usually "
+            f"{_with_unit(name, getattr(usual, name))})"
             for name in FIELDS if getattr(spec, name) != getattr(usual, name)]
 
 
 def in_short(spec: Spec, most: int = 3) -> str:
     """What was changed, on one line of a list."""
     names = [name for name in FIELDS if getattr(spec, name) != getattr(Spec(), name)]
-    said = [f"{label(n)}: {shown(n, getattr(spec, n))}" for n in names[:most]]
+    said = [f"{label(n)}: {_with_unit(n, getattr(spec, n))}" for n in names[:most]]
     if len(names) > most:
         said.append(f"and {len(names) - most} more")
     return "; ".join(said) or "The usual settings"
