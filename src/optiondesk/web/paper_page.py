@@ -16,18 +16,19 @@ from optiondesk.backtest.engine import BEFORE, LEFT, OPEN, TRADED, Backtest, ByH
 from optiondesk.backtest.runs import Runs
 from optiondesk.paper import runner
 from optiondesk.paper.feed import Feed, Live, Replay, lag
-from optiondesk.paper.sessions import OpenLeg, PaperDay, Refused, Seen, Session, Sessions
+from optiondesk.paper.sessions import PaperDay, Refused, Seen, Session, Sessions
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, check_for_trading, load
 from optiondesk.web import spec_view
 from optiondesk.web.backtest_page import LEGS, trades_table
+from optiondesk.web.parts import card, hero, rail
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import signed
 
 Clock = Callable[[], datetime]
 TOP = '<p id="lost" class="warn" role="alert" hidden></p><p id="news" class="unseen" role="status"></p>'
-HEAD = f'<nav><a href="/">‹ Start</a></nav><h1>Paper trading</h1>{TOP}'
+HEAD = f'<h1>Paper trading</h1>{TOP}'
 ONE = '<nav><a href="/paper">‹ Paper trading</a></nav>'
 TAG = '<span class="tag">PAPER</span>'
 QUIET = timedelta(minutes=2)  # prices this far behind have stopped
@@ -103,7 +104,7 @@ def _lacking(store: Store | None, session: Session, today: date) -> str:
 
 # --- the list
 
-def _counts(kept: PaperDay) -> bool:
+def counts(kept: PaperDay) -> bool:
     """Whether a traded day belongs in a total: not when its prices were in doubt, or when a stored day was shown."""
     return not (kept.left_out or kept.compared.startswith(runner.LEFT_ALONE) or _again(kept))
 
@@ -126,15 +127,32 @@ def _today(kept: PaperDay | None, session: Session) -> tuple[str, str]:
     held = " and ".join(LEGS[leg.right] for leg in kept.legs)
     holds = f"has sold the {number(day.strike or 0)} {held}" if held else "holds nothing now"
     words = holds if day.state == OPEN else "done for the day"
-    return words + ("" if _counts(kept) else "; does not count"), signed(day.net)
+    return words + ("" if counts(kept) else "; does not count"), signed(day.net)
 
 
-def _card(store: Store | None, session: Session, kept: PaperDay | None, today: date) -> str:
+def session_card(store: Store | None, session: Session, kept: PaperDay | None, today: date) -> str:
     words, amount = _today(kept, session)
     waits = not session.stopped_at and (kept is None or kept.day.state == BEFORE)
     lacks = _lacking(store, session, today) if waits else ""
-    return (f'<a href="/paper?id={session.id}"><span>{TAG} {html.escape(session.name)}<span class="does">{words}</span>'
-            f"<small>{lacks or spec_view.in_short(session.spec, 1)}</small></span><strong>{amount}</strong></a>")
+    legs = rails(kept) if kept and kept.day.state == OPEN else ""
+    return (f'<nav class="menu runs" aria-label="{html.escape(session.name)}"><a href="/paper?id={session.id}"><span>'
+            f'{TAG} {html.escape(session.name)}<span class="does">{words}</span>'
+            f"<small>{lacks or spec_view.in_short(session.spec, 1)}</small></span><strong>{amount}</strong></a></nav>"
+            f"{legs}")
+
+
+def rails(kept: PaperDay) -> str:
+    """Each option it has sold: what it made so far, and where its price is between nothing and its stop."""
+    out = ""
+    for leg in kept.legs:
+        name, room = LEGS[leg.right], leg.stop - leg.last
+        made = signed(int((leg.sold - leg.last) * 100) * (kept.day.quantity or 0))
+        out += (f'<div class="leg"><p><span><span class="chip {leg.right}">{name.upper()}</span>'
+                f'<span class="now">{leg.last:.2f}</span></span>{made}</p>'
+                f"{rail(name.capitalize(), leg.sold, leg.last, leg.stop)}"
+                f'<p class="ends"><span>sold at {leg.sold:.2f}</span><span>'
+                f"{f'{room:.2f} below its stop at' if room > 0 else 'at its stop,'} {leg.stop:.2f}</span></p></div>")
+    return out
 
 
 def _today_of(seen: Seen | None, clock: Clock) -> date:
@@ -142,13 +160,22 @@ def _today_of(seen: Seen | None, clock: Clock) -> date:
     return moment.astimezone(INDIA).date()
 
 
+def today_of(sessions: Sessions, clock: Clock) -> date:
+    return _today_of(sessions.feed(), clock)
+
+
+def situation(sessions: Sessions, clock: Clock) -> str:
+    """The line about today's prices, for the start page."""
+    return _situation(sessions.feed(), clock, any(d.legs for d in sessions.unfinished()))[1]
+
+
 def _sum(every: list[Session], days: dict[int, PaperDay | None], today: date) -> str:
     traded = [(s, d) for s in every if (d := days[s.id]) and d.day.state in (OPEN, TRADED)]
-    counted = [d for s, d in traded if _counts(d) and not s.fault]
+    counted = [d for s, d in traded if counts(d) and not s.fault]
     if len(traded) < 2:
         return ""
     out = f"; {len(traded) - len(counted)} left out, see there" if len(counted) < len(traded) else ""
-    return (f'<h2 class="day">{TAG} {day_text(today)}: {signed(sum(d.day.net for d in counted))}</h2>'
+    return (f'{hero(f"{TAG} {day_text(today)}", signed(sum(d.day.net for d in counted)))}'
             f"<p>{len(counted)} paper session{'s' if len(counted) != 1 else ''} together, after charges{out}.</p>")
 
 
@@ -162,13 +189,14 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
            f'<div id="now" data-seen="{html.escape(mark)}" data-news="{_news(list(days.values()), situation)}">'
            f"{line}{_calendar_ends(today)}{_sum(every, days, today)}")
     for title, which in (("Running", "running"), ("Stopped", "stopped")):
-        cards = "".join(_card(store, s, days[s.id], today) for s in every if s.state == which)
+        cards = "".join(card(session_card(store, s, days[s.id], today)) for s in every if s.state == which)
         if cards:
-            out += f'<h2>{title}</h2><nav class="menu runs" aria-label="{title} sessions">{cards}</nav>'
+            out += f"<h2>{title}</h2>{cards}"
     note = (f'With the settings of <a href="/runs?id={from_run}">that backtest</a>.' if from_run else
             "The form holds optiondesk's usual settings, not those of your Algo Lab session.")
     loss = f"{spec.day_stop:g}" if spec.day_stop else ""
-    return (f'{out}</div><h2 id="new">New paper session</h2><p>{note} It needs a day loss limit and at most '
+    return (f'{out}</div><section class="card"><h2 id="new">New paper session</h2>'
+            f"<p>{note} It needs a day loss limit and at most "
             f"{settings.trading().most_lots} lots a leg.</p>"
             '<form id="start" class="pick two" novalidate><div class="wide-cell"><label for="name">Name</label>'
             f'<input id="name" type="text" maxlength="40" required value="{USUAL_NAME}"></div>'
@@ -178,7 +206,7 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
             'data-setting="day_stop" data-kind="number" type="number" inputmode="decimal" step="any" required '
             f'value="{loss}"></div>'
             f'<details class="wide-cell"><summary>All settings</summary>{spec_view.form(spec, without=("day_stop",))}'
-            '</details><button type="submit">Start on paper</button></form><p id="message" role="alert"></p>')
+            '</details><button type="submit">Start on paper</button></form><p id="message" role="alert"></p></section>')
 
 
 # --- one session
@@ -200,13 +228,8 @@ def _legs(kept: PaperDay) -> str:
     if not kept.legs:
         return "<p><strong>Nothing is sold now.</strong> It may sell again.</p>"
 
-    def row(leg: OpenLeg) -> str:
-        return (f'<tr><th scope="row">{LEGS[leg.right].capitalize()}</th><td>{leg.sold:.2f}</td>'
-                f"<td>{leg.last:.2f}</td><td>{leg.stop:.2f}</td></tr>")
-
-    return ('<h3>Sold now</h3><div class="wide"><table class="sums"><thead><tr><th scope="col">Option</th>'
-            '<th scope="col">Sold at ₹</th><th scope="col">Now ₹</th><th scope="col">Stop ₹</th></tr></thead><tbody>'
-            f"{''.join(map(row, kept.legs))}</tbody></table></div>")
+    note = '<p class="small under">What each made since it was sold, before charges.</p>'
+    return card(rails(kept) + note, "Sold now")
 
 
 def _waiting(kept: PaperDay | None, orders: list[ByHand]) -> tuple[str, set[str]]:
@@ -234,13 +257,13 @@ def _buttons(session: Session, kept: PaperDay | None, waiting: set[str]) -> str:
             out += _button("close", "CE PE", "Close both")
         out += '<p class="small">Closed at the next minute\'s price, and not sold again that day.</p>'
     said = '<p class="said" role="alert"></p>'  # why something he asked for was refused, above the buttons
-    return (f'<div class="acts">{said}{out}{_button("stop", "", "Stop this session")}'
+    return (f'<div class="acts">{said}{out}{_button("stop", "", "Stop this session", "danger")}'
             '<p class="small">It closes what is open '
             "and sells nothing any more. It cannot go on afterwards; its days stay.</p></div>")
 
 
-def _button(what: str, rights: str, text: str) -> str:
-    return (f'<button type="button" class="quiet" data-act="{what}" data-rights="{rights}" data-text="{text}">{text}'
+def _button(what: str, rights: str, text: str, look: str = "quiet") -> str:
+    return (f'<button type="button" class="{look}" data-act="{what}" data-rights="{rights}" data-text="{text}">{text}'
             "</button>")
 
 
@@ -293,16 +316,16 @@ def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date
     still = " What is still sold counts at its last price." if kept.legs else ""
     expires = "this day" if day.expiry == day.date else day_text(day.expiry) if day.expiry else ""
     lots = f"{session.spec.lots} lot{'s' if session.spec.lots != 1 else ''} of {day.quantity // session.spec.lots}"
-    return (f"<p>{before}.{still}</p>{_legs(kept)}{waiting}{buttons}<h3>What it did</h3>"
-            f"<p>{number(day.strike or 0)} straddle, {lots}, expires {expires}.</p>"
-            f"{trades_table(day, session.spec)}{_checked(kept)}")
+    return (f"<p>{before}.{still}</p>{_legs(kept)}{waiting}{buttons}"
+            + card(f"<p>{number(day.strike or 0)} straddle, {lots}, expires {expires}.</p>"
+                   f"{trades_table(day, session.spec)}{_checked(kept)}", "What it did"))
 
 
 def _title(kept: PaperDay, today: date) -> str:
-    amount = f": {signed(kept.day.net)}" if kept.day.state in (OPEN, TRADED) else ""
+    amount = signed(kept.day.net) if kept.day.state in (OPEN, TRADED) else ""
     again = " <small>a stored day, shown again: it does not count</small>" if _again(kept) else ""
     placed = "is" if kept.day.date == today else "was"
-    return (f'<h2 class="day" id="result">{TAG} {day_text(kept.day.date)}{amount}{again}</h2>'
+    return (f'{hero(f"{TAG} {day_text(kept.day.date)}", amount, again)}'
             f"<p><strong>No order {placed} placed.</strong></p>")
 
 
@@ -310,7 +333,7 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
     if not days:
         return ""
     traded = [d for d in days if d.day.state == TRADED]
-    counted = [d for d in traded if _counts(d)]
+    counted = [d for d in traded if counts(d)]
     left_out = len(traded) - len(counted)
     finished = "1 finished day" if len(counted) == 1 else f"{len(counted)} finished days"
     total = f"<p><strong>{signed(sum(d.day.net for d in counted))}</strong> after charges on {finished}"
@@ -323,13 +346,13 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
             what = f"<td><small>{word}</small></td><td>{signed(d.day.net)}</td>"
         rows += (f'<tr><td><a href="/paper?id={session.id}&amp;date={d.day.date}#result">'
                  f"{day_text(d.day.date, year=False)}</a></td>{what}</tr>")
-    return f'<h2>Its days</h2>{total}<div class="wide"><table class="trades">{rows}</table></div>'
+    return card(f'{total}<div class="wide"><table class="trades">{rows}</table></div>', "Its days")
 
 
 def _short_word(kept: PaperDay) -> str:
     if _again(kept):
         return "shown again"
-    if not _counts(kept):
+    if not counts(kept):
         return "does not count"
     said = {runner.SAME: "as the backtest", runner.NEAR: "as the backtest", runner.OTHER: "backtest differs",
             }.get(kept.compared.partition(" ")[0], "")
@@ -371,7 +394,7 @@ def _sure() -> str:
              "yet; "
              "they cost more.",
              "The day's loss limit is looked at when a minute is over. In a jump the loss can be larger.")
-    return "<h2>How sure is this</h2><ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
+    return card("<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>", "How sure is this")
 
 
 def _moment(at: datetime) -> str:

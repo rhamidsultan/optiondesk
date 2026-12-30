@@ -321,7 +321,7 @@ def phone(w):  # noqa: F811
 def test_odd_dates_are_asked_again(phone, query):
     r = phone.get("/rules?" + query)
     assert r.status_code == 400 and "That is not a day." in r.text and "₹" not in r.text and len(r.text) < 2000
-    assert not re.search(r"svg|zzz|Set-Cookie|9999|T00:00", r.text) and "set-cookie" not in r.headers
+    assert not re.search(r"svg/onload|zzz|Set-Cookie|9999|T00:00", r.text) and "set-cookie" not in r.headers
 
 
 @tc("TC-F-19-15")

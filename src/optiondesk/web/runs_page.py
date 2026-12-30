@@ -5,7 +5,7 @@ import html
 import json
 from collections import Counter
 from collections.abc import Callable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from optiondesk.backtest.engine import TRADED, Backtest, Day
@@ -30,19 +30,20 @@ from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, load
 from optiondesk.web import spec_view
+from optiondesk.web.parts import card, hero, tiles
 from optiondesk.web.prices_page import NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import WIDTH, Panel, signed
 
 INDEX = "NIFTY"
 FEW_DAYS = 60  # with fewer the yearly figures are mostly luck
-LIST = '<nav><a href="/">‹ Start</a></nav><h1>Backtests</h1>'
+LIST = '<h1>Backtests</h1>'
 ONE = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Backtest</h1>'
 CHANGED = "The prices or the app changed since this backtest was made."
 STATES = {WAITING: "waits", RUNNING: "running", DONE: "done", FAILED: "failed", STOPPED: "stopped"}
 
 
-def _span(run: Run) -> str:
+def span(run: Run) -> str:
     return f"{day_text(run.first)[4:]} to {day_text(run.last)[4:]}"
 
 
@@ -53,12 +54,27 @@ def _form(stored: list[date], like: Run | None) -> str:
     first, last = (like.first, like.last) if like else (stored[0], stored[-1])
     note = f'<p>As in <a href="/runs?id={like.id}">that backtest</a>.</p>' if like else ""
     limits = f'min="{stored[0]}" max="{stored[-1]}" required'
-    return (f'<h2 id="new">New backtest</h2>{note}<form id="ask" class="pick two" novalidate>'
+    spans = "".join(f'<button type="button" data-from="{day}" data-to="{stored[-1]}">{text}</button>'
+                    for text, day in _starts(stored[-1], stored[0]))
+    return (f'<section class="card"><h2 id="new">New backtest</h2>{note}<form id="ask" class="pick two" novalidate>'
+            f'<div class="spans wide-cell" role="group" aria-label="How far back">{spans}</div>'
             '<div><label for="from">From</label>'
             f'<input id="from" type="date" {limits} value="{first}"></div><div><label for="to">To</label>'
             f'<input id="to" type="date" {limits} value="{last}"></div>'
             f'<details class="wide-cell"><summary>Settings</summary>{spec_view.form(spec)}</details>'
-            '<button type="submit">Start backtest</button></form><p id="message" role="alert"></p>')
+            '<button type="submit">Start backtest</button></form><p id="message" role="alert"></p></section>')
+
+
+def _starts(last: date, first: date) -> list[tuple[str, date]]:
+    """What one tap chooses: a span that ends with the last stored day."""
+    def back(months: int) -> date:
+        month = last.year * 12 + last.month - 1 - months
+        year, month = divmod(month, 12)
+        end = (date(year + month // 11, (month + 1) % 12 + 1, 1) - timedelta(days=1)).day
+        return date(year, month + 1, min(last.day, end)) + timedelta(days=1)
+
+    shorter = [("1 month", back(1)), ("3 months", back(3)), ("6 months", back(6)), ("1 year", back(12))]
+    return [*((text, day) for text, day in shorter if day > first), ("All", first)]
 
 
 def _line(run: Run) -> str:
@@ -68,7 +84,7 @@ def _line(run: Run) -> str:
     result = signed(run.net) if run.state == DONE else state
     if run.state == DONE and run.second[1]:
         result += "<small>do not trust</small>"
-    return (f'<a href="/runs?id={run.id}"><span>{_span(run)}<small>{spec_view.in_short(run.spec)}</small>'
+    return (f'<a href="/runs?id={run.id}"><span>{span(run)}<small>{spec_view.in_short(run.spec)}</small>'
             f"<small>Asked {_moment(run.asked_at)}</small></span>"
             f"<strong>{result}</strong></a>")
 
@@ -84,7 +100,7 @@ def _list(store: Store | None, runs: Runs, like: Run | None) -> str:
         return LIST + NO_PRICES
     every = runs.all()
     lines = "".join(map(_line, every))
-    done = f'<h2>Asked for</h2><nav class="menu runs" aria-label="Backtests">{lines}</nav>' if every else ""
+    done = card(f'<nav class="menu runs" aria-label="Backtests">{lines}</nav>', "Asked for") if every else ""
     return (f'{LIST}<p>What the straddle would have made over many days. No order is placed. One day in detail: '
             f'<a href="/backtest">Backtest of a day</a></p>{_form(stored, like)}{done}')
 
@@ -119,9 +135,8 @@ def _numbers(f: Figures) -> str:
     def small(text: str) -> str:
         return f"<small>{text}</small>"
 
-    before = f"{signed(f.gross)} before {rupees(f.charges)} of charges at Zerodha"
     left = f"{number(f.filtered)} left alone by a day filter, {number(f.unusable)} for want of prices or rules"
-    rows = [("Result", signed(f.net) + small(before)),
+    rows = [("Before charges", signed(f.gross) + small(f"then {rupees(f.charges)} of charges at Zerodha")),
             ("Slippage in it", rupees(f.slippage) + small("assumed: orders fill worse than the traded price")),
             ("Days", f"{number(f.traded)} traded{small(left)}")]
     if f.traded and f.best and f.worst and f.win_rate is not None:
@@ -141,7 +156,7 @@ def _numbers(f: Figures) -> str:
         elif f.sortino is not None and f.calmar is not None:
             rows.append(("Sortino, Calmar", f"{f.sortino:.2f}, {f.calmar:.2f}"
                                             f"{small('a year set against its losing days and its deepest fall')}"))
-    return '<dl class="rows">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in rows) + "</dl>"
+    return tiles(rows)
 
 
 def _chart(f: Figures) -> str:
@@ -151,22 +166,23 @@ def _chart(f: Figures) -> str:
     values = [v for _, v in points]
     low, high = min(0.0, *values), max(0.0, *values)
     room = max(high - low, 1) * 0.06
-    panel = Panel(points[0][0], points[-1][0], low - room, high + room, 230, 10, WIDTH - 78)
+    panel = Panel(points[0][0], points[-1][0], low - room, high + room, 230, 10, WIDTH - 70)
     zero = panel.y(0)
     line = "L".join(f"{panel.x(at)},{panel.y(v)}" for at, v in points)
     body = (panel.frame(False, _short_rupees)
             + f'<line class="limit" x1="0" x2="{panel.x(points[-1][0])}" y1="{zero}" y2="{zero}"/>'
+            f'<path class="area" d="M{panel.x(points[0][0])},{zero}L{line}L{panel.x(points[-1][0])},{zero}Z"/>'
             f'<path class="line both" d="M{line}"/><text x="0" y="250">{_short(f.running[0][0])}</text>'
             f'<text x="{panel.x(points[-1][0])}" y="250" text-anchor="end">{_short(f.running[-1][0])}</text>')
     nets = [f.running[0][1]] + [b - a for (_, a), (_, b) in zip(f.running, f.running[1:], strict=False)]
     data = [[day_text(d), total / 100, net / 100, panel.x(at)]
             for (d, total), net, (at, _) in zip(f.running, nets, points, strict=True)]
-    return ('<h2>The total, day by day</h2><figure id="chart" data-kind="total" tabindex="0" role="group" '
+    return card('<figure id="chart" data-kind="total" tabindex="0" role="group" '
             f'aria-label="The total after each day; use the left and right arrow keys" data-width="{WIDTH}" '
             f'data-points="{html.escape(json.dumps(data, separators=(",", ":")))}"><p id="readout" class="readout" '
             'role="status">Touch the chart, or use the arrow keys, to see a day.</p>'
             f'<svg viewBox="0 0 {WIDTH} 256" role="img" aria-label="Running total in rupees">{body}'
-            f'<line class="cross" x1="0" x2="0" y1="10" y2="230"/></svg></figure>')
+            f'<line class="cross" x1="0" x2="0" y1="10" y2="230"/></svg></figure>', "The total, day by day")
 
 
 def _short_rupees(value: float) -> str:
@@ -205,7 +221,34 @@ def _tables(f: Figures) -> str:
     if len(f.by_event) > 1:
         more += _groups("With an event that day", f.by_event)
     years = _groups("By year", f.by_year) if len(f.by_year) > 1 else ""
-    return f"{years}{_groups('By month', f.by_month, _month)}<details><summary>Other groups</summary>{more}</details>"
+    months = _groups("By month", f.by_month, _month)
+    return (f"{card(_months(f))}<details><summary>The result by year, month, weekday, expiry and more</summary>"
+            f"{years}{months}{more}</details>")
+
+
+def _months(f: Figures) -> str:
+    """A field for each month, year by year; the third of them that moved most stand out."""
+    sizes = sorted((abs(g.net) for g in f.by_month.values()), reverse=True)
+    much = sizes[len(sizes) // 3] if len(sizes) > 2 else 0
+    out, year = "", ""
+    for month, g in f.by_month.items():
+        if month[:4] != year:
+            out += "</ul>" if year else ""
+            year = month[:4]
+            whole = f.by_year.get(year)
+            out += f'<h3>{year}{f": {signed(whole.net)}" if whole else ""}</h3><ul class="months">'
+        kind = ("up" if g.net > 0 else "down" if g.net < 0 else "") + (" much" if much and abs(g.net) > much else "")
+        out += f'<li class="{kind}"><span>{date.fromisoformat(month + "-01"):%b}</span>{_thousands(g.net)}</li>'
+    return f"<h2>Month by month</h2>{out}</ul>" if out else ""
+
+
+def _thousands(paise: int) -> str:
+    """+15.6k: thousands of rupees, for a small field; the exact amounts stand in the tables."""
+    if not paise:
+        return "0"
+    size = abs(paise) / 100
+    text = f"{size:.0f}" if size < 1000 else f"{size / 1000:.1f}k" if size < 99_950 else f"{size / 1e5:.1f}L"
+    return ("+" if paise > 0 else "−") + "\u2060" + text
 
 
 def _days(run: Run, days: list[Day]) -> str:
@@ -254,9 +297,10 @@ def _disputed(run: Run) -> str:
 def _one(runs: Runs, run: Run, store: Store | None) -> str:
     changed = spec_view.changed(run.spec)
     what = ("<p>With the usual settings.</p>" if not changed else
-            "<p>Changed settings:</p><ul>" + "".join(f"<li>{c}</li>" for c in changed) + "</ul>")
-    head = (f'<h2 class="day" id="result">{_span(run)}{f": {signed(run.net)}" if run.state == DONE else ""}</h2>'
-            f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
+            f"<details><summary>{_counted(len(changed), 'setting', 'settings')} changed</summary><ul>"
+            + "".join(f"<li>{c}</li>" for c in changed) + "</ul></details>")
+    head = (hero(span(run), signed(run.net) if run.state == DONE else "")
+            + f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
     out = f"{ONE}{head}{_disputed(run)}{_progress(run, runs.ahead(run.id))}"
     if run.state == DONE and store and outdated(run, store):
         out += f'<p class="status">{CHANGED} A new backtest may come out differently.</p>'
@@ -264,13 +308,14 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
     if days:
         f = figures(days)
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
-        out += f"{part}{_numbers(f)}{_chart(f)}{_doubts(run, f, store)}{_tables(f)}{_days(run, days)}"
+        out += f"{part}{_chart(f)}{_numbers(f)}{card(_doubts(run, f, store))}{_tables(f)}{_days(run, days)}"
     if run.state == DONE:
-        out += (f'<p><a href="/paper?run={run.id}#new">Trade these settings on paper</a></p>' if run.spec.day_stop else
+        link = f'<p><a class="button" href="/paper?run={run.id}#new">Trade these settings on paper</a></p>'
+        out += (link if run.spec.day_stop else
                 "<p>These settings are for research only: they have no day loss limit, which paper and live need.</p>")
     if run.state not in (WAITING, RUNNING):
         out += f'<p><a href="/runs?like={run.id}#new">Another backtest from these settings</a></p>'
-        out += '<button id="delete" type="button" class="quiet">Delete this backtest</button>'
+        out += '<button id="delete" type="button" class="danger">Delete this backtest</button>'
     out += f'<p id="message" role="alert" data-run="{run.id}"></p>'
     if run.ended_at and run.started_at:
         seconds = round((run.ended_at - run.started_at).total_seconds())

@@ -22,11 +22,12 @@ from optiondesk.prices.store import BAR, Store
 from optiondesk.prices.straddle import CannotDraw, MarketClosed, Minute, Pair, Trade, pair
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
+from optiondesk.web.parts import card, hero
 from optiondesk.web.prices_page import NAMES, NO_PRICES, spans
 from optiondesk.web.rules_page import day_text, number, rupees
 
 INDEX = "NIFTY"
-START = '<nav><a href="/">‹ Start</a></nav><h1>Straddle chart</h1>'
+START = '<h1>Straddle chart</h1>'
 WIDTH, GUTTER = 350, 58  # the numbers of the scale stand in the gutter
 PLOT = WIDTH - GUTTER
 SERIES = (("both", "Both together"), ("call", "Call"), ("put", "Put"))
@@ -57,8 +58,8 @@ def points(value: float) -> str:
 
 def signed(paise: int) -> str:
     """With its sign, and never broken after it (a word joiner): a loss would read as a gain."""
-    sign = "" if not paise else ("+" if paise > 0 else "−") + "\u2060"
-    return f'<span class="whole">{sign}{rupees(abs(paise))}</span>'
+    sign, kind = ("", "") if not paise else ("+\u2060", " up") if paise > 0 else ("−\u2060", " down")
+    return f'<span class="whole{kind}">{sign}{rupees(abs(paise))}</span>'
 
 
 # --- the drawing
@@ -273,13 +274,14 @@ def _form(asked: Asked, stored: list[date]) -> str:
                           strike=None, expiry=None)
 
     kept = "".join(f' data-{k}="{v}"' for k, v in (("strike", asked.strike), ("expiry", asked.expiry)) if v)
-    return (f'<form id="pick" class="pick two" novalidate{kept}><div><label for="day">Day</label>'
+    return ('<section class="card">'
+            f'<form id="pick" class="pick two" novalidate{kept}><div><label for="day">Day</label>'
             f'<input id="day" type="date" required value="{asked.day}" min="{stored[0]}" max="{stored[-1]}"></div>'
             '<div><label for="time">Sold at (IST)</label>'
             f'<input id="time" type="time" required value="{asked.at:%H:%M}"></div>'
             '<button type="submit">Show</button></form>'
             '<p id="message" role="alert"></p><nav class="steps" aria-label="Days">'
-            f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav>')
+            f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav></section>')
 
 
 def _no_chart(day: date) -> str:
@@ -326,11 +328,12 @@ def body(store: Store | None, query: Mapping[str, str]) -> tuple[int, str]:
     if asked.day not in stored:
         return 200, f"{top}{_no_chart(asked.day)} {absent}</p>"
     expires = "this day" if p.expiry == p.day else day_text(p.expiry)
-    head = (f'<h2 class="day" id="result">{number(p.strike)} straddle, {day_text(p.day)}</h2><p>Expires {expires}.</p>'
-            f"{_day_note(store, p.day)}{_choices(asked, p, step)}")
+    title = hero(f"{number(p.strike)} straddle, {day_text(p.day)}", more=f"<small>Expires {expires}.</small>")
+    head, choices = f"{title}{_day_note(store, p.day)}", _choices(asked, p, step)
     if not any(m.call is not None or m.put is not None for m in p.minutes):
-        return 200, (f'{top}{head}<p class="status closed"><strong>No prices of this strike and expiry are stored.'
+        return 200, (f"{top}{head}{card(choices)}"
+                     '<p class="status closed"><strong>No prices of this strike and expiry are stored.'
                      "</strong></p>")
     named = ", ".join(f"{NAMES.get(s, html.escape(s))} ({number(n)} minutes)" for s, n in p.sources.most_common())
-    return 200, (f"{top}{head}{charts(p)}{_result(p)}{table(p)}"
+    return 200, (f"{top}{head}{card(choices + charts(p))}{card(_result(p))}{table(p)}"
                  f'<p class="small under">Option prices from {named}, call and put counted apart.</p>')

@@ -35,18 +35,19 @@ def test_a_backtest_from_asking_to_deleting(device, width, scheme):  # noqa: F81
     page.fill("#reentries", "2.5")
     SHOTS.mkdir(exist_ok=True)
     fits(page)
-    page.click("#ask button")
+    page.click("#ask [type=submit]")
     page.wait_for_selector("#message:not(:empty)")
     assert page.inner_text("#message").startswith("“Times a stopped leg is sold again” must be a whole number")
     page.screenshot(path=str(SHOTS / f"runs-form-{width}-{scheme}.png"), full_page=True)
     page.wait_for_timeout(300)  # the picture moves the page
     page.fill("#reentries", "2")
-    page.click("#ask button")
+    page.click("#ask [type=submit]")
     page.wait_for_url("**/runs?id=*")
-    page.wait_for_selector("dl.rows", timeout=60_000)  # it was done, and the page loaded itself again
+    page.wait_for_selector("dl.tiles", timeout=60_000)  # it was done, and the page loaded itself again
+    page.click("summary")  # what was changed
     text = page.inner_text("main")
     assert "Times a stopped leg is sold again: 2 (usually 1)" in text and "How sure is this" in text
-    for summary in page.locator("summary").all():
+    for summary in page.locator("summary").all()[1:]:
         summary.click()
     fits(page)
     page.screenshot(path=str(SHOTS / f"runs-one-{width}-{scheme}.png"), full_page=True)

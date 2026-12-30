@@ -34,7 +34,16 @@ from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
 from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import backtest_page, pages, paper_page, prices_page, rules_page, runs_page, straddle_page
+from optiondesk.web import (
+    backtest_page,
+    home_page,
+    pages,
+    paper_page,
+    prices_page,
+    rules_page,
+    runs_page,
+    straddle_page,
+)
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
@@ -47,6 +56,7 @@ OPEN = CHECKS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                               "font-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
@@ -261,7 +271,13 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request) -> str:
         session = request.state.session
-        return pages.home(environ, version, session.device, session.expires_at)
+        content = home_page.body(price_store, paper_store, runs, papers, passkeys.store.now)
+        return pages.signed_in(environ, "Home", content, "home", session.expires_at)
+
+    @app.get("/more", response_class=HTMLResponse)
+    def more(request: Request) -> str:
+        session = request.state.session
+        return pages.more(environ, version, session.device, session.expires_at)
 
     @app.get("/rules", response_class=HTMLResponse)
     def market_rules(request: Request) -> Response:

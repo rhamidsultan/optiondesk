@@ -13,12 +13,13 @@ from optiondesk.prices.quality import basis, stored_days
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
+from optiondesk.web.parts import card
 from optiondesk.web.rules_page import day_text, number
 
 INDEX, EXCHANGE = "NIFTY", "NSE"
 UNKNOWN = "not known"
 COMMAND = "bash ~/Trading/optiondesk/deploy/send-prices.command"
-START = '<nav><a href="/">‹ Start</a></nav><h1>Price history</h1>'
+START = '<nav><a href="/more">‹ More</a></nav><h1>Price history</h1>'
 NO_PRICES = ('<p class="status closed"><strong>No prices here yet.</strong> On the Mac, run '
              f"<code>{COMMAND}</code></p>")
 NAMES = {"zerodha": "Zerodha", "truedata": "TrueData", "from_1s": "1-second recordings"}
@@ -221,9 +222,10 @@ def body(store: Store | None, asked: str | None, today: date) -> tuple[int, str]
         return f'<a href="/data?date={there[-1]}">{text.format(month)}</a>'
 
     nav = f'<nav class="steps" aria-label="Months">{step(-1, "‹ {:%B %Y}")}{step(1, "{:%B %Y} ›")}</nav>'
-    parts = [START, _summary(days, today), f"<h2>{first:%B %Y}</h2>", nav,
-             _grid(first, in_month, chosen, (stored[0], stored[-1])), _legend(),
-             _detail(chosen, next((d for d in in_month if d.date == chosen), None)), _imported(store, days)]
+    parts = [START, _summary(days, today),
+             card(nav + _grid(first, in_month, chosen, (stored[0], stored[-1])), f"{first:%B %Y}"),
+             card(_detail(chosen, next((d for d in in_month if d.date == chosen), None))),
+             _legend(), _imported(store, days)]
     return 200, "".join(parts)
 
 

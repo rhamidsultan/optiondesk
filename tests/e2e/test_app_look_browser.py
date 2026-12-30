@@ -1,0 +1,42 @@
+"""The tabs and the start page in a real Chrome (PBI #213)."""
+import pytest
+
+from tests.e2e.test_runs_browser import fits
+from tests.e2e.test_sign_in_browser import add, chrome, device  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.req("PAP-06")
+
+
+@pytest.mark.tc("TC-213-1", "TC-213-7")
+@pytest.mark.parametrize("width, scheme", [(320, "dark"), (390, "light"), (1440, "light")])
+def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # noqa: F811
+    page = device(width, 780, scheme)
+    add(page)
+    for text, path in {"Paper": "/paper", "Chart": "/straddle", "Backtest": "/runs", "More": "/more", "Home": "/"}.items():
+        page.click(f".tabs >> text='{text}'")
+        page.wait_for_url(f"**{path}")
+        page.wait_for_load_state()
+        assert page.inner_text(".tabs [aria-current]").strip() == text
+        fits(page)
+        for tab in page.locator(".tabs a").all():
+            box = tab.bounding_box()
+            assert box["height"] >= 44 and box["width"] >= 44
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        tabs = page.locator(".tabs").bounding_box()
+        for box in [e.bounding_box() for e in page.locator("main > *:visible").all()][-2:]:
+            if box and box["height"] > 1:  # the end of the page is above the tabs, or beside them
+                assert box["y"] + box["height"] <= tabs["y"] + 1 or box["x"] >= tabs["x"] + tabs["width"]
+
+
+@pytest.mark.tc("TC-213-6")
+def test_a_span_with_one_tap(device):  # noqa: F811
+    page = device(390, 780, "light")
+    add(page)
+    page.goto("/runs")
+    first, last = page.input_value("#from"), page.input_value("#to")
+    assert page.inner_text(".spans [aria-pressed=true]") == "All"
+    page.fill("#from", last)
+    page.dispatch_event("#from", "change")
+    assert page.locator(".spans [aria-pressed=true]").count() == 0
+    page.click(".spans >> text=All")
+    assert (page.input_value("#from"), page.input_value("#to")) == (first, last)

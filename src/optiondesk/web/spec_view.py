@@ -8,6 +8,10 @@ from optiondesk.web.rules_page import number
 
 PLAIN = ("name", "yes or no", "HH:MM, India time")  # units that need no word beside the value
 FIXED = ("underlying",)  # NIFTY only until it is live
+GROUPS = (("What it sells", ("lots", "min_dte")), ("When", ("entry_time", "last_entry_time", "exit_time")),
+          ("Stops", ("leg_stop_pct", "trail_to_cost", "stop_from_low", "stop_order_step")),
+          ("Selling again", ("reentries", "reentry_drop_pct")), ("Limits of the day", ("day_stop", "day_target")),
+          ("Days it leaves alone", ("vix_min", "vix_max", "vix_jump_pct", "max_gap_pct", "skip_events")))
 
 
 def label(name: str) -> str:
@@ -64,10 +68,16 @@ def listed(spec: Spec) -> str:
 
 def form(spec: Spec, without: tuple[str, ...] = ()) -> str:
     """A field for each setting; static/app.js reads them (`data-setting`)."""
-    return '<div class="settings">' + "".join(
-        f'<div><label for="{name}">{f.label}{"" if f.unit in PLAIN else f" <small>{f.unit}</small>"}</label>'
-        f"{_input(name, getattr(spec, name))}</div>" for name, f in FIELDS.items()
-        if name not in FIXED + without) + "</div>"
+    def line(name: str) -> str:
+        f = FIELDS[name]
+        unit = "" if f.unit in PLAIN else f" <small>{f.unit}</small>"
+        return f'<div><label for="{name}">{f.label}{unit}</label>{_input(name, getattr(spec, name))}</div>'
+
+    out = ""
+    for title, names in GROUPS:
+        lines = "".join(line(name) for name in names if name not in without)
+        out += f"<fieldset><legend>{title}</legend>{lines}</fieldset>" if lines else ""
+    return f'<div class="settings">{out}</div>'
 
 
 def _input(name: str, value: object) -> str:

@@ -87,7 +87,7 @@ if (page === "sign-in") {
   onTap("sign-in", signIn, "Signing in…");
 }
 if (page === "enrol") onTap("enrol", enrol, "Adding this device…");
-if (page === "home") onTap("sign-out", signOut, "Signing out…");
+if (page === "more") onTap("sign-out", signOut, "Signing out…");
 if ((page === "rules" || page === "backtest") && document.getElementById("pick")) {
   const day = document.getElementById("day");
   window.addEventListener("pageshow", () => { day.value = day.defaultValue; say(""); });  // after "back" too
@@ -99,7 +99,7 @@ if ((page === "rules" || page === "backtest") && document.getElementById("pick")
   });
   day.addEventListener("change", () => say(day.value === day.defaultValue ? "" : "Tap Show to see this day.", true));
 }
-if (message) document.querySelectorAll(".steps a, .menu a").forEach((a) => {
+if (message) document.querySelectorAll(".steps a, .menu a, .tabs a").forEach((a) => {
   a.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
     a.classList.add("busy");
@@ -138,12 +138,17 @@ if (page === "runs") {
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
   if (ask) ask.addEventListener("submit", (e) => {
     e.preventDefault();
-    act(ask.querySelector("button"), async () => {
+    act(ask.querySelector("[type=submit]"), async () => {
       const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) });
       say("Starting…", true);
       location.assign("/runs?id=" + id);
     });
   });
+  const spans = ask ? [...ask.querySelectorAll("[data-from]")] : [];
+  const mark = () => spans.forEach((b) => b.setAttribute("aria-pressed", b.dataset.from === ask.from.value && b.dataset.to === ask.to.value));
+  spans.forEach((b) => b.addEventListener("click", () => { ask.from.value = b.dataset.from; ask.to.value = b.dataset.to; mark(); }));
+  if (ask) { mark(); ask.from.addEventListener("change", mark); ask.to.addEventListener("change", mark);
+    window.addEventListener("pageshow", mark); }
   const stop = document.getElementById("stop"), remove = document.getElementById("delete");
   if (stop) stop.addEventListener("click", () => act(stop, async () => {
     await post("/api/runs/stop", { id: progress.dataset.run });

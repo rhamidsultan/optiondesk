@@ -24,5 +24,6 @@ def test_from_the_start_page_to_the_prices(device, width, scheme):  # noqa: F811
     for box in page.locator("main a").all():
         assert box.bounding_box()["height"] >= 44, box.inner_text()
     page.screenshot(path=str(shots / f"prices-{width}-{scheme}.png"), full_page=True)
-    page.click("text=‹ Start")
-    assert page.inner_text("h1") == "optiondesk"
+    page.click("text=‹ More")
+    page.wait_for_selector("[data-page=more]")
+    assert page.inner_text("h1") == "More"

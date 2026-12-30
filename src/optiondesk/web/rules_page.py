@@ -159,7 +159,7 @@ class Sheet:
         if len(found) < SHOWN:
             body += (f"<p>{UNKNOWN if not found else 'Later expiries are not known'}: the holiday lists here end on "
                      f"{day_text(last)}.</p>")
-        return head + body
+        return f'<section class="card">{head}{body}</section>'
 
     def _why(self, e: Expiry) -> str:
         holiday = self.days.holiday(EXCHANGE, e.due)
@@ -256,7 +256,7 @@ def _link(day: date, text: str, **attrs: str) -> str:
 
 def _section(title: str, rows: list[tuple[str, str | None]]) -> str:
     lines = "".join(f"<dt>{label}</dt><dd>{UNKNOWN if value is None else value}</dd>" for label, value in rows)
-    return f'<h2>{title}</h2><dl class="rows">{lines}</dl>'
+    return f'<section class="card"><h2>{title}</h2><dl class="rows">{lines}</dl></section>'
 
 
 def _picker(day: date, today: date, days: Calendar) -> str:
@@ -270,9 +270,10 @@ def _picker(day: date, today: date, days: Calendar) -> str:
     steps += "" if day == today else '<a href="/rules">Today</a>'
     steps += (_link(after, f"{day_text(after, year=False)} ›", aria_label=f"Next trading day, {day_text(after)}")
               if after else "<span></span>")
-    return (f'<form id="pick" class="pick" novalidate><label for="day">Day</label><input id="day" type="date" required '
+    return ('<section class="card">'
+            f'<form id="pick" class="pick" novalidate><label for="day">Day</label><input id="day" type="date" required '
             f'value="{day}" min="{first}" max="{last}"><button type="submit">Show</button></form>'
-            f'<p id="message" role="alert"></p><nav class="steps" aria-label="Trading days">{steps}</nav>')
+            f'<p id="message" role="alert"></p><nav class="steps" aria-label="Trading days">{steps}</nav></section>')
 
 
 def _age(day: date, today: date) -> str:
@@ -299,7 +300,7 @@ def _age(day: date, today: date) -> str:
 def body(asked: str | None, today: date) -> tuple[int, str]:
     """(status code, the page's content) for `/rules?date=<asked>`; without a date it is today's."""
     days, table = trading_calendar.current(), rules.current()
-    start = '<nav><a href="/">‹ Start</a></nav><h1>Market rules</h1>'
+    start = '<nav><a href="/more">‹ More</a></nav><h1>Market rules</h1>'
     try:
         day = today if asked is None else parse_date(asked)
     except ValueError:
