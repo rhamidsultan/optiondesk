@@ -2,13 +2,13 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
-
 ## The look (31 Dec 2026)
 - #213: tabs (Home, Paper, Chart, Backtest, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
   and the last backtest; an option it has sold shows where its price stands between nothing and its stop; a backtest shows its
   figures as tiles and its months in colour; settings in groups, a backtest's span with one tap. Light and dark, 320 to 1440 px.
   Pieces the pages share are in `optiondesk.web.parts`, every colour is a name at the top of `static/app.css`, and a test measures
   the contrast of each pair.
+
 ## Paper trading (30 Dec 2026)
 - P-03 (#90), with parts of P-05, P-06 and P-21: the **Paper trading** page (`/paper`): start a session with any settings (it needs a day loss
   limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.

@@ -127,14 +127,16 @@ def _today(kept: PaperDay | None, session: Session) -> tuple[str, str]:
     held = " and ".join(LEGS[leg.right] for leg in kept.legs)
     holds = f"has sold the {number(day.strike or 0)} {held}" if held else "holds nothing now"
     words = holds if day.state == OPEN else "done for the day"
-    return words + ("" if counts(kept) else "; does not count"), signed(day.net)
+    if held and session.stopped_at:
+        words = f"stopping: closes the {number(day.strike or 0)} {held} at the next minute's price"
+    return words + ("" if counts(kept) else "; does not count"), f"{signed(day.net)}<small>after charges</small>"
 
 
 def session_card(store: Store | None, session: Session, kept: PaperDay | None, today: date) -> str:
     words, amount = _today(kept, session)
     waits = not session.stopped_at and (kept is None or kept.day.state == BEFORE)
     lacks = _lacking(store, session, today) if waits else ""
-    legs = rails(kept) if kept and kept.day.state == OPEN else ""
+    legs = rails(kept) if kept and kept.day.state == OPEN and not session.fault else ""
     return (f'<nav class="menu runs" aria-label="{html.escape(session.name)}"><a href="/paper?id={session.id}"><span>'
             f'{TAG} {html.escape(session.name)}<span class="does">{words}</span>'
             f"<small>{lacks or spec_view.in_short(session.spec, 1)}</small></span><strong>{amount}</strong></a></nav>"
@@ -146,13 +148,13 @@ def rails(kept: PaperDay) -> str:
     out = ""
     for leg in kept.legs:
         name, room = LEGS[leg.right], leg.stop - leg.last
+        where = f"{abs(room):.2f} {'below' if room > 0 else 'above'} its stop at" if room else "at its stop,"
         made = signed(int((leg.sold - leg.last) * 100) * (kept.day.quantity or 0))
-        out += (f'<div class="leg"><p><span><span class="chip {leg.right}">{name.upper()}</span>'
-                f'<span class="now">{leg.last:.2f}</span></span>{made}</p>'
+        out += (f'<div class="leg"><p><span><span class="chip {leg.right}">{name.upper()}</span> '
+                f'{number(kept.day.strike or 0)}</span><span class="now">now ₹{leg.last:.2f}</span>{made}</p>'
                 f"{rail(name.capitalize(), leg.sold, leg.last, leg.stop)}"
-                f'<p class="ends"><span>sold at {leg.sold:.2f}</span><span>'
-                f"{f'{room:.2f} below its stop at' if room > 0 else 'at its stop,'} {leg.stop:.2f}</span></p></div>")
-    return out
+                f'<p class="ends"><span>sold at ₹{leg.sold:.2f}</span><span>{where} ₹{leg.stop:.2f}</span></p></div>')
+    return out + '<p class="small">Each since it was sold, before charges.</p>' if out else ""
 
 
 def _today_of(seen: Seen | None, clock: Clock) -> date:
@@ -164,15 +166,16 @@ def today_of(sessions: Sessions, clock: Clock) -> date:
     return _today_of(sessions.feed(), clock)
 
 
-def situation(sessions: Sessions, clock: Clock) -> str:
-    """The line about today's prices, for the start page."""
-    return _situation(sessions.feed(), clock, any(d.legs for d in sessions.unfinished()))[1]
+def situation(sessions: Sessions, clock: Clock) -> tuple[str, str]:
+    """(one word, the line) about today's prices, for the start page."""
+    return _situation(sessions.feed(), clock, any(d.legs for d in sessions.unfinished()))
 
 
-def _sum(every: list[Session], days: dict[int, PaperDay | None], today: date) -> str:
+def total(every: list[Session], days: dict[int, PaperDay | None], today: date, least: int = 2) -> str:
+    """The result of the day; the list shows it from the second session on, the start page always."""
     traded = [(s, d) for s in every if (d := days[s.id]) and d.day.state in (OPEN, TRADED)]
     counted = [d for s, d in traded if counts(d) and not s.fault]
-    if len(traded) < 2:
+    if len(traded) < least or least == 1 and not counted:  # the start page: no large 0 when nothing counts
         return ""
     out = f"; {len(traded) - len(counted)} left out, see there" if len(counted) < len(traded) else ""
     return (f'{hero(f"{TAG} {day_text(today)}", signed(sum(d.day.net for d in counted)))}'
@@ -186,8 +189,8 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
     holds = any(d and d.legs for d in days.values())
     situation, line = _situation(seen, clock, holds)
     out = (f"{HEAD}<p>The strategy on the prices of the day, minute by minute. <strong>No order is placed.</strong></p>"
-           f'<div id="now" data-seen="{html.escape(mark)}" data-news="{_news(list(days.values()), situation)}">'
-           f"{line}{_calendar_ends(today)}{_sum(every, days, today)}")
+           f'<div id="now" data-seen="{html.escape(mark)}" data-news="{news(list(days.values()), situation)}">'
+           f"{line}{_calendar_ends(today)}{total(every, days, today)}")
     for title, which in (("Running", "running"), ("Stopped", "stopped")):
         cards = "".join(card(session_card(store, s, days[s.id], today)) for s in every if s.state == which)
         if cards:
@@ -214,7 +217,7 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
 TOLD = {"gone": "Paper trading is not running. ", "stopped": "The prices have stopped. "}
 
 
-def _news(days: Sequence[PaperDay | None], situation: str) -> str:
+def news(days: Sequence[PaperDay | None], situation: str) -> str:
     """What a screen reader is told when it changes: a warning, and the last sale or purchase."""
     trades = [(t.at, f"{t.at:%H:%M} {'sold' if t.side == 'sell' else 'bought back'} the {LEGS[t.right]} at "
                      f"{t.price:.2f}")
@@ -228,8 +231,7 @@ def _legs(kept: PaperDay) -> str:
     if not kept.legs:
         return "<p><strong>Nothing is sold now.</strong> It may sell again.</p>"
 
-    note = '<p class="small under">What each made since it was sold, before charges.</p>'
-    return card(rails(kept) + note, "Sold now")
+    return card(rails(kept), "Sold now")
 
 
 def _waiting(kept: PaperDay | None, orders: list[ByHand]) -> tuple[str, set[str]]:
@@ -252,7 +254,8 @@ def _buttons(session: Session, kept: PaperDay | None, waiting: set[str]) -> str:
         return ""
     out, legs = "", [leg.right for leg in kept.legs if leg.right not in waiting] if kept else []
     if kept and kept.day.state == OPEN and legs:
-        out += "".join(_button("close", right, f"Close the {LEGS[right]}") for right in legs)
+        look = "quiet half" if len(legs) == 2 else "quiet"
+        out += "".join(_button("close", right, f"Close the {LEGS[right]}", look) for right in legs)
         if len(legs) == 2:
             out += _button("close", "CE PE", "Close both")
         out += '<p class="small">Closed at the next minute\'s price, and not sold again that day.</p>'
@@ -316,7 +319,7 @@ def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date
     still = " What is still sold counts at its last price." if kept.legs else ""
     expires = "this day" if day.expiry == day.date else day_text(day.expiry) if day.expiry else ""
     lots = f"{session.spec.lots} lot{'s' if session.spec.lots != 1 else ''} of {day.quantity // session.spec.lots}"
-    return (f"<p>{before}.{still}</p>{_legs(kept)}{waiting}{buttons}"
+    return (f"<p>{_no_order(kept, today)} {before}.{still}</p>{_legs(kept)}{waiting}{buttons}"
             + card(f"<p>{number(day.strike or 0)} straddle, {lots}, expires {expires}.</p>"
                    f"{trades_table(day, session.spec)}{_checked(kept)}", "What it did"))
 
@@ -324,9 +327,12 @@ def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date
 def _title(kept: PaperDay, today: date) -> str:
     amount = signed(kept.day.net) if kept.day.state in (OPEN, TRADED) else ""
     again = " <small>a stored day, shown again: it does not count</small>" if _again(kept) else ""
-    placed = "is" if kept.day.date == today else "was"
     return (f'{hero(f"{TAG} {day_text(kept.day.date)}", amount, again)}'
-            f"<p><strong>No order {placed} placed.</strong></p>")
+            + ("" if kept.day.state in (OPEN, TRADED) else f"<p>{_no_order(kept, today)}</p>"))
+
+
+def _no_order(kept: PaperDay, today: date) -> str:
+    return f"<strong>No order {'is' if kept.day.date == today else 'was'} placed.</strong>"
 
 
 def _earlier(session: Session, days: list[PaperDay]) -> str:
@@ -365,7 +371,7 @@ def _one(store: Store | None, sessions: Sessions, session: Session, clock: Clock
     kept = next((d for d in days if d.day.date == (asked or today)), None)
     situation, line = _situation(seen, clock, bool(kept and kept.legs))
     out = (f'{ONE}<h1>{TAG} {html.escape(session.name)}</h1>{TOP}<div id="now" data-seen="{html.escape(mark)}" '
-           f'data-id="{session.id}" data-news="{_news([kept], situation)}">{line}')
+           f'data-id="{session.id}" data-news="{news([kept], situation)}">{line}')
     if session.fault:
         out += ('<p class="warn"><strong>This session cannot be worked out now.</strong> It is tried again every '
                 f"minute. If this stays, tell Claude what it says here:<small>{html.escape(session.fault)}</small></p>")

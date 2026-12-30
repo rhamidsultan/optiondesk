@@ -75,6 +75,7 @@ function onTap(id, action, waiting) {
 }
 
 function go(path) {
+  document.body.classList.add("loading");
   say("Loading…", true);
   const to = new URL(path, location.href);
   if (to.pathname + to.search !== location.pathname + location.search) { location.assign(to); return; }
@@ -103,9 +104,10 @@ if (message) document.querySelectorAll(".steps a, .menu a, .tabs a").forEach((a)
   a.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;  // those open it elsewhere
     a.classList.add("busy");
+    document.body.classList.add("loading");
     say("Loading…", true);
   });
-  window.addEventListener("pageshow", () => a.classList.remove("busy"));
+  window.addEventListener("pageshow", () => { a.classList.remove("busy"); document.body.classList.remove("loading"); });
 });
 if (page === "straddle" && document.getElementById("pick")) {
   const day = document.getElementById("day"), time = document.getElementById("time");
@@ -186,7 +188,7 @@ if (page === "runs") {
     setTimeout(look, 1000);
   }
 }
-if (page === "paper") {
+if (page === "paper" || page === "home") {
   const start = document.getElementById("start");
   if (start) start.addEventListener("submit", (e) => {
     e.preventDefault();

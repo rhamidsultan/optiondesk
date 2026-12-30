@@ -41,7 +41,8 @@ def test_every_page_has_the_tabs_and_says_where_it_is(w):  # noqa: F811
         assert re.findall(r'href="(.*?)"', tabs) == ["/", "/paper", "/straddle", "/runs", "/more"]
         assert re.findall(r'href="([^"]*)" aria-current="page"', tabs) == [tab], path
         assert page.count("<h1") == 1 and "data-env-bar" in page and "style=" not in page
-    font = phone.get("/static/plex.woff2")
+    font = w.browser().get("/static/plex.woff2")  # before the sign-in too, and kept by the browser
+    assert "max-age" in font.headers["cache-control"] and phone.get("/").headers["cache-control"] == "no-store"
     assert font.status_code == 200 and "font-src 'self'" in phone.get("/").headers["content-security-policy"]
     assert "Signed in on" in phone.get("/more").text and 'id="sign-out"' in phone.get("/more").text
 
@@ -64,16 +65,18 @@ def test_the_start_page_through_a_day(sessions, store, url):  # noqa: F811
     number = start(sessions, at("09:05"), "Morning <b>")
     here.go(at("09:10"))
     body, text = start_page(here)
-    assert "sells at 09:20" in text and "Paper result" not in text and "<b>" not in body
+    assert "sells at 09:20" in text and "PAPER Thu 22 Jan 2026" not in text and "<b>" not in body
     here.go(at("09:30"))
     body, text = start_page(here)
     net = sessions.day(number, DAY).day.net
-    assert f"Paper result, Thu 22 Jan: {text_of(signed(net))}" in text
+    assert f"PAPER Thu 22 Jan 2026: {text_of(signed(net))} 1 paper session together" in text
+    assert 'id="now" data-seen="fine 2026-01-22 09:30' in body and "Paper: 09:20 sold the" in body  # it refreshes
     assert body.count('class="rail"') == 2 and 'aria-label="Call at 100.00, sold at 99.75, stop at 129.70"' in body
     assert f'href="/paper?id={number}"' in body and "Prices until 09:30 IST" in text
+    assert "NIFTY 50 23,499.00" in text and "Thu 22 Jan 2026, until 09:30 IST" in text  # not what comes later that day
     run = done(here.runs, store)
     text = start_page(here)[1]
-    assert f"1 days traded, {100 if run.net > 0 else 0}% won {text_of(signed(run.net))}" in text
+    assert f"1 day traded, {100 if run.net > 0 else 0}% won" in text and text_of(signed(run.net)) in text
 
 
 @tc("TC-213-2")
@@ -83,10 +86,73 @@ def test_the_market_line_moves_only_against_the_trading_day_before(tmp_path):
     here = Store(tmp_path)
     fill(here, day("2026-01-21"), price="24000")
     fill(here, day("2026-01-22"), price="24240")
-    assert "+1.00%" in home_page._market(here, None) and "Thu 22 Jan 2026" in home_page._market(here, None)
+    for today in (None, day("2026-01-22"), day("2026-01-23"), day("2026-01-24"), day("2026-01-26")):
+        shown = home_page._market(here, today)  # also before the open, at a weekend, on a holiday, without a live feed
+        assert "+1.00%" in shown and "Thu 22 Jan 2026, at the close" in shown, today
+    fill(here, day("2026-01-23"), expiry=day("2026-01-27"), strikes=range(24_000, 24_050, 50), price="100")
+    assert "Thu 22 Jan 2026" in home_page._market(here, None)  # a day with options but no index
     fill(here, day("2026-01-28"), price="24000")  # the 27th is not here
     text = text_of(home_page._market(here, None))
     assert "24,000.00" in text and "%" not in text
+
+
+@tc("TC-213-2", "TC-213-3")
+def test_a_fault_is_not_counted_and_a_stopped_day_still_is(sessions, store, url):  # noqa: F811
+    here = Here(sessions, store, url)
+    one, two = start(sessions, at("09:05")), start(sessions, at("09:06"))
+    here.go(at("09:30"))
+    net = text_of(signed(sessions.day(one, DAY).day.net))
+    sessions.fault(two, "a bug")
+    body, text = start_page(here)
+    assert f"PAPER Thu 22 Jan 2026: {net} 1 paper session together, after charges; 1 left out" in text
+    assert body.count('class="rail"') == 2 and here.page()[1].count('class="rail"') == 2  # not those of the fault
+    sessions.fault(two, "")
+    for number in (one, two):
+        sessions.stop(number, at=at("09:31"))
+    body, text = start_page(here)  # until the next minute it still holds them
+    assert text.count("stopping: closes the 23,500 call and put at the next minute's price") == 2
+    assert body.count('class="rail"') == 4 and "Nothing runs on" not in text and "Prices until 09:30 IST" in text
+    here.go(at("09:40"))
+    text = start_page(here)[1]
+    assert "2 paper sessions together" in text and "PAPER Thu 22 Jan 2026: −₹" in text and "Nothing runs on" in text
+
+
+@tc("TC-213-2", "TC-213-5")
+def test_a_result_not_to_be_trusted_or_not_finished_says_so(runs, sessions, store, monkeypatch):  # noqa: F811
+    from optiondesk.backtest import runs as stored
+
+    def shown() -> str:
+        return text_of(home_page.body(store, store, runs, sessions, at_noon))
+
+    def at_noon():
+        return at("12:00")
+
+    run = done(runs, store)
+    monkeypatch.setattr(home_page, "outdated", lambda *_: False)
+    assert "do not trust" not in shown() and "changed since" not in shown()
+    monkeypatch.setattr(home_page, "outdated", lambda *_: True)
+    monkeypatch.setattr(stored.Run, "second", property(lambda _: (1, [DAY])))
+    assert "do not trust" in shown() and "the prices or the app changed since" in shown()
+    days = runs.days(run.id)
+    from optiondesk.backtest.results import figures
+    f = figures(days)
+    assert f"<dt>Result</dt><dd>{signed(f.net)}" in runs_page._numbers(f, False)  # of a stopped or failed one
+    assert "<dt>Result</dt>" not in runs_page._numbers(f, True)
+
+
+@tc("TC-213-3")
+def test_what_is_said_about_the_room_to_the_stop(sessions, store, url):  # noqa: F811
+    from dataclasses import replace
+
+    from optiondesk.web import paper_page
+    here = Here(sessions, store, url)
+    number = start(sessions, at("09:05"))
+    here.go(at("09:30"))
+    kept = sessions.day(number, DAY)
+    for last, says in (("131.70", "2.00 above its stop at ₹129.70"), ("129.70", "at its stop, ₹129.70"),
+                       ("100", "29.70 below its stop at ₹129.70")):
+        legs = (replace(kept.legs[0], last=D(last)),)
+        assert says in text_of(paper_page.rails(replace(kept, legs=legs)))
 
 
 @tc("TC-213-3")

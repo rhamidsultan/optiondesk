@@ -12,7 +12,7 @@ pytestmark = pytest.mark.req("PAP-06")
 def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # noqa: F811
     page = device(width, 780, scheme)
     add(page)
-    tabs = {"Paper": "/paper", "Chart": "/straddle", "Backtest": "/runs", "More": "/more", "Home": "/"}
+    tabs = {"Paper": "/paper", "Chart": "/straddle", "Backtests": "/runs", "More": "/more", "Home": "/"}
     for text, path in tabs.items():
         page.click(f".tabs >> text='{text}'")
         page.wait_for_url(f"**{path}")
@@ -41,3 +41,21 @@ def test_a_span_with_one_tap(device):  # noqa: F811
     assert page.locator(".spans [aria-pressed=true]").count() == 0
     page.click(".spans >> text=All")
     assert (page.input_value("#from"), page.input_value("#to")) == (first, last)
+
+
+@pytest.mark.tc("TC-213-2")
+def test_the_start_page_says_when_it_is_old(device):  # noqa: F811
+    page = device(390, 780, "light")
+    add(page)
+    before = page.get_attribute("#now", "data-seen")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    page.evaluate("document.getElementById('now').dataset.seen = 'older'")  # as if something new had come
+    page.wait_for_selector("#now:not([data-seen=older])")
+    assert page.get_attribute("#now", "data-seen").split()[0] == before.split()[0]
+    assert any(u.endswith("/api/paper") for u in asked)
+    page.context.set_offline(True)
+    page.wait_for_selector("#lost:not([hidden])")
+    assert "No connection. What you see is old" in page.inner_text("#lost")
+    page.context.set_offline(False)
+    page.wait_for_selector("#lost", state="hidden")

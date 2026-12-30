@@ -57,7 +57,7 @@ def test_a_session_through_its_day(here):
     kept = here.sessions.day(number, DAY).day
     before = f"−₹{abs(kept.net + kept.charges) / 100:.2f} before ₹{kept.charges / 100:.2f} of charges"
     assert before in text  # not the premium that came in
-    each = "100.00 −₹16.25 sold at 99.75 29.70 below its stop at 129.70"
+    each = "23,500 now ₹100.00 −₹16.25 sold at ₹99.75 29.70 below its stop at ₹129.70"
     assert f"Sold now CALL {each} PUT {each}" in text
     assert "23,500 straddle, 1 lot of 65, expires Tue 27 Jan 2026." in text
     assert "Prices until 09:30 IST, Thu 22 Jan." in text

@@ -81,12 +81,15 @@ def _line(run: Run) -> str:
     state = STATES[run.state]
     if run.state == RUNNING:
         state = f"day {number(run.days_done)} of {number(run.days_all or 0)}"
-    result = signed(run.net) if run.state == DONE else state
-    if run.state == DONE and run.second[1]:
-        result += "<small>do not trust</small>"
+    result = net(run) if run.state == DONE else state
     return (f'<a href="/runs?id={run.id}"><span>{span(run)}<small>{spec_view.in_short(run.spec)}</small>'
             f"<small>Asked {_moment(run.asked_at)}</small></span>"
             f"<strong>{result}</strong></a>")
+
+
+def net(run: Run) -> str:
+    """The result of a finished backtest, for a list."""
+    return signed(run.net) + ('<small class="down">do not trust</small>' if run.second[1] else "")
 
 
 def _moment(at: datetime) -> str:
@@ -109,7 +112,7 @@ def _list(store: Store | None, runs: Runs, like: Run | None) -> str:
 
 def _progress(run: Run, ahead: int) -> str:
     if run.state == WAITING:
-        text = f"{_counted(ahead, 'other comes', 'others come')} first." if ahead else "It starts in a moment."
+        text = f"{counted(ahead, 'other comes', 'others come')} first." if ahead else "It starts in a moment."
         return (f'<p class="status" id="progress" data-run="{run.id}" data-state="{run.state}">Waiting. {text}</p>'
                 f"{_stop()}")
     if run.state == RUNNING:
@@ -122,7 +125,7 @@ def _progress(run: Run, ahead: int) -> str:
         return ('<p class="warn"><strong>This backtest could not be finished.</strong> Start it again. If it fails '
                 f'again, tell Claude what it says here:<small>{html.escape(run.note)}</small></p>')
     if run.state == STOPPED:
-        return f'<p class="status"><strong>You stopped it</strong> after {_counted(run.days_done, 'day', 'days')}.</p>'
+        return f'<p class="status"><strong>You stopped it</strong> after {counted(run.days_done, 'day', 'days')}.</p>'
     return ""
 
 
@@ -131,12 +134,13 @@ def _stop() -> str:
             '<p class="small">It cannot go on afterwards; the days that are done stay.</p>')
 
 
-def _numbers(f: Figures) -> str:
+def _numbers(f: Figures, finished: bool) -> str:
     def small(text: str) -> str:
         return f"<small>{text}</small>"
 
     left = f"{number(f.filtered)} left alone by a day filter, {number(f.unusable)} for want of prices or rules"
-    rows = [("Before charges", signed(f.gross) + small(f"then {rupees(f.charges)} of charges at Zerodha")),
+    rows = [] if finished else [("Result", signed(f.net))]  # of a finished one it stands on top
+    rows += [("Before charges", signed(f.gross) + small(f"then {rupees(f.charges)} of charges at Zerodha")),
             ("Slippage in it", rupees(f.slippage) + small("assumed: orders fill worse than the traded price")),
             ("Days", f"{number(f.traded)} traded{small(left)}")]
     if f.traded and f.best and f.worst and f.win_rate is not None:
@@ -150,7 +154,7 @@ def _numbers(f: Figures) -> str:
                  ("Best day", signed(f.best[1]) + small(day_text(f.best[0]))),
                  ("Worst day", signed(f.worst[1]) + small(day_text(f.worst[0]))),
                  ("Stops", number(f.stops)),
-                 ("Sold again", _counted(f.reentries, "time", "times") + small(f"these made {signed(f.reentered)}"))]
+                 ("Sold again", counted(f.reentries, "time", "times") + small(f"these made {signed(f.reentered)}"))]
         if f.traded < FEW_DAYS:
             rows.append(("Sortino, Calmar", "not yet" + small(f"they say nothing before {FEW_DAYS} traded days")))
         elif f.sortino is not None and f.calmar is not None:
@@ -174,9 +178,9 @@ def _chart(f: Figures) -> str:
             f'<path class="area" d="M{panel.x(points[0][0])},{zero}L{line}L{panel.x(points[-1][0])},{zero}Z"/>'
             f'<path class="line both" d="M{line}"/><text x="0" y="250">{_short(f.running[0][0])}</text>'
             f'<text x="{panel.x(points[-1][0])}" y="250" text-anchor="end">{_short(f.running[-1][0])}</text>')
-    nets = [f.running[0][1]] + [b - a for (_, a), (_, b) in zip(f.running, f.running[1:], strict=False)]
-    data = [[day_text(d), total / 100, net / 100, panel.x(at)]
-            for (d, total), net, (at, _) in zip(f.running, nets, points, strict=True)]
+    each = [f.running[0][1]] + [b - a for (_, a), (_, b) in zip(f.running, f.running[1:], strict=False)]
+    data = [[day_text(d), total / 100, made / 100, panel.x(at)]
+            for (d, total), made, (at, _) in zip(f.running, each, points, strict=True)]
     return card('<figure id="chart" data-kind="total" tabindex="0" role="group" '
             f'aria-label="The total after each day; use the left and right arrow keys" data-width="{WIDTH}" '
             f'data-points="{html.escape(json.dumps(data, separators=(",", ":")))}"><p id="readout" class="readout" '
@@ -194,7 +198,7 @@ def _short_rupees(value: float) -> str:
     return f"{sign}₹{number(round(size))}" if size == round(size) else f"{sign}₹{size:g}"
 
 
-def _counted(count: int, one: str, more: str) -> str:
+def counted(count: int, one: str, more: str) -> str:
     return f"{number(count)} {one if count == 1 else more}"
 
 
@@ -246,7 +250,7 @@ def _thousands(paise: int) -> str:
     """+15.6k: thousands of rupees, for a small field; the exact amounts stand in the tables."""
     if not paise:
         return "0"
-    size = abs(paise) / 100
+    size = round(abs(paise) / 100)
     text = f"{size:.0f}" if size < 1000 else f"{size / 1000:.1f}k" if size < 99_950 else f"{size / 1e5:.1f}L"
     return ("+" if paise > 0 else "−") + "\u2060" + text
 
@@ -257,10 +261,10 @@ def _days(run: Run, days: list[Day]) -> str:
         what = f'<td colspan="2"><small>{html.escape(d.reason)}</small></td>'
         if d.state == TRADED:
             sold = sum(t.side == SELL for t in d.trades)
-            what = f"<td>{_counted(sold, 'sale', 'sales')}</td><td>{signed(d.net)}</td>"
+            what = f"<td>{counted(sold, 'sale', 'sales')}</td><td>{signed(d.net)}</td>"
         rows += (f'<tr><td><a href="/backtest?date={d.date}&amp;run={run.id}#result">{day_text(d.date, year=False)}</a>'
                  f"</td>{what}</tr>")
-    count = _counted(len(days), "day", "days")
+    count = counted(len(days), "day", "days")
     return (f'<details><summary>All {count}</summary>'
             f'<div class="wide"><table class="trades">{rows}</table></div></details>')
 
@@ -276,11 +280,11 @@ def _doubts(run: Run, f: Figures, store: Store | None) -> str:
            "Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost more.",
            "The backtest has not been compared with real days yet. Do not decide with it alone."]
     if f.narrow:
-        out.append(f"{_counted(f.narrow, 'day is', 'days are')} priced from TrueData alone. Its highs reach less far, "
+        out.append(f"{counted(f.narrow, 'day is', 'days are')} priced from TrueData alone. Its highs reach less far, "
                    "so some stops may be missed there.")
     if store:
         found = Counter(d.state for d in coverage(store, INDEX, run.first, run.last))
-        out.append(f"Prices: {_counted(found[COMPLETE], 'day is', 'days are')} complete, {number(found[THIN])} thin, "
+        out.append(f"Prices: {counted(found[COMPLETE], 'day is', 'days are')} complete, {number(found[THIN])} thin, "
                    f"{number(found[MISSING])} not there. A thin day is used if its own two options have their prices.")
     return "<h2>How sure is this</h2><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
 
@@ -291,13 +295,13 @@ def _disputed(run: Run) -> str:
     looked, different = run.second
     which = ", ".join(_short(d) for d in different[:5]) + (" and more" if len(different) > 5 else "")
     return (f'<p class="warn"><strong>Do not trust this result.</strong> A second calculation comes to something else '
-            f"on {number(len(different))} of {_counted(looked, 'day', 'days')}: {which}. Tell Claude.</p>")
+            f"on {number(len(different))} of {counted(looked, 'day', 'days')}: {which}. Tell Claude.</p>")
 
 
 def _one(runs: Runs, run: Run, store: Store | None) -> str:
     changed = spec_view.changed(run.spec)
     what = ("<p>With the usual settings.</p>" if not changed else
-            f"<details><summary>{_counted(len(changed), 'setting', 'settings')} changed</summary><ul>"
+            f"<details><summary>{counted(len(changed), 'setting', 'settings')} changed</summary><ul>"
             + "".join(f"<li>{c}</li>" for c in changed) + "</ul></details>")
     head = (hero(span(run), signed(run.net) if run.state == DONE else "")
             + f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
@@ -308,7 +312,8 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
     if days:
         f = figures(days)
         part = "" if run.state == DONE else "<p><strong>Only the days that were done:</strong></p>"
-        out += f"{part}{_chart(f)}{_numbers(f)}{card(_doubts(run, f, store))}{_tables(f)}{_days(run, days)}"
+        out += f"{part}{_chart(f)}{_numbers(f, run.state == DONE)}{card(_doubts(run, f, store))}"
+        out += f"{_tables(f)}{_days(run, days)}"
     if run.state == DONE:
         link = f'<p><a class="button" href="/paper?run={run.id}#new">Trade these settings on paper</a></p>'
         out += (link if run.spec.day_stop else

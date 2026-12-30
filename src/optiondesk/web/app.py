@@ -50,7 +50,8 @@ STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32_768
 
 CHECKS = frozenset({"/health", "/version"})  # for the server's own checks: no HTTPS, no sign-in, no data
-OPEN = CHECKS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
+FONTS = frozenset({"/static/plex.woff2", "/static/plex-ext.woff2"})
+OPEN = CHECKS | FONTS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
                  "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol",
                  "/api/feed"}  # the last one asks for a key of its own (P-01, #88)
 HEADERS = {
@@ -156,6 +157,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             response = refuse(request, 500, "Something went wrong", "The server had a problem. Try again in a minute.")
         for name, value in HEADERS.items():
             response.headers[name] = value
+        if request.url.path in FONTS and response.status_code == 200:  # the same for everybody, and large
+            response.headers["Cache-Control"] = "public, max-age=2592000"
         if auth and auth.settings.https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
