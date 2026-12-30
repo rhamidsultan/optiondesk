@@ -2,8 +2,10 @@
 # Runs on the Algo Lab server, sent there by deploy/forward-prices.command (PBI P-01, #88).
 #     install    forward_prices.py and config.json from ~/.od-forward become the service optiondesk-forward
 #     remove     take all of it away
-# Its user may read the recordings and nothing else that is not public; it cannot write anywhere, gets little of the
-# machine and never slows trading. Algo Lab's own files, services and users are not touched.
+# Its user belongs to no group of Algo Lab. Of /opt, where Algo Lab and the portfolio dashboard live, it sees the
+# recordings and itself, nothing more, and it cannot reach the dashboard or the broker's gateway on this machine. It
+# cannot write anywhere, gets little of the machine and never slows trading. Algo Lab's own files, services and users
+# are not touched.
 set -euo pipefail
 NAME=optiondesk-forward
 HOME_DIR=/opt/$NAME
@@ -22,7 +24,6 @@ from=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.od-forward
 trap 'rm -rf "$from"' EXIT  # the key stays only where the service reads it
 folder=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["folder"])' "$from/config.json")
 [ -d "$folder" ] || { echo "forward: there are no recordings in $folder" >&2; exit 1; }
-owner=$(stat -c %G "$folder")
 id $NAME >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin $NAME
 install -d -m 0755 "$HOME_DIR"
 install -m 0644 "$from/forward_prices.py" "$HOME_DIR/forward_prices.py"
@@ -35,7 +36,6 @@ Wants=network-online.target
 
 [Service]
 User=$NAME
-SupplementaryGroups=$owner
 ExecStart=/usr/bin/python3 $HOME_DIR/forward_prices.py $HOME_DIR/config.json
 Restart=always
 RestartSec=30
@@ -43,8 +43,13 @@ Nice=15
 IOSchedulingClass=idle
 CPUQuota=25%
 MemoryMax=200M
+MemorySwapMax=0
 NoNewPrivileges=true
 ProtectSystem=strict
+TemporaryFileSystem=/opt:ro
+BindReadOnlyPaths=$HOME_DIR $folder
+IPAddressDeny=localhost link-local
+IPAddressAllow=127.0.0.53
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
@@ -62,5 +67,4 @@ systemctl enable $NAME.service >/dev/null 2>&1
 systemctl restart $NAME.service
 sleep 3
 systemctl is-active --quiet $NAME.service || { journalctl -u $NAME.service -n 20 --no-pager >&2; exit 1; }
-runuser -u $NAME -- ls "$folder" >/dev/null 2>&1 || echo "forward: warning, its user cannot read $folder" >&2
 echo "forward: running"

@@ -5,8 +5,14 @@
 #   OD_HOST   the server's web address, from /etc/optiondesk/host
 #   OD_TLS    acme (default) or internal (CI)
 #   OD_WEB_PORT  443 on every address (default); CI uses 127.0.0.1:443 where GitHub's own program holds 127.0.0.2:443
+x-log: &log  # Docker keeps logs for ever otherwise, and anybody can make the app write a line
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 services:
   app:
+    logging: *log
+    mem_limit: 2500m  # of 4 GB: a backtest or a wrong import ends itself, not the database
     environment:
       OD_PUBLIC_ORIGIN: https://${OD_HOST:?set OD_HOST}
       OD_PRICES: /prices
@@ -17,8 +23,10 @@ services:
       - live:/live  # today's prices for paper trading, handed in over /api/feed (P-01, #88)
     restart: unless-stopped
   db:
+    logging: *log
     restart: unless-stopped
   proxy:
+    logging: *log
     image: caddy:2-alpine
     environment:
       OD_HOST: ${OD_HOST:?set OD_HOST}

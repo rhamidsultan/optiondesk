@@ -7,6 +7,7 @@ There is one key at a time. It opens one door only: handing in minutes of prices
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import sys
 from datetime import UTC, datetime
@@ -51,6 +52,8 @@ class FeedKey:
         return key
 
     def opens(self, key: str) -> bool:
+        if not re.fullmatch(r"[\w-]{43}", key, re.ASCII):
+            return False  # without asking the database
         with self._connect() as con:
             return con.execute("UPDATE feed_key SET used_at = %s WHERE key_hash = %s",
                                (datetime.now(UTC), _hash(key))).rowcount == 1

@@ -346,6 +346,12 @@ jobs:
           [ ! -e ~/.od-forward ]  # the key stays only where the service reads it
           [ "$(sudo stat -c '%U:%G:%a' /opt/optiondesk-forward/config.json)" = "root:optiondesk-forward:640" ]
           systemctl is-active optiondesk-forward && systemctl show -p User --value optiondesk-forward | grep -qx optiondesk-forward
+          # it is in no other group, and of /opt, where Algo Lab lives, it sees only itself
+          sudo mkdir -p /opt/trader && echo secret | sudo tee /opt/trader/.secret_key > /dev/null
+          pid=$(systemctl show -p MainPID --value optiondesk-forward)
+          [ "$(sudo awk '/^Groups:/ {print NF - 1}' "/proc/$pid/status")" -le 1 ]
+          [ "$(sudo nsenter -t "$pid" -m ls -A /opt)" = optiondesk-forward ]
+          sudo nsenter -t "$pid" -m ls /srv/sec1
           sudo bash -s remove < deploy/forward/install.sh
           [ ! -e /opt/optiondesk-forward ] && ! id optiondesk-forward 2>/dev/null
           sudo deploy/feed.sh remove && [ "$(code "$key")" = 401 ]

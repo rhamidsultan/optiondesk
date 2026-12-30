@@ -30,7 +30,7 @@ from optiondesk.backtest.runs import CannotRun, Runs
 from optiondesk.backtest.worker import Helper
 from optiondesk.build import build_info
 from optiondesk.paper.admin import FeedKey
-from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken
+from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
 from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
@@ -83,7 +83,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     auth = Passkeys(settings, store) if settings and store else None
     prices = prices or (Path(os.environ["OD_PRICES"]) if os.environ.get("OD_PRICES") else None)
     price_store = PriceStore(prices) if prices else None
-    live = Path(os.environ["OD_LIVE"]) if os.environ.get("OD_LIVE") else None  # today's prices, handed in (P-01, #88)
+    live = folder_of(environ)  # today's prices, handed in (P-01, #88)
     paper_store = PriceStore(prices, also=live) if prices else None
 
     @asynccontextmanager
@@ -365,12 +365,11 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     async def sender(request: Request) -> Intake:
         """The server that hands in today's prices; it has a key of its own and no session (P-01, #88)."""
-        intake = Intake(Path(os.environ["OD_LIVE"])) if os.environ.get("OD_LIVE") else None
         kind, _, key = request.headers.get("authorization", "").partition(" ")
-        if intake is None or kind != "Bearer" or not await run_in_threadpool(feed_key.opens, key):
+        if live is None or kind != "Bearer" or not await run_in_threadpool(feed_key.opens, key):
             log.warning("prices refused: no valid key, from %s", request.state.address)
             raise HTTPException(401)
-        return intake
+        return Intake(live)
 
     @app.get("/api/feed")
     async def wanted_minute(request: Request) -> Response:
@@ -387,7 +386,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         try:
             minute = datetime.strptime(request.query_params.get("minute", ""), "%Y-%m-%dT%H:%M")
             await run_in_threadpool(intake.take, minute.replace(tzinfo=pages.INDIA), raw, now)
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             log.warning("prices refused: %s", e if isinstance(e, NotTaken) else "no minute named")
             return JSONResponse({"error": str(e) if isinstance(e, NotTaken) else "no minute named"}, 400)
         return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now))})

@@ -21,8 +21,8 @@ staging() { ssh -i "$OD_KEY" -o StrictHostKeyChecking=accept-new "$OD_HOST" "$@"
 algolab() { ssh ${ALGO_KEY:+-i "$ALGO_KEY"} -o StrictHostKeyChecking=accept-new "$ALGO_HOST" "$@"; }
 
 if [ "${1:-}" = remove ]; then
+  staging "sudo ~/optiondesk/deploy/feed.sh remove"  # first: without its key the program can do nothing
   algolab "sudo bash -s remove" < forward/install.sh
-  staging "sudo ~/optiondesk/deploy/feed.sh remove"
   exit 0
 fi
 host=$(staging "sudo cat /etc/optiondesk/host")

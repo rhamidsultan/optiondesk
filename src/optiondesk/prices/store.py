@@ -158,7 +158,8 @@ class Store:
             for source in wanted:
                 name = (f"{expiry}.{source}.parquet" if expiry else f"*.{source}.parquet" if segment == "options" else
                         f"{source}.parquet")
-                out += [path for root in self.roots for path in sorted((root / own).glob(name))]
+                found = {path.name: path for root in reversed(self.roots) for path in (root / own).glob(name)}
+                out += [found[n] for n in sorted(found)]  # the history's own file wins over one beside it
             day += timedelta(days=1)
         return out
 

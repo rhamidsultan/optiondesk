@@ -30,7 +30,7 @@ from optiondesk.backtest.session import LATE, STOPPED_BEFORE, Trade
 from optiondesk.backtest.session import Session as Strategy
 from optiondesk.build import build_info
 from optiondesk.paper.feed import Feed, FeedError, Live, Replay
-from optiondesk.paper.intake import Builder
+from optiondesk.paper.intake import Builder, folder_of
 from optiondesk.paper.sessions import OpenLeg, PaperDay, Seen, Session, Sessions
 from optiondesk.prices import coverage
 from optiondesk.prices.store import BAR, INDIA, Store
@@ -207,7 +207,7 @@ def the_feed(environment: env.Environment, sessions: Sessions, root: Path, text:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
-    live = Path(os.environ["OD_LIVE"]) if os.environ.get("OD_LIVE") else None  # today's prices, handed in (P-01)
+    live = folder_of(env.current())  # today's prices, handed in (P-01)
     sessions, store = Sessions(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]), also=live)
     sessions.create_schema()
     parent = os.getppid()

@@ -30,6 +30,7 @@ from pathlib import Path
 
 import duckdb
 
+from optiondesk.env import Environment
 from optiondesk.paper.feed import LIVE_FILE, Live
 from optiondesk.prices import importer, quality
 from optiondesk.prices.store import BAR, INDIA, Store
@@ -38,12 +39,21 @@ from optiondesk.reference import parse_date
 log = logging.getLogger("optiondesk.intake")
 HEADER = ("name", "time", "open", "high", "low", "close", "volume", "oi", "day_high")
 NAME = re.compile(r"NIFTY|INDIAVIX|(\d{4}-\d\d-\d\d)_\d{4,6}(CE|PE)")
-MOST_SENT, MOST_UNPACKED, MOST_ROWS = 2 * 2**20, 24 * 2**20, 60_000  # bytes, bytes, rows of one minute
+# Of one minute: bytes, bytes, rows, names, expiries. The recorder has 246 names and two expiries, a row a second each.
+MOST_SENT, MOST_UNPACKED, MOST_ROWS, MOST_NAMES, MOST_EXPIRIES = 2**20, 3 * 2**20, 20_000, 400, 4
 OPENING, CLOSING = time(9, 15), time(15, 45)  # nothing before or after is asked for; the calendar decides what counts
 CONTEXT = 30  # minutes before a new one that its bars are made with: volumes and the day's high are differences
-AT_ONCE = 60  # minutes made in one go, after a pause
+AT_ONCE = 15  # minutes made in one go, after a pause
+TRIES = 20  # to make the bars of the same minutes, before they are given up
 KEEP_DAYS = 5  # raw days; the bars stay
 CHECK_FROM = time(15, 50)
+
+
+def folder_of(environment: Environment) -> Path | None:
+    """Where minutes that are handed in go; None where nobody may hand any in. The live environment reads its prices
+    itself (P-29): what another machine says must never decide about a real order."""
+    chosen = os.environ.get("OD_LIVE")
+    return Path(chosen) if chosen and not environment.is_live else None
 
 
 class NotTaken(ValueError):
@@ -123,6 +133,7 @@ def rows(text: str) -> Iterator[list[str]]:
 def check(minute: datetime, body: bytes) -> None:
     """Raises NotTaken unless every row is a second of that minute, of a known name, with possible prices."""
     begin = f"{minute:%Y-%m-%d %H:%M}:"
+    names: set[str] = set()
     for count, row in enumerate(rows(unpacked(body)), 1):
         if count > MOST_ROWS or len(row) != len(HEADER):
             raise NotTaken("too many rows, or a row that is not whole")
@@ -130,6 +141,10 @@ def check(minute: datetime, body: bytes) -> None:
         known = NAME.fullmatch(name)
         if not known or not re.fullmatch(re.escape(begin) + r"[0-5]\d", at):
             raise NotTaken("a name or a time that does not belong here")
+        if name not in names:
+            names.add(name)
+            if len(names) > MOST_NAMES or len({n[:10] for n in names if "_" in n}) > MOST_EXPIRIES:
+                raise NotTaken("too many names or expiries")
         try:
             if known[1]:
                 parse_date(known[1])
@@ -151,6 +166,7 @@ class Builder:
         self.intake, self.store = Intake(root), Store(root)
         self._read: dict[datetime, dict[str, list[str]]] = {}
         self._checked: set[date] = set()
+        self._tries = 0
 
     def build(self, now: datetime) -> int:
         """The number of new minutes."""
@@ -166,7 +182,11 @@ class Builder:
         try:
             self._make(day, new)
         except (importer.ImportFailed, duckdb.Error, OSError) as e:
-            log.error("the bars of %s to %s could not be made: %s", new[0], new[-1], e)
+            self._tries += 1
+            log.error("the bars of %s to %s could not be made (%s): %s", new[0], new[-1], self._tries, e)
+            if self._tries < TRIES:
+                return 0  # nobody is told that these minutes are complete; the page says that prices have stopped
+        self._tries = 0
         importer.write_json(self.intake.root / LIVE_FILE, {"until": (new[-1] + BAR).isoformat()})
         return len(new)
 
@@ -187,8 +207,12 @@ class Builder:
 
     def _rows(self, minute: datetime) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
-        for name, *rest in rows(unpacked(self.intake.path(minute).read_bytes())):
-            out.setdefault(name, []).append(",".join(rest))
+        try:
+            for name, *rest in rows(unpacked(self.intake.path(minute).read_bytes())):
+                out.setdefault(name, []).append(",".join(rest))
+        except NotTaken as e:  # it was whole when it came: the disk lost it
+            log.error("%s cannot be read again: %s", minute, e)
+            return {}
         return out
 
     def _make(self, day: date, new: list[datetime]) -> None:

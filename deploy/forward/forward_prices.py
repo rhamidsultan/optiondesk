@@ -8,10 +8,9 @@ restart on either side it goes on where it was.
 
     forward_prices.py <config file>      {"url": "https://...", "key": "...", "folder": "/opt/algolab/data/sec1"}
 """
-import csv
 import gzip
-import io
 import json
+import os
 import re
 import sys
 import time
@@ -26,6 +25,7 @@ SENT = ("time", "open", "high", "low", "close", "volume", "oi", "day_high")
 MINUTE = timedelta(minutes=1)
 LATER = timedelta(seconds=20)  # the recorder writes every 15 seconds, one file after the other
 AT_LAST = timedelta(seconds=90)  # a minute nothing came after is sent as it is
+AHEAD = timedelta(minutes=2)  # how far beyond the wanted minute a file is read
 PAUSE, BUSY = 3, 60  # seconds
 
 
@@ -34,17 +34,19 @@ def say(text):
 
 
 class Recording:
-    """The files of one day, read on from where the last look ended."""
+    """The files of one day, read on from where the last look ended, and never much further than the wanted minute: a
+    day that is sent afterwards must not fill the memory of the server that trades."""
 
     def __init__(self, folder):
         self.folder = folder
         self.read_to = {}  # file: bytes read
         self.columns = {}  # file: where the sent columns are
-        self.minutes = {}  # "2026-12-30 09:15": rows
+        self.minutes = {}  # "2026-12-30 09:15": rows as text
         self.newest = ""
 
     def look(self, wanted):
         """Read what is new and forget what is older than the wanted minute."""
+        enough = f"{datetime.strptime(wanted, '%Y-%m-%d %H:%M') + AHEAD:%Y-%m-%d %H:%M}"
         self.minutes = {m: rows for m, rows in self.minutes.items() if m >= wanted}
         for path in sorted(self.folder.glob("*.csv")):
             if not NAME.fullmatch(path.stem):
@@ -52,8 +54,8 @@ class Recording:
             with path.open("rb") as f:
                 f.seek(self.read_to.get(path, 0))
                 for line in f:
-                    if not line.endswith(b"\n"):
-                        break  # still being written
+                    if not line.endswith(b"\n") or line[:16].decode("ascii", "replace") > enough and line[:1].isdigit():
+                        break  # still being written, or not needed yet
                     self.read_to[path] = self.read_to.get(path, 0) + len(line)
                     self._take(path, line.decode("ascii", "replace").strip().split(","), wanted)
 
@@ -64,15 +66,21 @@ class Recording:
         row = [values[i] if i is not None and i < len(values) else "" for i in self.columns[path]]
         self.newest = max(self.newest, row[0])
         if row[0][:16] >= wanted:
-            self.minutes.setdefault(row[0][:16], []).append([path.stem, *row])
+            self.minutes.setdefault(row[0][:16], []).append(",".join([path.stem, *row]))
 
 
 def packed(rows):
-    text = io.StringIO()
-    writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(("name", *SENT))
-    writer.writerows(rows)
-    return gzip.compress(text.getvalue().encode())
+    return gzip.compress("\n".join([",".join(("name", *SENT)), *rows, ""]).encode())
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The key goes to the address in the config file and nowhere else."""
+
+    def redirect_request(self, *_):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
 
 
 class Server:
@@ -84,7 +92,7 @@ class Server:
         where = self.url + "/api/feed" + (f"?minute={minute.replace(' ', 'T')}" if minute else "")
         request = urllib.request.Request(where, data=body, method="POST" if minute else "GET", headers={
             "Authorization": "Bearer " + self.key, "Origin": self.url, "Content-Type": "application/gzip"})
-        with urllib.request.urlopen(request, timeout=30) as answer:
+        with OPENER.open(request, timeout=30) as answer:
             return json.load(answer)["wanted"]
 
 
@@ -109,13 +117,14 @@ def step(server, folder, state, now):
     rows = recording.minutes.get(wanted, [])
     state["wanted"] = server.ask(wanted, packed(rows))
     if ends.minute % 15 == 0:
-        say(f"{wanted}: {len(rows)} seconds of {len({r[0] for r in rows})} prices sent")
+        say(f"{wanted}: {len(rows)} seconds of {len({r.partition(',')[0] for r in rows})} prices sent")
     return 0
 
 
 def main(argv):
     config = json.loads(Path(argv[0]).read_text())
     server, folder, state, failed = Server(config["url"], config["key"]), Path(config["folder"]), {}, 0
+    os.listdir(folder)  # a folder that cannot be read is said at once, not when the market opens
     say(f"passing prices on from {folder}")
     while True:
         try:

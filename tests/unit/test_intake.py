@@ -1,16 +1,19 @@
 """Today's prices, handed in minute by minute (PBI P-01, #88): what is accepted, that the bars are those of an import of
 the whole day, and the way from the recorder's files over the web into a paper session."""
 import gzip
+import http.server
 import importlib.util
 import json
 import random
 import subprocess
 import sys
+import threading
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from optiondesk import env
 from optiondesk.paper import admin, intake, runner
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.feed import Live
@@ -147,7 +150,7 @@ def test_a_line_that_is_still_being_written_waits(tmp_path):
         f.write(",1,1,,,,,1,1,1\n")
     seen.look(f"{DAY} 09:15")
     assert before < seen.newest == f"{DAY} 09:16:19" and len(seen.minutes[f"{DAY} 09:16"]) == 1
-    assert {r[0] for r in seen.minutes[f"{DAY} 09:15"]} >= {"NIFTY", "INDIAVIX"}
+    assert {r.partition(",")[0] for r in seen.minutes[f"{DAY} 09:15"]} >= {"NIFTY", "INDIAVIX"}
     assert "BANKNIFTY" not in str(seen.minutes)
 
 
@@ -171,6 +174,69 @@ def test_what_is_refused(tmp_path, sent, says):
     with pytest.raises(NotTaken, match=says):
         Intake(tmp_path).take(at("09:15"), sent, at("09:16"))
     assert not list(tmp_path.rglob("*.gz"))
+
+
+@tc("TC-P-01-7")
+def test_too_many_names_and_expiries(tmp_path):
+    many = [row(name=f"2026-01-27_{20_000 + 50 * n}CE") for n in range(intake.MOST_NAMES + 1)]
+    dates = [row(name=f"2026-0{n}-01_23500CE") for n in range(1, intake.MOST_EXPIRIES + 2)]
+    for name, sent in (("names", many), ("dates", dates)):
+        here = Intake(tmp_path / name)
+        with pytest.raises(NotTaken, match="too many names"):
+            here.take(at("09:15"), body(*sent), at("09:16"))
+        here.take(at("09:15"), body(*sent[:-1]), at("09:16"))
+
+
+@tc("TC-P-01-7")
+def test_a_whole_recorded_day_is_never_in_memory(tmp_path):
+    """It is switched on in the evening, and staging wants the day from 09:15 on: 246 files of the whole day."""
+    record(tmp_path / str(DAY), 390)
+    server, state, most = Direct(tmp_path / "live"), {}, 0
+    server.now = at("20:00")
+    while sender.step(server, tmp_path, state, server.now) == 0:
+        most = max(most, len(state["recording"].minutes))
+    assert server.intake.minutes(DAY)[-1] == at("15:44") and most <= 3
+    whole = sum(p.stat().st_size for p in (tmp_path / str(DAY)).iterdir())
+    assert sum(state["recording"].read_to.values()) == whole
+
+
+def test_a_raw_minute_that_the_disk_lost(tmp_path):
+    here, builder = Intake(tmp_path), Builder(tmp_path)
+    for minute in ("09:15", "09:16"):
+        here.take(at(minute), body(*(row(f"{minute}:{s:02d}") for s in range(60))), at("09:20"))
+    here.path(at("09:15")).write_bytes(b"")
+    assert builder.build(at("09:20")) == 2 and len(stored(builder.store, "NIFTY")) == 1
+
+
+@tc("TC-P-01-7")
+def test_the_live_environment_takes_no_prices_from_another_machine(tmp_path, monkeypatch):
+    monkeypatch.setenv("OD_LIVE", str(tmp_path))
+    assert intake.folder_of(env.Environment("staging")) == tmp_path
+    assert intake.folder_of(env.Environment("live")) is None
+    monkeypatch.delenv("OD_LIVE")
+    assert intake.folder_of(env.Environment("staging")) is None
+
+
+@tc("TC-P-01-7")
+def test_the_key_is_not_sent_on_to_another_address():
+    """A server that answers with a redirect gets an error, not the key a second time."""
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append((self.path, self.headers["Authorization"]))
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *_) -> None: ...
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as web:
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        with pytest.raises(OSError, match="302"):
+            sender.Server(f"http://127.0.0.1:{web.server_port}", "secret").ask()
+        web.shutdown()
+    assert asked == [("/api/feed", "Bearer secret")]
 
 
 def test_too_many_rows(tmp_path, monkeypatch):
@@ -215,7 +281,9 @@ def test_minutes_without_an_index_or_with_nothing_give_no_bars(tmp_path, monkeyp
     assert Live(tmp_path, lambda: at("09:20")).until() == at("09:17") and not list(tmp_path.rglob("*.parquet"))
     here.take(at("09:17"), body(row("09:17:01")), at("09:20"))
     monkeypatch.setattr(importer, "load", lambda *_: (_ for _ in ()).throw(importer.ImportFailed("broken")))
-    assert builder.build(at("09:20")) == 1  # it is told and goes on: those minutes have no prices
+    # nobody is told that the minute is complete until it was tried often enough; then it goes on without its prices
+    assert [builder.build(at("09:20")) for _ in range(intake.TRIES)] == [0] * (intake.TRIES - 1) + [1]
+    assert Live(tmp_path, lambda: at("09:20")).until() == at("09:18")
 
 
 @tc("TC-P-01-4")
@@ -228,20 +296,22 @@ def test_today_beside_the_history(tmp_path):
     bars = both.read(Instrument("index", "NIFTY"), date(2026, 1, 21), DAY).bars
     assert both.days("index", "NIFTY") == [date(2026, 1, 21), DAY] and len(bars) == 375 + 11
     assert [b.close for b in bars[-7:]] == [23_500.0, 23_500.0, *[23_600.0] * 5]
+    fill(Store(tmp_path / "old"), DAY, price="23500", source="from_1s", last="09:25")  # brought in and checked later
+    assert {b.close for b in both.read(Instrument("index", "NIFTY"), DAY, DAY).bars} == {23_500.0}
     assert Store(tmp_path / "old").days("index", "NIFTY") == [date(2026, 1, 21), DAY]
 
 
 # --- over the web
 
 @tc("TC-P-01-2")
-def test_the_door_for_prices(w, tmp_path, monkeypatch):  # noqa: F811
-    key = FeedKey(w.url)
-    key.create_schema()
-    server = w.browser(A)
-    sent = {"authorization": f"Bearer {key.new()}"}
-    assert server.get("/api/feed", headers=sent).status_code == 401  # nowhere to put them
+def test_the_door_for_prices(request, tmp_path, monkeypatch):
     monkeypatch.setenv("OD_LIVE", str(tmp_path))
-    w.clock.t = at("09:30").astimezone(UTC)
+    site = request.getfixturevalue("w")
+    key = FeedKey(site.url)
+    key.create_schema()
+    server = site.browser(A)
+    sent = {"authorization": f"Bearer {key.new()}"}
+    site.clock.t = at("09:30").astimezone(UTC)
     bare = sent["authorization"].removeprefix("Bearer ")
     for wrong in ({}, {"authorization": "Bearer "}, {"authorization": "Bearer x"}, {"authorization": bare},
                   {"authorization": f"Basic {bare}"}):
@@ -252,6 +322,7 @@ def test_the_door_for_prices(w, tmp_path, monkeypatch):  # noqa: F811
     assert (put.status_code, put.json()) == (200, {"wanted": "2026-01-22T09:16"})
     for path, content, status in (("/api/feed", body(), 400), ("/api/feed?minute=soon", body(), 400),
                                   ("/api/feed?minute=2026-01-22T09:17", body(), 400),
+                                  ("/api/feed?minute=9999-12-31T23:59", body(), 400),
                                   ("/api/feed?minute=2026-01-22T09:16", b"no", 400),
                                   ("/api/feed?minute=2026-01-22T09:16", b"a" * (intake.MOST_SENT + 1), 413)):
         assert server.post(path, content=content, headers=sent).status_code == status
@@ -276,11 +347,12 @@ def test_the_key_on_the_command_line(url, monkeypatch, capsys):  # noqa: F811
 
 
 @tc("TC-P-01-4", "TC-P-03-1")
-def test_from_the_recorder_to_a_paper_trade(w, tmp_path, monkeypatch):  # noqa: F811
+def test_from_the_recorder_to_a_paper_trade(request, tmp_path, monkeypatch):
     record(tmp_path / "sec1" / str(DAY), 12)
     monkeypatch.setenv("OD_LIVE", str(tmp_path / "live"))
-    FeedKey(w.url).create_schema()
-    key, browser = FeedKey(w.url).new(), w.browser(A)
+    site = request.getfixturevalue("w")
+    FeedKey(site.url).create_schema()
+    key, browser = FeedKey(site.url).new(), site.browser(A)
 
     class Answer:
         def __init__(self, r) -> None:
@@ -300,14 +372,14 @@ def test_from_the_recorder_to_a_paper_trade(w, tmp_path, monkeypatch):  # noqa: 
         assert r.status_code == 200, r.text
         return Answer(r)
 
-    monkeypatch.setattr(sender.urllib.request, "urlopen", over_the_web)
-    server, state, sessions = sender.Server(f"https://{HOST}/", key), {}, Sessions(w.url)
+    monkeypatch.setattr(sender, "OPENER", type("O", (), {"open": staticmethod(over_the_web)}))
+    server, state, sessions = sender.Server(f"https://{HOST}/", key), {}, Sessions(site.url)
     assert ORIGIN == server.url
     sessions.create_schema()
     number = sessions.start("Straddle", any_day(day_stop=5_000.0), at=at("09:10"), version="1", commit="c")
     store, builder = Store(tmp_path / "history", also=tmp_path / "live"), Builder(tmp_path / "live")
     now = at("09:26:30")
-    w.clock.t = now.astimezone(UTC)
+    site.clock.t = now.astimezone(UTC)
     while sender.step(server, tmp_path / "sec1", state, now) == 0:
         pass
     builder.build(now)

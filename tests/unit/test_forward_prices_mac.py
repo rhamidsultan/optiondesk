@@ -59,7 +59,13 @@ def test_the_key_goes_from_one_server_to_the_other_unseen(mac):
 def test_removing_it(mac):
     assert run(mac, "remove").returncode == 0
     assert (mac / "log").read_text().splitlines() == [
-        "203.0.113.20: sudo bash -s remove", "203.0.113.10: sudo ~/optiondesk/deploy/feed.sh remove"]
+        "203.0.113.10: sudo ~/optiondesk/deploy/feed.sh remove", "203.0.113.20: sudo bash -s remove"]
+
+
+def test_the_key_is_taken_back_also_when_the_other_server_is_away(mac):
+    (mac / "203.0.113.20").rmdir()
+    assert run(mac, "remove").returncode != 0
+    assert (mac / "log").read_text() == "203.0.113.10: sudo ~/optiondesk/deploy/feed.sh remove\n"
 
 
 @pytest.mark.parametrize("host, conf, says", [("", "staging.env", "does not say its web address"),
