@@ -151,7 +151,7 @@ def test_an_odd_total_does_not_stop_the_import(incoming, store, rows, volumes):
 
 
 @pytest.mark.req("DATA-06", "DATA-08")
-@tc("TC-211-1")
+@tc("TC-I211-01-1")
 def test_a_total_past_the_recorders_largest_number_is_read_as_the_exchange_sent_it(incoming, store):
     """22 Dec 2026, 25300 PE: 2,147,417,675 was followed by -2,147,440,161, which is 2,147,527,135."""
     rows = [s("09:15:10", 0.65, 2_147_000_000, 5), s("09:16:12", 0.7, 2_147_417_675, 6),
@@ -163,7 +163,7 @@ def test_a_total_past_the_recorders_largest_number_is_read_as_the_exchange_sent_
 
 
 @pytest.mark.req("DATA-03")
-@tc("TC-211-1")
+@tc("TC-I211-01-1")
 def test_only_recorded_days_are_read_again_after_the_change(tmp_path, monkeypatch):
     def units() -> dict[str, str]:
         return {u.key: importer.fingerprint(u) for u in
