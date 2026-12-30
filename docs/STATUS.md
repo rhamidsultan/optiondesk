@@ -29,13 +29,17 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   random days, options down to 10 paise, give the same trades here and in the second calculation. All faults found are repaired.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings.
-- **Run on the real prices, 30 Dec 2026** (default settings, 1 lot, 1 Oct 2024 to 30 Dec 2026, 32 seconds): 422 of 557 days
-  traded, net Rs 58,054 after charges and slippage; 2024 +6,621, 2025 +51,473, 2026 -40; deepest fall Rs 64,936. The second
+- **Run on the real prices, 30 Dec 2026** (default settings, 1 lot, 1 Oct 2024 to 30 Dec 2026, 32 seconds): 421 of 557 days
+  traded, net Rs 59,773 after charges and slippage; 2024 +6,621, 2025 +51,473, 2026 +1,679; deepest fall Rs 64,936. The second
   calculation agrees on 20 of 20 days. Beside Algo Lab's 1-minute backtest with equal settings, 1 Sep to 7 Dec 2026, 37 of the 41
   days both traded are within Rs 500; on the other 4 a stop was just touched in one and just missed in the other. The fall is
   larger than the profit and nearly all of it is of 2025, so **no figure should decide anything with real money yet**.
 - #211: past 2,147,483,647 the recorder writes a day's volume below zero. It is read as the exchange sent it, on import and in the
-  live feed, and a fault first seen after the exit no longer costs the day. That brought back 12 days, 8 of them expiry days.
+  live feed, and a fault first seen after the exit no longer costs the day. Prices that drift
+  apart are noticed late, so for those 10 minutes after the close count too. 11 days came back, 7 of them expiry days, together
+  +6,933 (410 days and +52,840 before; the deepest fall was 65,481): 17 Nov +1,151, 8 Dec +2,181, 15 Dec +1,961, 22 Dec +1,472 and
+  29 Dec 2026 -2,565 for the volume; 30 Apr +1,066 and 8 May 2025 -202, 12 Aug -661, 10 Sep +1,206, 21 Oct +4,051 and 2 Dec 2026
+  -2,726 for a fault after 15:25.
   **After deploying it, bring the prices in again** (on the Mac: `bash ~/Trading/optiondesk/deploy/send-prices.command`): the
   recorded days are then read again, 44 on 30 Dec. Until then those days stay left out; stored runs have to be asked for again.
 - B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
