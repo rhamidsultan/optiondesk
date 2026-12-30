@@ -136,6 +136,7 @@ select { min-height: 50px; padding: 0 12px; border: 1px solid var(--line); borde
 .settings input { width: 100%; }
 .runs a { align-items: center; gap: 4px 12px; flex-wrap: wrap; }
 .runs a > span { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
+.runs .does { display: block; font-size: 15px; font-weight: 600; }
 .runs strong { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
 progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
 .sums { font-variant-numeric: tabular-nums; }
@@ -148,6 +149,8 @@ progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-co
 .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .acts { display: grid; gap: 10px; margin: 18px 0 0; }
 .acts p { margin: 0 0 8px; }
+.acts .said { font-weight: 600; }
+.acts .said:empty { display: none; }
 .busy { opacity: .55; }
 .prices { font-variant-numeric: tabular-nums; font-size: 15px; }
 .prices td, .prices th { text-align: right; padding: 8px 0 8px 6px; }

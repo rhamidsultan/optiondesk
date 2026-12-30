@@ -103,6 +103,15 @@ def _lacking(store: Store | None, session: Session, today: date) -> str:
 
 # --- the list
 
+def _counts(kept: PaperDay) -> bool:
+    """Whether a traded day belongs in a total: not when its prices were in doubt, or when a stored day was shown."""
+    return not (kept.left_out or kept.compared.startswith(runner.LEFT_ALONE) or _again(kept))
+
+
+def _again(kept: PaperDay) -> bool:
+    return kept.feed.startswith("replay ")
+
+
 def _today(kept: PaperDay | None, session: Session) -> tuple[str, str]:
     """(in words, the amount) of a session's day."""
     if session.fault:
@@ -117,15 +126,15 @@ def _today(kept: PaperDay | None, session: Session) -> tuple[str, str]:
     held = " and ".join(LEGS[leg.right] for leg in kept.legs)
     holds = f"has sold the {number(day.strike or 0)} {held}" if held else "holds nothing now"
     words = holds if day.state == OPEN else "done for the day"
-    return words + ("; does not count" if kept.left_out else ""), signed(day.net)
+    return words + ("" if _counts(kept) else "; does not count"), signed(day.net)
 
 
 def _card(store: Store | None, session: Session, kept: PaperDay | None, today: date) -> str:
     words, amount = _today(kept, session)
     waits = not session.stopped_at and (kept is None or kept.day.state == BEFORE)
     lacks = _lacking(store, session, today) if waits else ""
-    return (f'<a href="/paper?id={session.id}"><span>{TAG} {html.escape(session.name)}<small>{words}</small>'
-            f"<small>{lacks or spec_view.in_short(session.spec)}</small></span><strong>{amount}</strong></a>")
+    return (f'<a href="/paper?id={session.id}"><span>{TAG} {html.escape(session.name)}<span class="does">{words}</span>'
+            f"<small>{lacks or spec_view.in_short(session.spec, 1)}</small></span><strong>{amount}</strong></a>")
 
 
 def _today_of(seen: Seen | None, clock: Clock) -> date:
@@ -135,7 +144,7 @@ def _today_of(seen: Seen | None, clock: Clock) -> date:
 
 def _sum(every: list[Session], days: dict[int, PaperDay | None], today: date) -> str:
     traded = [(s, d) for s in every if (d := days[s.id]) and d.day.state in (OPEN, TRADED)]
-    counted = [d for s, d in traded if not d.left_out and not s.fault]
+    counted = [d for s, d in traded if _counts(d) and not s.fault]
     if len(traded) < 2:
         return ""
     out = f"; {len(traded) - len(counted)} left out, see there" if len(counted) < len(traded) else ""
@@ -148,9 +157,10 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
     today = _today_of(seen, clock)
     days = {s.id: sessions.day(s.id, today) for s in every}
     holds = any(d and d.legs for d in days.values())
+    situation, line = _situation(seen, clock, holds)
     out = (f"{HEAD}<p>The strategy on the prices of the day, minute by minute. <strong>No order is placed.</strong></p>"
-           f'<div id="now" data-seen="{html.escape(mark)}" data-news="{_news(list(days.values()))}">'
-           f"{_situation(seen, clock, holds)[1]}{_calendar_ends(today)}{_sum(every, days, today)}")
+           f'<div id="now" data-seen="{html.escape(mark)}" data-news="{_news(list(days.values()), situation)}">'
+           f"{line}{_calendar_ends(today)}{_sum(every, days, today)}")
     for title, which in (("Running", "running"), ("Stopped", "stopped")):
         cards = "".join(_card(store, s, days[s.id], today) for s in every if s.state == which)
         if cards:
@@ -173,12 +183,15 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
 
 # --- one session
 
-def _news(days: Sequence[PaperDay | None]) -> str:
-    """What a screen reader is told when it changes: the last sale or purchase."""
+TOLD = {"gone": "Paper trading is not running. ", "stopped": "The prices have stopped. "}
+
+
+def _news(days: Sequence[PaperDay | None], situation: str) -> str:
+    """What a screen reader is told when it changes: a warning, and the last sale or purchase."""
     trades = [(t.at, f"{t.at:%H:%M} {'sold' if t.side == 'sell' else 'bought back'} the {LEGS[t.right]} at "
                      f"{t.price:.2f}")
               for d in days if d for t in d.day.trades]
-    return f"Paper: {max(trades)[1]}" if trades else ""
+    return TOLD.get(situation, "") + (f"Paper: {max(trades)[1]}" if trades else "")
 
 
 def _legs(kept: PaperDay) -> str:
@@ -220,7 +233,8 @@ def _buttons(session: Session, kept: PaperDay | None, waiting: set[str]) -> str:
         if len(legs) == 2:
             out += _button("close", "CE PE", "Close both")
         out += '<p class="small">Closed at the next minute\'s price, and not sold again that day.</p>'
-    return (f'<div class="acts">{out}{_button("stop", "", "Stop this session")}<p class="small">It closes what is open '
+    said = '<p class="said" role="alert"></p>'  # why something he asked for was refused, above the buttons
+    return (f'<div class="acts">{said}{out}{_button("stop", "", "Stop this session")}<p class="small">It closes what is open '
             "and sells nothing any more. It cannot go on afterwards; its days stay.</p></div>")
 
 
@@ -233,15 +247,14 @@ PROVES = "That shows that no price changed since, not that real orders would hav
 COMPARED = {
     runner.SAME: f"The backtest of this day, run afterwards on the checked prices, makes the same trades. {PROVES}",
     runner.NEAR: "The backtest of this day, run afterwards on the checked prices, makes the same trades at nearly the "
-                 "same "
-                 f"prices. {PROVES}",
+                 "same prices: some stored prices have changed a little since.",
     runner.BY_HAND: "Not compared with the backtest: you closed something yourself.",
     runner.STARTED_LATE: "Not compared with the backtest: the session was started during the day.",
 }
 
 
 def _checked(kept: PaperDay) -> str:
-    out = []
+    out = [f"{html.escape(kept.remark[0].upper() + kept.remark[1:])}."] if kept.remark else []
     if kept.left_out:
         out.append(f"<strong>This day does not count:</strong> {html.escape(kept.left_out)}.")
     elif kept.day.unseen:
@@ -253,7 +266,8 @@ def _checked(kept: PaperDay) -> str:
                    "trades:</strong> "
                    f"{signed(int(more))} after charges.")
     elif word == runner.LEFT_ALONE:
-        out.append(f"<strong>The backtest leaves this day out:</strong> {html.escape(more)}.")
+        out.append(f"<strong>The backtest leaves this day out:</strong> {html.escape(more)}. So it does not count here "
+                   "either.")
     elif kept.compared and (kept.day.trades or kept.compared != runner.STARTED_LATE):
         out.append(COMPARED[kept.compared])
     elif kept.over and kept.day.state == TRADED:
@@ -285,7 +299,7 @@ def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date
 
 def _title(kept: PaperDay, today: date) -> str:
     amount = f": {signed(kept.day.net)}" if kept.day.state in (OPEN, TRADED) else ""
-    again = " <small>a stored day, shown again</small>" if kept.feed.startswith("replay ") else ""
+    again = " <small>a stored day, shown again: it does not count</small>" if _again(kept) else ""
     placed = "is" if kept.day.date == today else "was"
     return (f'<h2 class="day" id="result">{TAG} {day_text(kept.day.date)}{amount}{again}</h2>'
             f"<p><strong>No order {placed} placed.</strong></p>")
@@ -295,7 +309,7 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
     if not days:
         return ""
     traded = [d for d in days if d.day.state == TRADED]
-    counted = [d for d in traded if not d.left_out]
+    counted = [d for d in traded if _counts(d)]
     left_out = len(traded) - len(counted)
     finished = "1 finished day" if len(counted) == 1 else f"{len(counted)} finished days"
     total = f"<p><strong>{signed(sum(d.day.net for d in counted))}</strong> after charges on {finished}"
@@ -304,24 +318,30 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
     for d in reversed(days):
         what = f'<td colspan="2"><small>{html.escape(d.day.reason) or "waits"}</small></td>'
         if d.day.state in (OPEN, TRADED):
-            word = "running" if not d.over else "does not count" if d.left_out else _short_word(d.compared)
+            word = "running" if not d.over else _short_word(d)
             what = f"<td><small>{word}</small></td><td>{signed(d.day.net)}</td>"
         rows += (f'<tr><td><a href="/paper?id={session.id}&amp;date={d.day.date}#result">'
                  f"{day_text(d.day.date, year=False)}</a></td>{what}</tr>")
     return f'<h2>Its days</h2>{total}<div class="wide"><table class="trades">{rows}</table></div>'
 
 
-def _short_word(compared: str) -> str:
-    return {runner.SAME: "as the backtest", runner.NEAR: "as the backtest", runner.OTHER: "backtest differs",
-            runner.LEFT_ALONE: "not in the backtest"}.get(compared.partition(" ")[0], "")
+def _short_word(kept: PaperDay) -> str:
+    if _again(kept):
+        return "shown again"
+    if not _counts(kept):
+        return "does not count"
+    said = {runner.SAME: "as the backtest", runner.NEAR: "as the backtest", runner.OTHER: "backtest differs",
+            }.get(kept.compared.partition(" ")[0], "")
+    return ", ".join(filter(None, [said, "worked out afterwards" if kept.remark.startswith("worked out") else ""]))
 
 
 def _one(store: Store | None, sessions: Sessions, session: Session, clock: Clock, asked: date | None, mark: str) -> str:
     seen, days = sessions.feed(), sessions.days(session.id)
     today = _today_of(seen, clock)
     kept = next((d for d in days if d.day.date == (asked or today)), None)
+    situation, line = _situation(seen, clock, bool(kept and kept.legs))
     out = (f'{ONE}<h1>{TAG} {html.escape(session.name)}</h1>{TOP}<div id="now" data-seen="{html.escape(mark)}" '
-           f'data-id="{session.id}" data-news="{_news([kept])}">{_situation(seen, clock, bool(kept and kept.legs))[1]}')
+           f'data-id="{session.id}" data-news="{_news([kept], situation)}">{line}')
     if session.fault:
         out += ('<p class="warn"><strong>This session cannot be worked out now.</strong> It is tried again every '
                 f"minute. If this stays, tell Claude what it says here:<small>{html.escape(session.fault)}</small></p>")

@@ -123,7 +123,7 @@ def test_the_file_gives_the_result_of_the_page_to_the_paisa(store, spec):
 @tc("TC-B-15-1")
 @pytest.mark.parametrize("story, but, spec, says", [
     ("CASE WHEN clock < '10:00' OR \"right\" = 'PE' THEN 100 ELSE 115 END", "TRUE", {"day_stop": 500.0},
-     "10:01 Bought back the call the day's loss limit 115.25"),
+     "10:01 Bought back the call the day's loss limit, seen when the minute was over 115.25"),
     ("CASE WHEN clock < '10:00' THEN 100 ELSE 80 END", "TRUE", {"day_target": 1_000.0},
      "10:01 Bought back the put the day's profit target 80.25"),
     ("100", "clock < '15:15'", {}, "15:29 Bought back the put no later price was there 100.25"),

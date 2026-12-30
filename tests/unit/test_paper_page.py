@@ -166,7 +166,7 @@ def test_what_the_backtest_leaves_out_and_a_day_without_trades(here):
     here.sessions.compare(number, DAY, "left the index does not look right at <b>", "p")
     status, body, text = here.page(id=number)
     assert "The backtest leaves this day out: the index does not look right at <b>." in text and "<b>" not in body
-    assert "not in the backtest" in text
+    assert "does not count" in text and "₹0.00 after charges on 0 finished days; 1 left out" in text
 
 
 @tc("TC-P-06-4")
@@ -301,3 +301,46 @@ def test_paper_over_the_web(w):  # noqa: F811
     assert phone.post("/api/paper/stop", json={"id": "5"}).json() == {"error": "There is no such session."}
     assert phone.post("/api/paper/resume", json={"id": "5"}).status_code == 404
     assert w.browser(A, origin="https://elsewhere.example").post("/api/paper", json={"name": "x"}).status_code == 403
+
+
+@tc("TC-P-05-4", "TC-P-06-2")
+def test_a_day_that_was_not_paper_minute_by_minute_says_so(sessions, tmp_path, url):  # noqa: F811
+    here = Here(sessions, prices(tmp_path), url)
+    number = start(sessions, at("08:00"))
+    here.go(at("08:00", NEXT))  # nothing ran on the 22nd
+    text = here.page(id=number, date=DAY)[2]
+    assert "Worked out afterwards, on " in text and "nothing ran." in text
+    runner.compare(sessions, here.store)
+    assert "as the backtest, worked out afterwards" in here.page(id=number)[2]
+
+
+def test_a_price_that_came_late_is_told(sessions, tmp_path, url):  # noqa: F811
+    from tests.price_files import fill
+    here = Here(sessions, prices(tmp_path), url)
+    number = start(sessions, at("08:00"), vix_min=10.0)
+    here.go(at("09:22"))
+    assert "India VIX is not known. It tries again for a few minutes." in here.page(id=number)[2]
+    fill(here.store, DAY, underlying="INDIAVIX", price="13")
+    here.go(at("09:24"))
+    here.go(at("09:25"))
+    text = here.page(id=number)[2]
+    assert "only at 09:24 could it be worked out that it sold at 09:20, which no real order could have done." in text
+
+
+def test_a_day_shown_again_does_not_count(here):
+    number = start(here.sessions, at("08:00"))
+    here.feed.name = f"replay {DAY} 09:10 x1"
+    here.go(at("15:30"))
+    text = here.page(id=number)[2]
+    assert "a stored day, shown again: it does not count" in text and "shown again −₹" in text.replace("+", "−")
+    assert "₹0.00 after charges on 0 finished days; 1 left out" in text
+
+
+def test_what_a_screen_reader_is_told(here):
+    number = start(here.sessions, at("08:00"))
+    here.go(at("09:30"))
+    assert 'data-news="Paper: 09:20 sold the put at 99.75"' in here.page(id=number)[1]
+    here.sessions.look(Seen("live", at("08:00"), at("09:40"), at("09:30"), at("09:40")))
+    here.feed.time = at("09:40")
+    assert 'data-news="The prices have stopped. Paper: 09:20 sold' in here.page(id=number)[1]
+    assert 'data-news="The prices have stopped. Paper: 09:20 sold' in here.page()[1]
