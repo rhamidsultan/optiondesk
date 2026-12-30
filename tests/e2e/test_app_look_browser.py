@@ -12,7 +12,8 @@ pytestmark = pytest.mark.req("PAP-06")
 def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # noqa: F811
     page = device(width, 780, scheme)
     add(page)
-    for text, path in {"Paper": "/paper", "Chart": "/straddle", "Backtest": "/runs", "More": "/more", "Home": "/"}.items():
+    tabs = {"Paper": "/paper", "Chart": "/straddle", "Backtest": "/runs", "More": "/more", "Home": "/"}
+    for text, path in tabs.items():
         page.click(f".tabs >> text='{text}'")
         page.wait_for_url(f"**{path}")
         page.wait_for_load_state()
@@ -22,10 +23,10 @@ def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # 
             box = tab.bounding_box()
             assert box["height"] >= 44 and box["width"] >= 44
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        tabs = page.locator(".tabs").bounding_box()
+        bar = page.locator(".tabs").bounding_box()
         for box in [e.bounding_box() for e in page.locator("main > *:visible").all()][-2:]:
             if box and box["height"] > 1:  # the end of the page is above the tabs, or beside them
-                assert box["y"] + box["height"] <= tabs["y"] + 1 or box["x"] >= tabs["x"] + tabs["width"]
+                assert box["y"] + box["height"] <= bar["y"] + 1 or box["x"] >= bar["x"] + bar["width"]
 
 
 @pytest.mark.tc("TC-213-6")
