@@ -59,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spec", type=Path, help="a spec file; without it the defaults of docs/STRATEGY.md")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
+    if args.last < args.first:
+        parser.error("--to must not be before --from")
+    if args.out and not args.out.parent.is_dir():
+        parser.error(f"--out: there is no folder {args.out.parent}")
     try:
         spec = read(args.spec) if args.spec else Spec()
         store, days = Store(args.store), []
@@ -75,8 +79,13 @@ def main(argv: list[str] | None = None) -> int:
         print("There is no trading day in that time.")
         return 0
     print("\n".join(summary(figures(days))))
+    print("Price bands of the exchange: not known, so no stop was held below one.")
     if args.out:
-        args.out.write_text(as_text(days))
+        try:
+            args.out.write_text(as_text(days))
+        except OSError as e:
+            print(f"The trades could not be kept: {e}", file=sys.stderr)
+            return 1
     looked, wrong = differences(store, spec, settings.fills(), days)
     print(f"second calculation: {looked - len({d.day for d in wrong})} of {looked} days agree")
     for d in wrong:

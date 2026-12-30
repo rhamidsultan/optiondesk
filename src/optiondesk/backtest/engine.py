@@ -31,7 +31,7 @@ from optiondesk.backtest.filters import Morning, refusal
 from optiondesk.backtest.session import Session, Trade
 from optiondesk.calendar import Calendar
 from optiondesk.charges import Order, order_charges
-from optiondesk.contracts import at_the_money, atm_strike_step, freeze_qty, lot_size, price_step
+from optiondesk.contracts import at_the_money, atm_strike_step, lot_size, order_sizes, price_step
 from optiondesk.expiries import expiries
 from optiondesk.prices import coverage
 from optiondesk.prices.store import BAR, INDIA, Bar, Instrument, Store
@@ -43,6 +43,7 @@ SEGMENT = "NFO"
 HORIZON = 45  # days in which the nearest expiry falls, also with min_dte
 VIX = "INDIAVIX"
 LATE_OPENING = 5  # minutes: the recordings often lack the first one, and the index is still near its opening price then
+OLD_INDEX = 5  # minutes before the entry time: with an older index price the strike would be a guess
 LATE_CLOSE = 2  # minutes that may be missing at the end of the day before
 TRADED, LEFT = "traded", "left"  # a day on which the strategy sold, and one it left alone
 Date = date
@@ -173,6 +174,9 @@ class Backtest:
         index = self._index(name, day, minutes[0], entry)
         if index is None:
             return Day(day, LEFT, "no index price before the entry time", expiry=expiry, **seen)
+        if entry - index.start > BAR * OLD_INDEX:
+            return Day(day, LEFT, f"the last index price before the entry time is of {index.start:%H:%M}",
+                       expiry=expiry, **seen)
         strike = at_the_money(index.close, atm_strike_step(name, on=day, table=self.table))
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
@@ -220,7 +224,10 @@ class Backtest:
         """The last price of that day; when the exchange's closing value was stored too, that one. None when the day
         is missing or its prices stop before the close."""
         if (name, day) not in self._closes:
-            close = self.days.session(self._exchange(day), "CM", day).close
+            try:
+                close = self.days.session(self._exchange(day), "CM", day).close
+            except RuleMissing:  # a special session of which only the options' hours are known
+                close = self.days.session(self._exchange(day), "FO", day).close
             last = self._index(name, day, datetime.combine(day, time(0), INDIA))
             whole = coverage.one_day(self.store, self.spec.underlying, day).state != coverage.MISSING
             ended = last and last.known_at >= datetime.combine(day, close, INDIA) - BAR * LATE_CLOSE
@@ -233,8 +240,7 @@ class Backtest:
         return {b.start: b for b in bars if b.volume != 0 and b.low > 0}
 
     def _charge(self, day: date, quantity: int) -> Any:
-        most = freeze_qty(self.spec.underlying, on=day, table=self.table)
-        orders = [most] * (quantity // most) + [quantity % most] * (quantity % most > 0)
+        orders = order_sizes(self.spec.underlying, quantity, quantity // self.spec.lots, on=day, table=self.table)
 
         def charge(side: str, price: Decimal) -> int:
             return sum(order_charges(Order(SEGMENT, side, day, ((price, size),)), self.table).total for size in orders)
@@ -253,7 +259,7 @@ def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
         name = issue["instrument"]
         ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
         if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
-                and not name.startswith("INDIAVIX") and not name.endswith(" futures")):
+                and not name.startswith("INDIAVIX") and " futures" not in name):
             what = ("the call and the put do" if name.endswith("CE and PE") else "the call does" if name.endswith("CE")
                     else "the put does" if name.endswith("PE") else "an option price does" if "options" in name
                     else "the index does")
@@ -271,8 +277,8 @@ def _rupees(price: float) -> Decimal:
 
 
 def _prices(bar: Bar, tick: Decimal) -> Prices:
-    """On the price step; a stored price that is off it goes to the nearest one."""
+    """On the price step; a stored price that is off it goes to the nearest one, but never to nothing."""
     def near(price: float) -> Decimal:
-        return (Decimal(str(price)) / tick).to_integral_value() * tick
+        return max((Decimal(str(price)) / tick).to_integral_value(), Decimal(1)) * tick
 
     return Prices(near(bar.open), near(bar.high), near(bar.low), near(bar.close), bar.source)

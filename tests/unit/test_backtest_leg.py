@@ -165,7 +165,8 @@ def test_stopped_at_cost_it_is_sold_again_only_after_it_was_higher():
 def test_very_cheap_options_never_sell_for_nothing():
     x = leg("0.10")  # stop 0.13 -> 0.15, its limit 0.1545 -> 0.20
     assert x.stop == D("0.15")
-    assert walk(x, "0.10 0.20 0.05 0.05") == [(STOPPED, D("0.20"), D("0.15")), (REENTERED, D("0.05"), D("0.10"))]
+    assert walk(x, "0.10 0.20 0.05 0.05") == [(STOPPED, D("0.20"), D("0.15")), (REENTERED, D("0.05"), D("0.10")),
+                                             (STOPPED, D("0.60"), D("0.10"))]  # its stop is where it was sold
     with pytest.raises(ValueError, match="above 0"):
         x.visit(D(0), True, True)
 
