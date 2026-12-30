@@ -35,8 +35,9 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   days both traded are within Rs 500; on the other 4 a stop was just touched in one and just missed in the other. The fall is
   larger than the profit and nearly all of it is of 2025, so **no figure should decide anything with real money yet**.
 - #211: past 2,147,483,647 the recorder writes a day's volume below zero. It is read as the exchange sent it, on import and in the
-  live feed, and a fault first seen after the exit no longer costs the day. That brought back 12 days, 7 of them expiry days.
-  The 44 recorded days are imported again by themselves the next time prices are brought in.
+  live feed, and a fault first seen after the exit no longer costs the day. That brought back 12 days, 8 of them expiry days.
+  **After deploying it, bring the prices in again** (on the Mac: `bash ~/Trading/optiondesk/deploy/send-prices.command`): the
+  recorded days are then read again, 44 on 30 Dec. Until then those days stay left out; stored runs have to be asked for again.
 - B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
   by year, month, weekday, days to expiry, re-entries and event days. Margins are still missing (B-13).
 - B-18 (#41), B-02 (#25): the **Backtests** page (`/runs`): ask for many days with any settings, watch the progress, stop it, and read
@@ -46,7 +47,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   after charges, the chart with every sale and purchase, what in it is a guess, and a file of the trades. From a run it uses that run's settings.
 - B-11 (#34): the day filters: India VIX's band and jump, the opening gap, scheduled events. Each day left alone says why; a number that
   is not there keeps the strategy out.
-- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index, nor those
+- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index up to the exit, nor those
   with more than 5 minutes in which a stop could not be seen. Every day left alone is listed with its reason.
 - B-05 (#28): tests that change every price from some minute on and expect every earlier trade, stop and strike to stay the same.
 

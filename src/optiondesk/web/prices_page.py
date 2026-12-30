@@ -28,7 +28,7 @@ KINDS = {"parity": "a price that does not fit the other strikes",
          "spike": "a price far from the ones around it",
          "index_apart": "options and index do not fit each other", "shifted": "the options are a minute early or late",
          "missing": "no price", "outside_session": "a price outside trading hours", "flat": "stood still",
-         "not_positive": "a price of zero or less", "high_low": "a high or low that cannot be",
+         "not_positive": "a price or a volume that cannot be", "high_low": "a high or low that cannot be",
          "duplicate": "the same minute twice", "below_intrinsic": "a price below what it was worth",
          "closed_day": "prices although the market was closed", "expired": "prices after the contract expired"}
 SHOWN = 8  # faults listed for a day
