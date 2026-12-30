@@ -7,7 +7,7 @@ from tests.e2e.test_sign_in_browser import add, chrome, device  # noqa: F401  (f
 pytestmark = pytest.mark.req("PAP-06")
 
 
-@pytest.mark.tc("TC-213-1", "TC-213-7")
+@pytest.mark.tc("TC-I213-01-1", "TC-I213-01-7")
 @pytest.mark.parametrize("width, scheme", [(320, "dark"), (390, "light"), (1440, "light")])
 def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # noqa: F811
     page = device(width, 780, scheme)
@@ -29,7 +29,7 @@ def test_the_tabs_are_within_reach_and_cover_nothing(device, width, scheme):  # 
                 assert box["y"] + box["height"] <= bar["y"] + 1 or box["x"] >= bar["x"] + bar["width"]
 
 
-@pytest.mark.tc("TC-213-6")
+@pytest.mark.tc("TC-I213-01-6")
 def test_a_span_with_one_tap(device):  # noqa: F811
     page = device(390, 780, "light")
     add(page)
@@ -43,7 +43,7 @@ def test_a_span_with_one_tap(device):  # noqa: F811
     assert (page.input_value("#from"), page.input_value("#to")) == (first, last)
 
 
-@pytest.mark.tc("TC-213-2")
+@pytest.mark.tc("TC-I213-01-2")
 def test_the_start_page_says_when_it_is_old(device):  # noqa: F811
     page = device(390, 780, "light")
     add(page)

@@ -27,7 +27,7 @@ def start_page(here: Here) -> tuple[str, str]:
     return body, text_of(body)
 
 
-@tc("TC-213-1")
+@tc("TC-I213-01-1")
 def test_every_page_has_the_tabs_and_says_where_it_is(w):  # noqa: F811
     phone = w.browser(A)
     Sessions(w.url).create_schema()
@@ -47,7 +47,7 @@ def test_every_page_has_the_tabs_and_says_where_it_is(w):  # noqa: F811
     assert "Signed in on" in phone.get("/more").text and 'id="sign-out"' in phone.get("/more").text
 
 
-@tc("TC-213-2")
+@tc("TC-I213-01-2")
 def test_the_start_page_without_anything_and_before_the_tables_are_made(w):  # noqa: F811
     phone = w.browser(A)
     w.enrol(phone)
@@ -59,7 +59,7 @@ def test_the_start_page_without_anything_and_before_the_tables_are_made(w):  # n
     assert "Nothing runs on paper" in page and "None yet. Ask for one" in page and "NIFTY 50" not in page
 
 
-@tc("TC-213-2", "TC-213-3")
+@tc("TC-I213-01-2", "TC-I213-01-3")
 def test_the_start_page_through_a_day(sessions, store, url):  # noqa: F811
     here = Here(sessions, store, url)
     number = start(sessions, at("09:05"), "Morning <b>")
@@ -79,7 +79,7 @@ def test_the_start_page_through_a_day(sessions, store, url):  # noqa: F811
     assert f"1 day traded, {100 if run.net > 0 else 0}% won" in text and text_of(signed(run.net)) in text
 
 
-@tc("TC-213-2")
+@tc("TC-I213-01-2")
 def test_the_market_line_moves_only_against_the_trading_day_before(tmp_path):
     from tests.price_files import fill
     from tests.unit.test_backtest_days import D as day
@@ -96,7 +96,7 @@ def test_the_market_line_moves_only_against_the_trading_day_before(tmp_path):
     assert "24,000.00" in text and "%" not in text
 
 
-@tc("TC-213-2", "TC-213-3")
+@tc("TC-I213-01-2", "TC-I213-01-3")
 def test_a_fault_is_not_counted_and_a_stopped_day_still_is(sessions, store, url):  # noqa: F811
     here = Here(sessions, store, url)
     one, two = start(sessions, at("09:05")), start(sessions, at("09:06"))
@@ -117,7 +117,7 @@ def test_a_fault_is_not_counted_and_a_stopped_day_still_is(sessions, store, url)
     assert "2 paper sessions together" in text and "PAPER Thu 22 Jan 2026: −₹" in text and "Nothing runs on" in text
 
 
-@tc("TC-213-2", "TC-213-5")
+@tc("TC-I213-01-2", "TC-I213-01-5")
 def test_a_result_not_to_be_trusted_or_not_finished_says_so(runs, sessions, store, monkeypatch):  # noqa: F811
     from optiondesk.backtest import runs as stored
 
@@ -140,7 +140,7 @@ def test_a_result_not_to_be_trusted_or_not_finished_says_so(runs, sessions, stor
     assert "<dt>Result</dt>" not in runs_page._numbers(f, True)
 
 
-@tc("TC-213-3")
+@tc("TC-I213-01-3")
 def test_what_is_said_about_the_room_to_the_stop(sessions, store, url):  # noqa: F811
     from dataclasses import replace
 
@@ -155,7 +155,7 @@ def test_what_is_said_about_the_room_to_the_stop(sessions, store, url):  # noqa:
         assert says in text_of(paper_page.rails(replace(kept, legs=legs)))
 
 
-@tc("TC-213-3")
+@tc("TC-I213-01-3")
 @pytest.mark.parametrize("sold, last, stop, now, kind", [
     ("100", "50", "130", 38.5, "up"), ("100", "115", "130", 88.5, "down"), ("100", "100", "100", 97.5, "up"),
     ("100", "200", "130", 97.5, "down"), ("100", "0.05", "130", 2.5, "up"), ("0.05", "0.05", "0.05", 97.5, "up")])
@@ -165,7 +165,7 @@ def test_where_an_option_stands_between_nothing_and_its_stop(sold, last, stop, n
     assert all(0 <= float(v) <= 100 for v in re.findall(r'="(-?[\d.]+)%"', out)) and "style" not in out
 
 
-@tc("TC-213-4")
+@tc("TC-I213-01-4")
 def test_gains_and_losses_have_a_sign_and_a_colour():
     assert signed(100) == '<span class="whole up">+\u2060₹1.00</span>'
     assert signed(-100) == '<span class="whole down">−\u2060₹1.00</span>'
@@ -180,7 +180,7 @@ def shade(text: str) -> float:
     return .2126 * r + .7152 * g + .0722 * b
 
 
-@tc("TC-213-7")
+@tc("TC-I213-01-7")
 @pytest.mark.parametrize("dark", [False, True])
 def test_every_text_can_be_read(dark):
     blocks = re.findall(r":root \{(.*?)\}", CSS, re.S)
@@ -196,7 +196,7 @@ def test_every_text_can_be_read(dark):
         assert (a + .05) / (b + .05) >= 4.5, (text, ground, round((a + .05) / (b + .05), 2))
 
 
-@tc("TC-213-5")
+@tc("TC-I213-01-5")
 def test_the_months_and_the_figures_of_a_backtest(runs, store):  # noqa: F811
     run = done(runs, store)
     body = runs_page.body(store, runs, str(run.id))[1]
@@ -207,7 +207,7 @@ def test_the_months_and_the_figures_of_a_backtest(runs, store):  # noqa: F811
         "0", "+\u20605", "−\u2060999", "+\u206015.6k", "−\u206012.3L"]
 
 
-@tc("TC-213-6")
+@tc("TC-I213-01-6")
 def test_a_span_is_one_tap_and_every_setting_has_its_place():
     from datetime import date
 
@@ -223,6 +223,6 @@ def test_a_span_is_one_tap_and_every_setting_has_its_place():
     assert "data-setting" in form and "day_stop" not in spec_view.form(Spec(), without=("day_stop",))
 
 
-@tc("TC-213-7")
+@tc("TC-I213-01-7")
 def test_what_a_tab_is_called_is_not_lost_with_its_picture():
     assert set(pages.PARENT.values()) <= {t[0] for t in pages.TABS} <= set(pages.ICONS)
