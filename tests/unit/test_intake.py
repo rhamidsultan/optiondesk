@@ -179,7 +179,7 @@ def test_what_is_refused(tmp_path, sent, says):
     assert not list(tmp_path.rglob("*.gz"))
 
 
-@tc("TC-211-2")
+@tc("TC-I211-01-2")
 def test_a_busy_option_of_the_last_day_is_taken_and_its_volume_is_right(tmp_path):
     """Past 2,147,483,647 the recorder writes the total below zero; the minute must not be refused again and again."""
     intake, builder = Intake(tmp_path), Builder(tmp_path)
