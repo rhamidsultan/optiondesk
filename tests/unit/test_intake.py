@@ -169,12 +169,29 @@ def test_a_line_that_is_still_being_written_waits(tmp_path):
     (body(row(prices="100 ,101,99,100")), "not a number"), (body(row(prices='"100\n",101,99,100')), "not a number"),
     (body(row(prices="inf,inf,99,100")), "not a number"), (body(row(prices=",101,99,100")), "cannot be"),
     (body(row(prices="-1,101,-2,100")), "cannot be"), (body(row(prices="100,99,99,100")), "contradict"),
-    (body(row(rest="1e99,,")), "cannot be"), (body(row(rest="1,2")), "not whole"), (body('"NIFTY'), "CSV"),
+    (body(row(rest="1e99,,")), "cannot be"), (body(row(rest="-2147483649,,")), "cannot be"),
+    (body(row(rest=",-1,")), "cannot be"), (body(row(rest=",,-1")), "cannot be"),
+    (body(row(rest="1,2")), "not whole"), (body('"NIFTY'), "CSV"),
 ])
 def test_what_is_refused(tmp_path, sent, says):
     with pytest.raises(NotTaken, match=says):
         Intake(tmp_path).take(at("09:15"), sent, at("09:16"))
     assert not list(tmp_path.rglob("*.gz"))
+
+
+@tc("TC-I211-01-2")
+def test_a_busy_option_of_the_last_day_is_taken_and_its_volume_is_right(tmp_path):
+    """Past 2,147,483,647 the recorder writes the total below zero; the minute must not be refused again and again."""
+    intake, builder = Intake(tmp_path), Builder(tmp_path)
+    call = f"{EXPIRY}_23500CE"
+    for minute, totals in (("09:15", (2_147_483_000,) * 6),
+                           ("09:16", (2_147_483_647, *[-2_147_483_648] * 4, -2_147_483_001)),
+                           ("09:17", (-2_147_482_936,) * 6)):
+        rows = [row(f"{minute}:{n}5", name, "10,10,10,10", rest) for n, total in enumerate(totals)
+                for name, rest in (("NIFTY", ",,"), (call, f"{total},5,10"))]
+        intake.take(at(f"{minute}:00"), body(*rows), at("10:00:00"))
+    assert builder.build(at("10:00:00")) == 3
+    assert [b.volume for b in stored(builder.store, call)] == [2_147_483_000, 1_295, 65]
 
 
 @tc("TC-P-01-7")

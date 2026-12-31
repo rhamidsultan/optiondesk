@@ -19,7 +19,7 @@ from optiondesk.auth import admin, settings
 from optiondesk.auth.passkeys import BAD_SIGN_IN
 from optiondesk.auth.settings import AuthSettings, SettingsError
 from optiondesk.auth.store import Store
-from optiondesk.web.app import CHECKS, OPEN, create_app
+from optiondesk.web.app import CHECKS, FONTS, OPEN, create_app
 from tests.soft_passkey import SoftPasskey
 
 pytestmark = [pytest.mark.req("USR-02"), pytest.mark.req("SEC-03")]
@@ -524,5 +524,6 @@ def test_there_is_no_websocket_the_gate_would_not_see(w):
 
 def test_every_open_path_is_meant_to_be_open():
     assert CHECKS == {"/health", "/version"}
-    assert OPEN - CHECKS == {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
+    assert OPEN - CHECKS - FONTS == {
+        "/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
                              "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol", "/api/feed"}

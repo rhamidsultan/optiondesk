@@ -61,7 +61,7 @@ def device(chrome, base_url):
 def add(page) -> None:
     page.goto(link())
     page.click("#enrol")
-    page.wait_for_selector("#sign-out")
+    page.wait_for_selector("[data-page=home]")
 
 
 @tc("TC-B-19-1")
@@ -74,6 +74,7 @@ def test_add_a_device_sign_out_and_sign_in_again(device):
     add(page)
     cookies = [c for c in page.context.cookies() if "od_session" in c["name"]]
     assert len(cookies) == 1 and cookies[0]["httpOnly"] and cookies[0]["sameSite"] == "Strict"
+    page.goto("/more")
     page.click("#sign-out")
     page.wait_for_url("**/signin")
     page.go_back()
@@ -81,7 +82,8 @@ def test_add_a_device_sign_out_and_sign_in_again(device):
     assert page.locator("#sign-out").count() == 0            # "back" does not bring the page back
     page.goto("/signin")
     page.click("#sign-in")
-    page.wait_for_selector("#sign-out")
+    page.wait_for_selector("[data-page=home]")
+    page.goto("/more")
     assert "Signed in on" in page.inner_text("main")
 
 
@@ -91,7 +93,7 @@ def test_a_used_link_and_a_device_without_a_passkey_say_so(device):
     used = link()
     page.goto(used)
     page.click("#enrol")
-    page.wait_for_selector("#sign-out")
+    page.wait_for_selector("[data-page=home]")
     other = device()
     other.goto(used)
     other.click("#enrol")
@@ -113,7 +115,7 @@ def test_an_open_page_loses_access(device):
     page.evaluate("document.body.dataset.expires = '1'; document.dispatchEvent(new Event('visibilitychange'))")
     page.wait_for_url("**/signin#ended")
     page.locator("#message").filter(has_text="Your sign-in has ended").wait_for()
-    page.goto("/")                                           # "Sign out" on a page whose passkey is gone leaves it too
+    page.goto("/more")                                       # "Sign out" on a page whose passkey is gone leaves it too
     admin("remove", admin("list").strip().splitlines()[-1].split()[0])
     page.click("#sign-out")
     page.wait_for_url("**/signin#ended")

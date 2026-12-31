@@ -9,8 +9,8 @@ it is in. Expiry, lot, price step, order size, hours and charges are those of th
 prices, spec and settings always give the same result, to the byte.
 
 Only days whose prices were checked are used (`prices.coverage`). A missing day is left alone. So is a day on which the
-check found something wrong with the index or with its own two options, and one on which an option it had sold had no
-price for more than a few minutes; a thin day with neither is used.
+check found something wrong with the index or with its own two options before they were closed, and one
+on which an option it had sold had no price for more than a few minutes; a thin day with neither is used.
 Every day that is left alone is listed with its reason. There are no estimated prices. The day filters (`filters`) see
 what was known at the entry time and the closing prices of the trading day before.
 """
@@ -44,6 +44,8 @@ HORIZON = 45  # days in which the nearest expiry falls, also with min_dte
 VIX = "INDIAVIX"
 LATE_OPENING = 5  # minutes: the recordings often lack the first one, and the index is still near its opening price then
 OLD_INDEX = 5  # minutes before the entry time: with an older index price the strike would be a guess
+LATE_NOTICE = timedelta(minutes=10)  # these are noticed only once the prices are far apart; they went wrong before that
+NOTICED_LATE = frozenset({"parity", "index_apart"})
 LATE_CLOSE = 2  # minutes that may be missing at the end of the day before
 TRADED, LEFT = "traded", "left"  # a day on which the strategy sold, and one it left alone
 BEFORE, OPEN = "before", "open"  # only of a day that is still going on (`follow`): nothing is decided yet; it has sold
@@ -210,7 +212,7 @@ class Backtest:
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
         legs = {right: self._bars(Instrument("options", name, expiry, strike, right), day, now) for right in RIGHTS}
-        wrong = _wrong(checked, f"{name} {expiry}", strike) if checked else ""
+        wrong = _wrong(checked, f"{name} {expiry}", strike, spec.exit_time) if checked else ""
         if wrong:
             return left(wrong, strike=strike, **seen)
         prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
@@ -227,6 +229,10 @@ class Backtest:
         if now is None and session.unseen > self.fills.most_unseen_minutes:
             return left(f"no price of an option it had sold for {session.unseen} minutes", strike=strike,
                         unseen=session.unseen, **seen)
+        if checked and session.trades:  # a position that waited for a price is closed after the exit time
+            wrong = _wrong(checked, f"{name} {expiry}", strike, session.trades[-1].at.time())
+            if wrong:
+                return left(wrong, strike=strike, **seen)
         used = Counter(bars[m].source for bars in legs.values() for m in known if m in bars)
         cycle = session.cycle
         state = (TRADED if session.over else OPEN) if cycle else LEFT if session.over else BEFORE
@@ -295,12 +301,15 @@ def _why(checked: coverage.Day) -> str:
     return known.get(checked.reasons[0], f"missing: {', '.join(coverage.in_words(checked))}")
 
 
-def _wrong(checked: coverage.Day, contract: str, strike: int) -> str:
-    """What the quality check found wrong with the index or with these two options; other strikes do not matter."""
+def _wrong(checked: coverage.Day, contract: str, strike: int, until: time) -> str:
+    """What the quality check found wrong with the index or with these two options; other strikes do not matter, nor
+    does what is first seen after `until`, when nothing is held any more (#211), or LATE_NOTICE after it."""
+    end = datetime.combine(checked.date, until)
     for issue in (checked.report or {}).get("issues", []):
         name = issue["instrument"]
         ours = name.startswith((f"{contract} {strike} ", f"{contract} options")) or not any(c.isdigit() for c in name)
         if (issue["label"] == "fault" and issue["kind"] in coverage.WRONG and ours
+                and datetime.fromisoformat(issue["example"]) <= end + LATE_NOTICE * (issue["kind"] in NOTICED_LATE)
                 and not name.startswith("INDIAVIX") and " futures" not in name):
             what = ("the call and the put do" if name.endswith("CE and PE") else "the call does" if name.endswith("CE")
                     else "the put does" if name.endswith("PE") else "an option price does" if "options" in name

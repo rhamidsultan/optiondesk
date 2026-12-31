@@ -70,7 +70,8 @@ def main(host: str, what: str, *rest: str) -> None:
         o = p.ask("POST", "/api/auth/sign-in/options", {}).json()
         p.finish(p.ask("POST", "/api/auth/sign-in", {"token": o["token"], "credential": p.key.get(o["options"])}))
     elif what == "signed-in":
-        r = p.ask("GET", "/")
+        assert p.ask("GET", "/").status_code == 200
+        r = p.ask("GET", "/more")
         assert r.status_code == 200 and "Signed in on" in r.text, r.status_code
     elif what == "prices":  # the app reads what deploy/prices.sh brought in
         day, state = rest

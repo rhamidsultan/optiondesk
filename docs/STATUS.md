@@ -2,6 +2,13 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## The look (31 Dec 2026)
+- #213: tabs (Home, Paper, Chart, Backtests, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
+  and the last backtest; an option it has sold shows where its price stands between nothing and its stop; a backtest shows its
+  figures as tiles and its months in colour; settings in groups, a backtest's span with one tap. Light and dark, 320 to 1440 px.
+  Pieces the pages share are in `optiondesk.web.parts`, every colour is a name at the top of `static/app.css`, and a test measures
+  the contrast of each pair.
+
 ## Paper trading (30 Dec 2026)
 - P-03 (#90), with parts of P-05, P-06 and P-21: the **Paper trading** page (`/paper`): start a session with any settings (it needs a day loss
   limit), see what it has sold, its stops and its result after charges minute by minute, close an option or stop the session by hand.
@@ -29,8 +36,19 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   random days, options down to 10 paise, give the same trades here and in the second calculation. All faults found are repaired.
 - B-16 (#39): a second calculation of a day, written apart from the engine and walking one price step at a time, finds the same trades
   on wild made-up days under ten settings.
-- **Not checked yet: the backtest on the real prices.** Until that is done, and compared with Algo Lab on the same days, no figure of it
-  should decide anything. It waits for free disk space on the Mac.
+- **Run on the real prices, 30 Dec 2026** (default settings, 1 lot, 1 Oct 2024 to 30 Dec 2026, 32 seconds): 421 of 557 days
+  traded, net Rs 59,773 after charges and slippage; 2024 +6,621, 2025 +51,473, 2026 +1,679; deepest fall Rs 64,936. The second
+  calculation agrees on 20 of 20 days. Beside Algo Lab's 1-minute backtest with equal settings, 1 Sep to 7 Dec 2026, 37 of the 41
+  days both traded are within Rs 500; on the other 4 a stop was just touched in one and just missed in the other. The fall is
+  larger than the profit and nearly all of it is of 2025, so **no figure should decide anything with real money yet**.
+- #211: past 2,147,483,647 the recorder writes a day's volume below zero. It is read as the exchange sent it, on import and in the
+  live feed, and a fault first seen after the exit no longer costs the day. Prices that drift
+  apart are noticed late, so for those 10 minutes after the close count too. 11 days came back, 7 of them expiry days, together
+  +6,933 (410 days and +52,840 before; the deepest fall was 65,481): 17 Nov +1,151, 8 Dec +2,181, 15 Dec +1,961, 22 Dec +1,472 and
+  29 Dec 2026 -2,565 for the volume; 30 Apr +1,066 and 8 May 2025 -202, 12 Aug -661, 10 Sep +1,206, 21 Oct +4,051 and 2 Dec 2026
+  -2,726 for a fault after 15:25.
+  **After deploying it, bring the prices in again** (on the Mac: `bash ~/Trading/optiondesk/deploy/send-prices.command`): the
+  recorded days are then read again, 44 on 30 Dec. Until then those days stay left out; stored runs have to be asked for again.
 - B-14 (#37): `optiondesk.backtest.results` works out a run's figures: net after charges, wins, losses, the deepest fall, Sortino, Calmar,
   by year, month, weekday, days to expiry, re-entries and event days. Margins are still missing (B-13).
 - B-18 (#41), B-02 (#25): the **Backtests** page (`/runs`): ask for many days with any settings, watch the progress, stop it, and read
@@ -40,7 +58,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
   after charges, the chart with every sale and purchase, what in it is a guess, and a file of the trades. From a run it uses that run's settings.
 - B-11 (#34): the day filters: India VIX's band and jump, the opening gap, scheduled events. Each day left alone says why; a number that
   is not there keeps the strategy out.
-- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index, nor those
+- B-09 (#32): only days whose prices were checked are traded; not those with a wrong price of its own options or of the index up to the exit, nor those
   with more than 5 minutes in which a stop could not be seen. Every day left alone is listed with its reason.
 - B-05 (#28): tests that change every price from some minute on and expect every earlier trade, stop and strike to stay the same.
 

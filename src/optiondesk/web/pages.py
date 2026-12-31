@@ -14,20 +14,27 @@ BASE = """<!doctype html>
 <link rel="stylesheet" href="/static/app.css"></head>
 <body{attrs}>
 {bar}
-<main>{body}</main>{script}
+<main>{body}</main>{tabs}{script}
 </body></html>"""
 
 NOT_LIVE_BAR = '<div class="bar not-live" data-env-bar="not-live" role="status">{label}: not live, no real orders</div>'
 LIVE_BAR = '<div class="bar live" data-env-bar="live" role="status">LIVE: real money</div>'
+TABS = (("home", "/", "Home"), ("paper", "/paper", "Paper"), ("straddle", "/straddle", "Chart"),
+        ("runs", "/runs", "Backtests"), ("more", "/more", "More"))
+PARENT = {"backtest": "runs", "data": "more", "rules": "more"}  # the tab a page belongs to
+ICONS = {"home": "M4 11l8-7 8 7v9h-5v-6H9v6H4z", "paper": "M4 7h16M4 12h10M4 17h13", "straddle": "M3 17l6-6 4 4 8-9",
+         "runs": "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2", "more": "M5 6h14M5 12h14M5 18h14",
+         "backtest": "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", "data": "M5 20V10M10 20V4M15 20v-8M20 20V7",
+         "rules": "M6 3h9l4 4v14H6zM9 11h7M9 15h7"}
 INDIA = ZoneInfo("Asia/Kolkata")
 _SCRIPT = '<script src="/static/app.js" defer></script>'
 
 
-def page(environment: Environment, title: str, body: str, attrs: str = "", script: bool = False) -> str:
+def page(environment: Environment, title: str, body: str, attrs: str = "", script: bool = False, tabs: str = "") -> str:
     label = environment.name.upper()
     bar = LIVE_BAR if environment.is_live else NOT_LIVE_BAR.format(label=label)
     return BASE.format(title=html.escape(title), label=label, bar=bar, body=body, attrs=attrs,
-                       script=_SCRIPT if script else "")
+                       script=_SCRIPT if script else "", tabs=tabs)
 
 
 def sign_in(environment: Environment) -> str:
@@ -50,20 +57,35 @@ def enrol(environment: Environment) -> str:
 
 def signed_in(environment: Environment, title: str, body: str, name: str, expires_at: datetime) -> str:
     """A page that leaves by itself when the sign-in ends (static/app.js)."""
-    return page(environment, title, body, f' data-page="{name}" data-expires="{int(expires_at.timestamp())}"',
-                script=True)
+    return page(environment, title, body, f' class="tabbed" data-page="{name}" '
+                f'data-expires="{int(expires_at.timestamp())}"', script=True, tabs=_tabs(name))
 
 
-def home(environment: Environment, version: str, device: str, expires_at: datetime) -> str:
+def icon(name: str) -> str:
+    return f'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{ICONS[name]}"/></svg>'
+
+
+def _tabs(name: str) -> str:
+    here = PARENT.get(name, name)
+    links = "".join(f'<a href="{path}"{" aria-current=\"page\"" if tab == here else ""}>{icon(tab)}{text}</a>'
+                    for tab, path, text in TABS)
+    return f'\n<nav class="tabs" aria-label="Main">{links}</nav>'
+
+
+def more(environment: Environment, version: str, device: str, expires_at: datetime) -> str:
     until = expires_at.astimezone(INDIA)
-    return signed_in(environment, "Start", f'''<h1>optiondesk</h1>
-<dl><dt>Environment</dt><dd>{environment.name.upper()}</dd><dt>Version</dt><dd>{html.escape(version)}</dd>
-<dt>Signed in on</dt><dd>{html.escape(device)}</dd><dt>Until</dt><dd>{until:%d %b %Y, %H:%M} IST</dd></dl>
-<nav class="menu" aria-label="Pages"><a href="/paper">Paper trading</a><a href="/runs">Backtests</a>
-<a href="/backtest">Backtest of a day</a><a href="/straddle">Straddle chart</a><a href="/data">Price history</a>
-<a href="/rules">Market rules</a></nav>
+    links = "".join(f'<a href="/{name}">{icon(name)}<span>{text}<small>{what}</small></span></a>'
+                    for name, text, what in (
+        ("backtest", "Backtest of a day", "every sale, stop and re-entry of one day"),
+        ("data", "Price history", "which days have prices"),
+        ("rules", "Market rules", "expiries, lots, hours and charges of a day")))
+    return signed_in(environment, "More", f'''<h1>More</h1>
+<section class="card"><nav class="menu" aria-label="Pages">{links}</nav></section>
+<section class="card"><h2>This app</h2><dl class="rows"><dt>Environment</dt><dd>{environment.name.upper()}</dd>
+<dt>Version</dt><dd>{html.escape(version)}</dd><dt>Signed in on</dt><dd>{html.escape(device)}</dd>
+<dt>Until</dt><dd>{until:%d %b %Y, %H:%M} IST</dd></dl></section>
 <button id="sign-out" type="button" class="quiet">Sign out</button>
-<p id="message" role="alert"></p>''', "home", expires_at)
+<p id="message" role="alert"></p>''', "more", expires_at)
 
 
 def message(environment: Environment, title: str, text: str) -> str:

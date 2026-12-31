@@ -20,12 +20,13 @@ from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import Spec
 from optiondesk.web import spec_view
+from optiondesk.web.parts import card, hero
 from optiondesk.web.prices_page import NAMES, NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import Mark, charts, points, signed, table
 
 INDEX = "NIFTY"
-START = '<nav><a href="/">‹ Start</a></nav><h1>Backtest of a day</h1>'
+START = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Backtest of a day</h1>'
 LEGS = {"CE": "call", "PE": "put"}
 
 
@@ -46,11 +47,11 @@ def _form(asked: date, stored: list[date], run: Run | None = None) -> str:
                 f"{text.format(day_text(day, year=False))}</a>")
 
     kept = f' data-run="{run.id}"' if run else ""
-    return (f'<form id="pick" class="pick" novalidate{kept}><label for="day">Day</label>'
+    return (f'<section class="card"><form id="pick" class="pick" novalidate{kept}><label for="day">Day</label>'
             f'<input id="day" type="date" required value="{asked}" min="{stored[0]}" max="{stored[-1]}">'
             '<button type="submit">Show</button></form>'
             '<p id="message" role="alert"></p><nav class="steps" aria-label="Days">'
-            f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav>')
+            f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav></section>')
 
 
 def _why(t: Trade, spec: Spec) -> str:
@@ -148,7 +149,7 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
     if len(day.sources) > 1:
         out.append("The day mixes prices of several sources; the file of the trades names each one's.")
     if one_day(store, INDEX, day.date).state == THIN:
-        out.append("The prices of this day are thin, but not those of the two options it sold.")
+        out.append("The prices of this day are thin, but not those of the two options it sold, up to their close.")
     if day.both_crossed:
         out.append(f"In {_minutes(day.both_crossed)} both options reached a level; which came first is a guess.")
     if day.only_touched:
@@ -158,7 +159,7 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
         out.append(f"Orders waited {_minutes(day.waited)} for a price.")
     if day.unseen:
         out.append(f"In {_minutes(day.unseen)} an option it had sold had no price, so its stop could not be seen.")
-    return "<h3>How sure is this</h3><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
+    return "<h2>How sure is this</h2><ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>"
 
 
 def _minutes(n: int) -> str:
@@ -189,8 +190,7 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
                     "differ from its line there.</p>")
 
     def nothing(why: str, more: str = "") -> tuple[int, str]:
-        return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
-                     f'{"nothing sold" if more else "none"}</h2>'
+        return 200, (f'{top}{hero(f"Backtest, {day_text(chosen)}: {"nothing sold" if more else "none"}")}'
                      f'<p class="status closed">{why}</p>{more}{spec_view.listed(spec)}')
 
     if not stored[0] <= chosen <= stored[-1]:
@@ -217,12 +217,12 @@ def body(store: Store | None, asked: str | None, run: Run | None = None, spec: S
         drawn = f'<p class="status closed"><strong>No chart of these options.</strong> {html.escape(str(e))}</p>'
     expires = "this day" if day.expiry == chosen else day_text(day.expiry)
     lots = f"{spec.lots} lot{'s' if spec.lots != 1 else ''} of {day.quantity // spec.lots}"
-    return 200, (f'{top}<h2 class="day" id="result">Backtest, {day_text(chosen)}: '
-                 f'{signed(day.net)}</h2><p><strong>No order was placed.</strong> This is '
+    return 200, (f'{top}{hero(f"Backtest, {day_text(chosen)}", signed(day.net))}'
+                 "<p><strong>No order was placed.</strong> This is "
                  f"what the strategy would have done with {_whose(run)}.</p>"
                  f"<p>{number(day.strike)} straddle, {lots}, expires {expires}. NIFTY stood at "
                  f"{points(float(day.index))} at {spec.entry_time:%H:%M}.{_small(seen)}</p>"
-                 f"{trades_table(day, spec)}{_money(day, spec)}"
+                 f"{card(trades_table(day, spec), 'What it did')}{card(_money(day, spec))}"
                  f'<p><a href="/backtest.csv?date={chosen}{_of(run)}" download="backtest-{chosen}.csv">Trades as a file'
                  "</a></p>"
-                 f"{drawn}{_doubts(store, day, spec)}{minutes}{spec_view.listed(spec)}")
+                 f"{card(drawn)}{card(_doubts(store, day, spec))}{minutes}{spec_view.listed(spec)}")

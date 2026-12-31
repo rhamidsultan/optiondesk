@@ -34,19 +34,30 @@ from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
 from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
-from optiondesk.web import backtest_page, pages, paper_page, prices_page, rules_page, runs_page, straddle_page
+from optiondesk.web import (
+    backtest_page,
+    home_page,
+    pages,
+    paper_page,
+    prices_page,
+    rules_page,
+    runs_page,
+    straddle_page,
+)
 
 log = logging.getLogger("optiondesk.web")
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 32_768
 
 CHECKS = frozenset({"/health", "/version"})  # for the server's own checks: no HTTPS, no sign-in, no data
-OPEN = CHECKS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
+FONTS = frozenset({"/static/plex.woff2", "/static/plex-ext.woff2"})
+OPEN = CHECKS | FONTS | {"/signin", "/enrol", "/static/app.css", "/static/app.js", "/api/auth/sign-in/options",
                  "/api/auth/sign-in", "/api/auth/enrol/options", "/api/auth/enrol",
                  "/api/feed"}  # the last one asks for a key of its own (P-01, #88)
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                               "font-src 'self'; "
                                "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
@@ -146,6 +157,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             response = refuse(request, 500, "Something went wrong", "The server had a problem. Try again in a minute.")
         for name, value in HEADERS.items():
             response.headers[name] = value
+        if request.url.path in FONTS and response.status_code == 200:  # the same for everybody, and large
+            response.headers["Cache-Control"] = "public, max-age=2592000"
         if auth and auth.settings.https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
@@ -261,7 +274,13 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request) -> str:
         session = request.state.session
-        return pages.home(environ, version, session.device, session.expires_at)
+        content = home_page.body(price_store, paper_store, runs, papers, passkeys.store.now)
+        return pages.signed_in(environ, "Home", content, "home", session.expires_at)
+
+    @app.get("/more", response_class=HTMLResponse)
+    def more(request: Request) -> str:
+        session = request.state.session
+        return pages.more(environ, version, session.device, session.expires_at)
 
     @app.get("/rules", response_class=HTMLResponse)
     def market_rules(request: Request) -> Response:
