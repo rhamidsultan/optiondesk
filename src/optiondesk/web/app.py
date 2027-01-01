@@ -343,7 +343,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             data = await body(request, "from", "to", "setting", "values")
             number = await run_in_threadpool(compare_page.ask, price_store, runs, data, version, commit)
         except (Refused, CannotRun) as e:
-            return JSONResponse({"error": str(e)}, 400)
+            return JSONResponse({"error": str(e), "values": isinstance(e, compare_page.ValuesWrong)}, 400)
         return JSONResponse({"id": number})
 
     @app.get("/api/runs")

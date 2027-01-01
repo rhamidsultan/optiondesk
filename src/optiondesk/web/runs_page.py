@@ -98,6 +98,8 @@ def _series_line(tried: list[Run]) -> str:
     ended, done = sum(r.state not in (WAITING, RUNNING) for r in tried), sum(r.state == DONE for r in tried)
     if ended < len(tried):
         state = f"{ended} of {len(tried)} done"
+    elif done == len(tried) == 1:  # the others were deleted one by one
+        state = "done"
     elif done < 2:
         state = STATES[FAILED if any(r.state == FAILED for r in tried) else STOPPED]
     else:
@@ -393,6 +395,8 @@ def span_of(store: Store | None, data: dict[str, Any]) -> tuple[date, date]:
         first, last = parse_date(data["from"]), parse_date(data["to"])
     except ValueError as e:
         raise CannotRun("Choose both days first.") from e
+    if first > last:
+        raise CannotRun("The first day must not be after the last day.")
     if first < stored[0] or last > stored[-1]:
         raise CannotRun(f"The stored prices go from {day_text(stored[0])} to {day_text(stored[-1])}.")
     return first, last

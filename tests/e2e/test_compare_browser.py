@@ -23,6 +23,14 @@ def test_compare_stops_from_asking_to_deleting(device, width, scheme):  # noqa: 
     for name, value in {"vix_min": "0", "vix_max": "100", "vix_jump_pct": "0", "max_gap_pct": "0"}.items():
         page.fill(f"#{name}", value)
     page.select_option("#skip_events", "no")
+    page.fill("#values", "30, 40")
+    lots = page.input_value("#lots")
+    page.fill("#lots", "")
+    page.click("#ask [type=submit]")
+    page.wait_for_selector("#message:has-text('Fill in')")
+    assert page.get_attribute("#values", "aria-invalid") is None
+    assert page.evaluate("document.activeElement.id") == "message"
+    page.fill("#lots", lots)
     page.fill("#values", "30")
     page.click("#ask [type=submit]")
     page.wait_for_selector("#message:has-text('2 to 6 different values')")

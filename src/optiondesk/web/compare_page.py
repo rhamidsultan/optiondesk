@@ -46,6 +46,10 @@ def _clock(text: str) -> str:
     return f"{time(int(found[1]), int(found[2])):%H:%M}"
 
 
+class ValuesWrong(CannotRun):
+    """What is wrong stands in the field of the values, not elsewhere in the form."""
+
+
 def _values(name: str, text: str) -> list[object]:
     """"30, 35 and 40" or "09:20 09:35" as the setting's own kind, each once, in the order given."""
     kind = FIELDS[name].kind
@@ -67,13 +71,18 @@ def _values(name: str, text: str) -> list[object]:
     return out
 
 
+# Where the usual example would clash with the usual value of another setting.
+EXAMPLES = {"exit_time": "15:00, 15:15", "last_entry_time": "13:00, 14:00", "vix_max": "20, 25, 30"}
+
+
 def _hint(name: str) -> str:
     """How many values, what they are counted in, and an example of them."""
     f = FIELDS[name]
-    unit = "times in India" if f.kind is time else f.unit
-    example = ("09:20, 09:35" if f.kind is time else "1, 2, 3" if f.kind is int else
-               "2000, 4000, 6000" if "rupees" in f.unit and name != "stop_order_step" else
-               "30, 35, 40" if name == FIRST else "0, 5, 10" if "; 0 = " in f.label else "5, 10, 15")
+    unit = "times in India" if f.kind is time else ("values, " if f.unit.startswith("per") else "values, in ") + f.unit
+    usual = ("09:20, 09:35" if f.kind is time else "1, 2, 3" if f.kind is int else
+             "2000, 4000, 6000" if "rupees" in f.unit and name != "stop_order_step" else
+             "30, 35, 40" if name == FIRST else "0, 5, 10" if "; 0 = " in f.label else "5, 10, 15")
+    example = EXAMPLES.get(name, usual)
     zero = f.label.partition("; 0 = ")[2]
     return html.escape(f"{FEWEST} to {MOST} {unit}, for example {example}" + (f"; 0 = {zero}" if zero else ""))
 
@@ -190,7 +199,7 @@ def _one(runs: Runs, tried: list[Run], store: Store | None) -> str:
         lines = [_line(r, days[r.id], middle) for r in done]
         calmest, why = _calmest(lines, len(ended) == len(tried))
         note = ('<p class="small under">In whole rupees, after charges and assumed slippage. '
-                f"The days are parted at {day_text(middle)}. Tap a value for its own backtest.</p>")
+                f"The second half starts on {day_text(middle)}. Tap a value for its own backtest.</p>")
         out += card(_table(lines, calmest, middle) + (f"<p>{why}</p>" if why else "") + note, "Side by side")
     for r in tried:
         if r.state not in (DONE, WAITING, RUNNING):
@@ -245,10 +254,17 @@ def ask(store: Store | None, runs: Runs, data: dict[str, Any], version: str, com
     chosen = data.get("settings", {})
     base = spec_of(chosen)
     specs: list[Spec] = []
-    for value in _values(name, data["values"]):
+    try:
+        values = _values(name, data["values"])
+    except CannotRun as e:
+        raise ValuesWrong(str(e)) from e
+    for value in values:
         known = {k: f"{v:%H:%M}" if isinstance(v, time) else v for k, v in asdict(base).items()
                  if k not in spec_view.FIXED}
-        specs.append(spec_of(known | {name: value}))
+        try:
+            specs.append(spec_of(known | {name: value}))
+        except CannotRun as e:
+            raise ValuesWrong(str(e)) from e
     prices = prices_for(store, specs[0], first, last)
     return runs.ask_several(specs, name, first, last, prices=prices, version=version, commit=commit)
 

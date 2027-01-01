@@ -1,7 +1,8 @@
 """Several values of one setting side by side (PBI #215). Prices are made up."""
 import json
 import re
-from dataclasses import replace
+from dataclasses import asdict, replace
+from datetime import time
 
 import pytest
 
@@ -214,7 +215,29 @@ def test_the_example_fits_the_setting():
         hint = compare_page._hint(name)
         example = hint.split("for example ")[1].split(";")[0]
         values = compare_page._values(name, example)  # can be written like that
+        usual = {k: f"{v:%H:%M}" if isinstance(v, time) else v for k, v in asdict(Spec()).items()
+                 if k not in compare_page.spec_view.FIXED}
         for value in values:
-            assert getattr(Spec(), name) is not None and value is not None
+            assert compare_page.spec_of(usual | {name: value})  # and fits the usual settings
     assert "times in India, for example 09:20, 09:35" in compare_page._hint("entry_time")
     assert compare_page._hint("day_target").endswith("0 = off")
+
+
+@tc("TC-I215-01-6")
+@pytest.mark.parametrize("change, said, of_values", [
+    ({"values": "30"}, "2 to 6 different", True), ({"values": "30, 5000"}, "Stop of a", True),
+    ({"from": "2026-01-22", "to": "2026-01-21"}, "must not be after", False),
+    ({"settings": {"lots": 500}}, "", False)])
+def test_only_what_is_wrong_with_the_values_is_said_of_them(runs, store, change, said, of_values):  # noqa: F811
+    with pytest.raises(CannotRun, match=said) as wrong:
+        compare_page.ask(store, runs, wish() | change, *BUILD)
+    assert isinstance(wrong.value, compare_page.ValuesWrong) is of_values
+
+
+@tc("TC-I215-01-4")
+def test_the_last_one_left_is_done_not_stopped(runs, store):  # noqa: F811
+    number = ask(runs, store)
+    finish(runs, store)
+    for run in runs.series(number)[1:]:
+        runs.delete(run.id)
+    assert "stopped" not in text_of(runs_page._series_line(runs.series(number)))

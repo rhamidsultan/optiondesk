@@ -17,7 +17,7 @@ async function post(path, body) {
   }
   if (r.status === 401) { location.replace("/signin#ended"); throw new Error("Sign in again."); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "The server could not do that. Try again.");
+  if (!r.ok) throw Object.assign(new Error(data.error || "The server could not do that. Try again."), { values: data.values });
   return data;
 }
 
@@ -128,13 +128,13 @@ if (page === "straddle" && document.getElementById("pick")) {
 const act = async (button, what) => {
   button.disabled = true;
   say("");
-  try { await what(); } catch (e) { say(e.message); button.disabled = false; }
+  try { await what(); } catch (e) { say(e.message); button.disabled = false; return e; }
 };
 const readSettings = (form) => {
   const settings = {};
   for (const field of form.querySelectorAll("[data-setting]")) {
     const kind = field.dataset.kind;
-    if (field.value === "") throw new Error(`Fill in “${field.labels[0].textContent}” first.`);
+    if (field.value === "") throw new Error(`Fill in “${field.labels[0].firstChild.textContent.trim()}” first.`);
     settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
       : field.value.slice(0, 5);
   }
@@ -153,10 +153,10 @@ if (page === "runs" || page === "compare") {
       const { id } = await post(several ? "/api/compare" : "/api/runs", asked);
       say("Starting…", true);
       location.assign((several ? "/compare?id=" : "/runs?id=") + id);
-    }).then(() => {  // the form is long: back to where the message stands
-      if (!several || !message.textContent || message.classList.contains("wait")) return;
-      ask.values.setAttribute("aria-invalid", "true");
-      ask.values.focus({ preventScroll: true });
+    }).then((wrong) => {  // the form is long: back to where the message stands
+      if (!several || !wrong) return;
+      if (wrong.values) ask.values.setAttribute("aria-invalid", "true"); else message.tabIndex = -1;
+      (wrong.values ? ask.values : message).focus({ preventScroll: true });
       ask.values.scrollIntoView({ block: "center" });
     });
   });
