@@ -89,7 +89,7 @@ def _paper(store: Store | None, sessions: Sessions, clock: paper_page.Clock) -> 
 
 def _backtest(runs: Runs, prices: Store | None) -> str:
     link = '<a href="/runs">Backtests ›</a>'
-    run = next((r for r in runs.all() if r.state == DONE), None)
+    run = next((r for r in runs.all() if r.state == DONE and not r.series), None)
     if not run:
         return card("<p>None yet. Ask for one, and see what the straddle would have made.</p>", "Last backtest", link)
     f = figures(runs.days(run.id))

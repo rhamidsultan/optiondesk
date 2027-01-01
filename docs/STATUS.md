@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Compare (2 Jan 2027)
+- #215: 2 to 6 values of one setting over the same days, side by side: deepest fall, result, worst day, both halves of the days.
+  The smallest fall is marked; the page says what is luck and which values lost in a half. From a finished backtest: "Try other
+  values of a setting". They wait, stop and go together and count as one in the queue (`web/compare_page.py`, `series` in
+  `backtest_runs`).
+
 ## The look (31 Dec 2026)
 - #213: tabs (Home, Paper, Chart, Backtests, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
   and the last backtest; an option it has sold shows where its price stands between nothing and its stop; a backtest shows its

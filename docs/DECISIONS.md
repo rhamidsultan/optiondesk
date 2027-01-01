@@ -13,6 +13,8 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2027-01-02 — Comparing values of a setting comes next, sorted out by the deepest fall rather than the result: a smaller
+  drawdown comes before profit (Hamid, 1 Jan 2027). Built on his "next" and his word of 29 Dec to go on (#215).
 - 2026-12-30 — The app gets the look and the ways of the trading apps people know: tabs, a start page with everything at a
   glance, cards, green and red results (Hamid: "something like Zerodha or famous apps"; to be built without asking him first).
   Its own look, not a copy: own colours, IBM Plex Sans kept on the server, no brand of anybody (Claude; #213).
