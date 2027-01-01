@@ -21,6 +21,7 @@ HEAD = '<nav><a href="/paper">‹ Paper trading</a></nav><h1>Paper results</h1>'
 FEW = 20  # days, about a month of trading: below it nothing is said about which one is better
 SWINGS = 2  # a difference smaller than this many standard errors can be luck
 MOST_LINKS = 5
+NOTHING = "it has no finished day"
 WEEKS = 6  # shown at once; the others fold
 
 
@@ -77,11 +78,14 @@ def _names(sessions: list[Session]) -> dict[int, str]:
 
 
 def _days(line: Line, what: str, days: list[date]) -> str:
-    """The newest of them as links to what happened."""
-    links = " ".join(f'<a href="/paper?id={line.session.id}&amp;date={d}#result">{day_text(d, year=False)}</a>'
-                     for d in days[:-MOST_LINKS - 1:-1])
-    more = f" and {len(days) - MOST_LINKS} more" if len(days) > MOST_LINKS else ""
-    return f'<p class="days">{what}: {links}{more}</p>' if days else ""
+    """Links to what happened, the newest first; the older ones fold."""
+    if not days:
+        return ""
+    links = [f'<a href="/paper?id={line.session.id}&amp;date={d}#result">{day_text(d, year=False)}</a>'
+             for d in reversed(days)]
+    newest, older = (f'<div class="days">{" ".join(some)}</div>' for some in (links[:MOST_LINKS], links[MOST_LINKS:]))
+    fold = f"<details><summary>{len(links) - MOST_LINKS} more</summary>{older}</details>"
+    return f"<p>{what}:</p>{newest}{fold if links[MOST_LINKS:] else ''}"
 
 
 def _known(line: Line) -> list[tuple[PaperDay, int]]:
@@ -89,31 +93,46 @@ def _known(line: Line) -> list[tuple[PaperDay, int]]:
     return [(d, net) for d in line.days if (net := runner.backtest_net(d)) is not None]
 
 
+def _gap(paise: int) -> str:
+    """With its sign but no colour: whichever way, paper and backtest did not do the same."""
+    return f"{'+' if paise > 0 else '−' if paise < 0 else ''}\u2060{whole(paise, False)}"
+
+
 def _beside(line: Line) -> str:
     """The session beside its backtest, in words."""
     known = _known(line)
     hand = [d.day.date for d in line.days if d.compared == runner.BY_HAND]
-    closed = _days(line, "You closed something by hand", hand)
+    told = {d.day.date for d, _ in known}
+    waits = [d.day.date for d in line.days if d.day.date not in told and d.day.date not in hand]
+    out = (_days(line, "Other trades than the backtest",
+                 [d.day.date for d, _ in known if d.compared.startswith(runner.OTHER)])
+           + _days(line, "Not compared yet", waits)
+           + _days(line, "Not compared, you closed something by hand", hand))
     if not known:
-        return f"<p>Not compared with its backtest yet.</p>{closed}"
-    gap = sum(d.day.net - net for d, net in known)
-    where = f", on the {counted(len(known), 'day', 'days')} compared" if len(known) < len(line.days) else ""
-    than = f"{whole(gap, False)} {'more' if gap > 0 else 'less'} than" if gap else "The same as"
-    other = [d.day.date for d, _ in known if d.compared.startswith(runner.OTHER)]
-    return f"<p>{than} its backtest{where}.</p>{_days(line, 'Other trades than the backtest', other)}{closed}"
+        return out
+    if len(known) < len(line.days):
+        return f"<p>Against its backtest on the {counted(len(known), 'day', 'days')} compared.</p>{out}"
+    return out
+
+
+def _calmest(lines: list[Line]) -> set[int]:
+    """The sessions with the smallest fall, once that says something: after enough days, among those that traded, and
+    with the same number of lots."""
+    falls = {x.session.id: x.fall for x in lines if x.traded}
+    if len(lines[0].days) < FEW or len({x.session.spec.lots for x in lines}) > 1 or len(set(falls.values())) < 2:
+        return set()
+    return {n for n, fall in falls.items() if fall == min(falls.values())}
 
 
 def _table(lines: list[Line]) -> str:
-    falls = {x.session.id: x.fall for x in lines}
-    least = min(falls.values())
-    marks = len(lines) > 1 and len(set(falls.values())) > 1
+    calmest = _calmest(lines)
     rows = []
     for x in lines:
-        best, known = marks and falls[x.session.id] == least, _known(x)
-        figures = [("Deepest fall", whole(falls[x.session.id], False)), ("Result", whole(x.net)),
+        best, known = x.session.id in calmest, _known(x)
+        figures = [("Deepest fall", whole(x.fall, False)), ("Result", whole(x.net)),
                    ("Worst day", whole(min(d.day.net for d in x.days))),
                    ("Days traded", f"{x.traded} of {len(x.days)}"),
-                   ("Beside backtest", whole(sum(d.day.net - net for d, net in known)) if known else "–"),
+                   ("Against backtest", _gap(sum(d.day.net - net for d, net in known)) if known else "–"),
                    ("Other trades", f"{sum(d.compared.startswith(runner.OTHER) for d in x.days)} of {len(known)}"
                     if known else "–")]
         mark = '<span class="chip on">smallest fall</span>' if best else ""
@@ -147,7 +166,11 @@ def _sure(lines: list[Line], days: int) -> str:
         notes.append(f"<strong>{counted(days, 'day', 'days')}: too few to choose by.</strong> One bad day can turn it "
                      f"round. Look again after {FEW} days, about a month.")
     elif len(lines) > 1:
-        notes.append(_luck(max(lines, key=lambda x: x.net), min(lines, key=lambda x: x.net)))
+        notes.append(_luck(max(lines, key=lambda x: x.net), min(lines, key=lambda x: x.net)) if len(lines) == 2 else
+                     "The best of several is partly luck. Look at two at a time to see how far apart they are.")
+        notes.append("Which one has the smallest fall can change with a single bad day.")
+    if len({x.session.spec.lots for x in lines}) > 1:
+        notes.append("They trade different numbers of lots: the falls and results cannot be compared directly.")
     notes += ["A small fall can also mean that the bad day has not come yet: compare it with the deepest fall of a "
               "long backtest of the same settings.",
               "Paper fills are at traded prices, a fixed amount worse. Real orders can be filled worse or not at all."]
@@ -170,15 +193,23 @@ def _luck(best: Line, worst: Line) -> str:
 def _left_out(chosen: list[Session], names: dict[int, str], kept: dict[int, dict[date, PaperDay]],
               days: list[date]) -> str:
     """Days that count for none of them, and why."""
-    rows = ""
+    rows = []
     for day in reversed(days):
-        whys = [(s, why) for s in chosen if (why := why_not(s, kept[s.id][day]))]
+        whys = [(s, why) for s in chosen
+                if (why := why_not(s, kept[s.id][day]) if day in kept[s.id] else NOTHING)]
         if whys:
             made = ", ".join(f"{names[s.id]} {whole(kept[s.id][day].day.net)}" for s in chosen
-                             if kept[s.id][day].day.trades)
+                             if day in kept[s.id] and kept[s.id][day].day.trades)
             said = "; ".join(f"{names[s.id]}: {html.escape(why)}" for s, why in whys)
-            rows += f"<li><strong>{day_text(day)}</strong>: {said}.{f' It had made: {made}.' if made else ''}</li>"
-    return card(f"<p>They count for none of the sessions here.</p><ul>{rows}</ul>", "Days left out") if rows else ""
+            if len(whys) == len(chosen) and len({why for _, why in whys}) == 1:
+                said = html.escape(whys[0][1])
+            rows.append(f"<li><strong>{day_text(day)}</strong>: {said}.{f' It had made: {made}.' if made else ''}</li>")
+    head = '<span id="left">Days left out</span>'
+    if not rows:
+        return ""
+    fold = (f"<details><summary>{len(rows) - MOST_LINKS} more</summary><ul>{''.join(rows[MOST_LINKS:])}</ul></details>"
+            if len(rows) > MOST_LINKS else "")
+    return card(f"<p>They count for none of the sessions here.</p><ul>{''.join(rows[:MOST_LINKS])}</ul>{fold}", head)
 
 
 def _choice(every: list[Session], chosen: list[Session], names: dict[int, str]) -> str:
@@ -195,7 +226,30 @@ def _choice(every: list[Session], chosen: list[Session], names: dict[int, str]) 
     return f'<nav class="choose" aria-label="Sessions to show">{out}</nav>'
 
 
-def body(sessions: Sessions, asked: list[str]) -> tuple[int, str]:
+def _lacking(chosen: list[Session], kept: dict[int, dict[date, PaperDay]], today: date) -> list[date]:
+    """Days on which all of them ran and at least one, but not every one, has a finished day."""
+    first = max(s.started_at.date() for s in chosen)
+    last = min([s.stopped_at.date() for s in chosen if s.stopped_at], default=today)
+    some = {d for s in chosen for d in kept[s.id]}
+    return [d for d in some if first < d <= last and d < today and any(d not in kept[s.id] for s in chosen)]
+
+
+def _cut(chosen: list[Session], names: dict[int, str], kept: dict[int, dict[date, PaperDay]]) -> str:
+    """One that started later or stopped earlier shortens the time of all."""
+    late = max(chosen, key=lambda s: s.started_at)
+    out, tap = "", " Tap its name above to take it away."
+    first = late.started_at.date()
+    if any(d < first for s in chosen for d in kept[s.id]):
+        out = f"<p>Counted from {day_text(first)} on, because {names[late.id]} was started then.{tap}</p>"
+    ended = [(s.stopped_at, s) for s in chosen if s.stopped_at]
+    if ended:
+        at, early = min(ended, key=lambda x: x[0])
+        if any(d > at.date() for s in chosen for d in kept[s.id]):
+            out += f"<p>Counted to {day_text(at.date())}, because {names[early.id]} was stopped then.{tap}</p>"
+    return out
+
+
+def body(sessions: Sessions, asked: list[str], today: date) -> tuple[int, str]:
     """(status code, the page's content) for `/results` and `/results?s=<n>&s=<m>`."""
     kept = {s: {d.day.date: d for d in sessions.days(s.id) if d.over} for s in sessions.all()}
     every = sorted((s for s, days in kept.items() if days), key=lambda s: s.id)
@@ -212,15 +266,19 @@ def body(sessions: Sessions, asked: list[str]) -> tuple[int, str]:
     shared = sorted(set.intersection(*(set(by_id[s.id]) for s in chosen)))
     good = [d for d in shared if not any(why_not(s, by_id[s.id][d]) for s in chosen)]
     out = f"{HEAD}{_choice(every, chosen, names)}"
-    left = _left_out(chosen, names, by_id, shared)
+    bad = sorted({d for d in shared if d not in good} | set(_lacking(chosen, by_id, today)))
+    left, cut = _left_out(chosen, names, by_id, bad), _cut(chosen, names, by_id)
     if not good:
-        what = "There is no day on which all of these ran and that counts." if len(chosen) > 1 else (
-            "It has no finished day that counts.")
-        return 200, f'{out}<p class="status">{what}</p>{left}'
+        what = ("There is no day on which all of these ran and that counts. Tap a name above to take it away."
+                if len(chosen) > 1 else "It has no finished day that counts.")
+        return 200, f'{out}<p class="status">{what}</p>{cut}{left}'
     lines = [Line(s, names[s.id], [by_id[s.id][d] for d in good]) for s in chosen]
     span = day_text(good[0]) if len(good) == 1 else f"{day_text(good[0])} to {day_text(good[-1])}"
     which = "that all of them had" if len(chosen) > 1 else "that counts" if len(good) == 1 else "that count"
+    gone = f' <a href="#left">{counted(len(bad), "day", "days")} left out</a>' if bad else ""
     top = (f"<p><strong>No order was placed.</strong> {counted(len(good), 'finished day', 'finished days')} {which}, "
-           f"{span}, in whole rupees after charges.</p>")
+           f"{span}, in whole rupees after charges."
+           f"{' <strong>Too few days to choose by.</strong>' if len(good) < FEW else ''}"
+           f"{gone}</p>{cut}")
     return 200, out + top + card(_table(lines), "Side by side" if len(lines) > 1 else "So far") + _sure(
         lines, len(good)) + _weeks(lines, good) + left

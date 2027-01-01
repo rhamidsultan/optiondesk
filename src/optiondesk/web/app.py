@@ -383,7 +383,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/results", response_class=HTMLResponse)
     def results(request: Request) -> Response:
-        status, content = results_page.body(papers, request.query_params.getlist("s"))
+        status, content = results_page.body(papers, request.query_params.getlist("s"),
+                                            paper_page.today_of(papers, auth.store.now))
         return HTMLResponse(pages.signed_in(environ, "Paper results", content, "results",
                                             request.state.session.expires_at), status)
 

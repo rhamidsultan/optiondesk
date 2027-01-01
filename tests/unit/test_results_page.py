@@ -17,6 +17,7 @@ from tests.unit.test_sign_in import A, url, w  # noqa: F401  (fixtures)
 pytestmark = pytest.mark.req("PAP-07")
 tc = pytest.mark.tc
 MONDAY = date(2026, 2, 2)
+TODAY = date(2026, 6, 1)
 CHEAP = Day(MONDAY, TRADED, strike=23_500, quantity=65)
 
 
@@ -37,8 +38,12 @@ def keep(sessions, number: int, day: date, rupees: float, compared: str = "", **
 
 
 def page(sessions, *asked) -> tuple[int, str, str]:  # noqa: F811
-    status, body = results_page.body(sessions, [str(n) for n in asked])
+    status, body = results_page.body(sessions, [str(n) for n in asked], TODAY)
     return status, body, " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).replace("\u2060", "").split())
+
+
+def best(body: str) -> list[int]:
+    return [int(n) for n in re.findall(r'class="best"><p><a href="/paper\?id=(\d+)"', body)]
 
 
 def figures(body: str) -> list[dict[str, str]]:
@@ -57,14 +62,49 @@ def test_only_the_days_that_both_have_are_counted(sessions):  # noqa: F811
     assert status == 200 and "4 finished days that all of them had, Tue 3 Feb 2026 to Fri 6 Feb 2026" in text
     assert figures(body) == [
         {"Deepest fall": "₹3,500", "Result": "−₹500", "Worst day": "−₹3,000", "Days traded": "4 of 4",
-         "Beside backtest": "₹0", "Other trades": "0 of 4"},
+         "Against backtest": "₹0", "Other trades": "0 of 4"},
         {"Deepest fall": "₹1,000", "Result": "+₹400", "Worst day": "−₹1,000", "Days traded": "4 of 4",
-         "Beside backtest": "₹0", "Other trades": "0 of 4"}]
-    assert re.findall(r'class="best"><p><a href="/paper\?id=(\d+)"', body) == [str(two)]
-    assert body.count('"chip on"') == 1
+         "Against backtest": "₹0", "Other trades": "0 of 4"}]
+    assert best(body) == []  # after four days that says nothing
+    assert "Counted from Tue 3 Feb 2026 on, because Improved was started then. Tap its name" in text
     status, body, text = page(sessions, one)  # one alone has its own five days
     assert "5 finished days that count" in text and figures(body)[0]["Result"] == "+₹8,500" and "smallest" not in text
     assert f'href="/results?s={one}&amp;s={two}"' in body  # and the other one can be added again
+
+
+@tc("TC-I217-01-1", "TC-I217-01-5")
+def test_the_smallest_fall_is_marked_when_it_says_something(sessions):  # noqa: F811
+    one, two, three = begin(sessions, "Usual"), begin(sessions, "Improved"), begin(sessions, "Idle")
+    big = begin(sessions, "Two lots", lots=2)
+    for n, day in enumerate(weekdays(results_page.FEW)):
+        for number, rupees in ((one, -900 if n % 2 else 1000), (two, -300 if n % 2 else 300), (big, 10)):
+            keep(sessions, number, day, rupees)
+        keep(sessions, three, day, 0, state=LEFT, reason="India VIX is high", filtered=True)
+    _, body, text = page(sessions, one, two)
+    assert best(body) == [two] and "the smallest fall can change with a single bad day" in text
+    _, body, text = page(sessions, one, two, three)  # the one that never traded does not win
+    assert best(body) == [two] and "The best of several is partly luck." in text and "a day more than" not in text
+    _, body, text = page(sessions, one, big)
+    assert best(body) == [] and "different numbers of lots" in text
+
+
+@tc("TC-I217-01-2")
+def test_a_day_that_one_of_them_lacks_is_named(sessions):  # noqa: F811
+    one, two = begin(sessions, "Usual"), begin(sessions, "Improved")
+    days = weekdays(5)
+    for day in days:
+        keep(sessions, one, day, 100)
+    keep(sessions, two, days[0], 50)
+    keep(sessions, two, days[1], -20_000, over=False)
+    keep(sessions, two, days[3], 50)
+    text = page(sessions)[2]
+    assert "2 finished days" in text and "3 days left out" in text
+    assert text.count("Improved: it has no finished day.") == 3 and "Too few days to choose by." in text
+    sessions.stop(two, at=at("16:00", days[3]))
+    text = page(sessions, one, two)[2]
+    assert "Counted to Thu 5 Feb 2026, because Improved was stopped then." in text and "2 days left out" in text
+    body = results_page.body(sessions, [str(one), str(two)], days[2])[1]  # today may still come
+    assert body.count("it has no finished day") == 1
 
 
 @tc("TC-I217-01-2")
@@ -85,7 +125,7 @@ def test_a_day_in_doubt_counts_for_none_of_them(sessions):  # noqa: F811
     for day, why in zip((6, 5, 4, 3, 2), ("no price of the call", "a thin day", "a stored day was shown again",
                                           "for 9 minutes <no price>", "it was started during the day"), strict=True):
         assert f"{day} Feb 2026" in left and why in left
-    assert "<no price>" not in body and left.count("Improved +₹1,000") == 0  # no trade in these made-up days
+    assert "<no price>" not in body and "it has no finished day" in left  # the day that is not over
 
 
 @tc("TC-I217-01-3")
@@ -95,25 +135,36 @@ def test_beside_its_backtest(sessions):  # noqa: F811
             runner.SAME, f"{runner.NEAR} 21000", f"{runner.OTHER} -50000", runner.BY_HAND, "", "near"), strict=True):
         keep(sessions, one, day, a, said)
     status, body, text = page(sessions)
-    assert figures(body)[0]["Beside backtest"] == "+₹790" and figures(body)[0]["Other trades"] == "1 of 3"
-    assert ("₹790 more than its backtest, on the 3 days compared. Other trades than the backtest: "
+    assert figures(body)[0]["Against backtest"] == "+₹790" and figures(body)[0]["Other trades"] == "1 of 3"
+    assert ("Against its backtest on the 3 days compared. Other trades than the backtest: "
             "Wed 4 Feb") in text  # 600 - (-190)
-    assert "You closed something by hand: Thu 5 Feb" in text
+    assert "Not compared, you closed something by hand: Thu 5 Feb" in text
     assert f'<a href="/paper?id={one}&amp;date=2026-02-04#result">' in body
+
+
+@tc("TC-I217-01-2")
+def test_many_days_left_out_fold_and_say_a_shared_reason_once(sessions):  # noqa: F811
+    one, two = begin(sessions, "Usual"), begin(sessions, "Improved")
+    for day in weekdays(8):
+        for number in (one, two):
+            keep(sessions, number, day, 0, state=LEFT, reason="no index price")
+    text = page(sessions)[2]
+    assert "Wed 11 Feb 2026 : no index price. Tue 10 Feb" in text and "3 more Wed 4 Feb" in text
+    assert "Tap a name above to take it away." in text
 
 
 @tc("TC-I217-01-3")
 def test_all_compared_or_none(sessions):  # noqa: F811
     one, day = begin(sessions, "Usual"), weekdays(2)
     keep(sessions, one, day[0], 100)
-    assert "Not compared with its backtest yet." in page(sessions)[2]
+    assert "Not compared yet: Mon 2 Feb" in page(sessions)[2] and "its backtest" not in page(sessions)[2]
     sessions.compare(one, day[0], f"{runner.OTHER} 15000", "q")
     keep(sessions, one, day[1], 10, runner.SAME)
     _, body, text = page(sessions)
-    assert figures(body)[0]["Beside backtest"] == "−₹50"
-    assert "₹50 less than its backtest. Other trades than the backtest: Mon 2 Feb" in text
+    assert figures(body)[0]["Against backtest"] == "−₹50"
+    assert "Other trades than the backtest: Mon 2 Feb" in text
     sessions.compare(one, day[0], runner.SAME, "r")
-    assert "The same as its backtest." in page(sessions)[2]
+    assert figures(page(sessions)[1])[0]["Against backtest"] == "₹0"
 
 
 @tc("TC-I217-01-3")
@@ -122,8 +173,9 @@ def test_many_days_with_other_trades_are_not_all_listed(sessions):  # noqa: F811
     for day in weekdays(8):
         keep(sessions, one, day, 100, f"{runner.OTHER} 0")
     _, body, text = page(sessions)
-    assert "Other trades than the backtest: Wed 11 Feb Tue 10 Feb" in text and "and 3 more" in text
-    assert body.count("#result") == 5 and figures(body)[0]["Other trades"] == "8 of 8"
+    assert "Other trades than the backtest: Wed 11 Feb Tue 10 Feb" in text
+    assert "3 more Wed 4 Feb Tue 3 Feb Mon 2 Feb" in text
+    assert body.count("#result") == 8 and figures(body)[0]["Other trades"] == "8 of 8"
 
 
 @tc("TC-I217-01-4")
@@ -176,7 +228,7 @@ def test_when_there_is_little_to_show(sessions):  # noqa: F811
     assert "stopped" in page(sessions, two)[2]
     assert page(sessions, 99)[0] == 404 and page(sessions, "x")[0] == 404
     for asked in ("²", "9" * 30, "-1", ""):
-        assert results_page.body(sessions, [asked])[0] == 404
+        assert results_page.body(sessions, [asked], TODAY)[0] == 404
 
 
 @tc("TC-I217-01-6")

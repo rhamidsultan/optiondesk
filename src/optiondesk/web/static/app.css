@@ -195,6 +195,7 @@ main > details[open] { padding-bottom: 14px; }
 .tried .best dt { color: var(--ink); }
 .tried dd { white-space: nowrap; overflow-wrap: normal; }
 @media (max-width: 374px) { .tried dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 279px) { .tried dl { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 900px) {
   .tried li { display: flex; align-items: center; gap: 16px; padding: 8px; }
   .tried p { flex: 0 0 120px; }
@@ -205,7 +206,11 @@ main > details[open] { padding-bottom: 14px; }
 .tried.named p a { min-height: 44px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .tried div.small { margin-top: 8px; }
 .tried div.small p { display: block; margin: 4px 0 0; }
-.tried div.small a { font-size: inherit; font-weight: 600; margin-right: 10px; }
+.tried div.small details { margin: 0; }
+.tried div.small summary { line-height: 44px; }
+.tried div.small a { font-size: inherit; font-weight: 600; }
+.days { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.tried.named > li > p { margin-bottom: 6px; }
 .tried .best div.small { color: var(--ink); }
 .week { display: block; margin: 0 0 10px; }
 .week div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
