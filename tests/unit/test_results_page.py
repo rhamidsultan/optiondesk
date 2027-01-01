@@ -66,7 +66,7 @@ def test_only_the_days_that_both_have_are_counted(sessions):  # noqa: F811
         {"Deepest fall": "₹1,000", "Result": "+₹400", "Worst day": "−₹1,000", "Days traded": "4 of 4",
          "Against backtest": "₹0", "Other trades": "0 of 4"}]
     assert best(body) == []  # after four days that says nothing
-    assert "Counted from Tue 3 Feb 2026 on, because Improved was started then. Tap its name" in text
+    assert "Earlier days are not counted: Improved started on Tue 3 Feb 2026. Tap a name" in text
     status, body, text = page(sessions, one)  # one alone has its own five days
     assert "5 finished days that count" in text and figures(body)[0]["Result"] == "+₹8,500" and "smallest" not in text
     assert f'href="/results?s={one}&amp;s={two}"' in body  # and the other one can be added again
@@ -102,7 +102,11 @@ def test_a_day_that_one_of_them_lacks_is_named(sessions):  # noqa: F811
     assert text.count("Improved: it has no finished day.") == 3 and "Too few days to choose by." in text
     sessions.stop(two, at=at("16:00", days[3]))
     text = page(sessions, one, two)[2]
-    assert "Counted to Thu 5 Feb 2026, because Improved was stopped then." in text and "2 days left out" in text
+    assert "Later days are not counted: Improved stopped on Thu 5 Feb 2026." in text and "2 days left out" in text
+    three = begin(sessions, "Third", at("09:00", days[4]))
+    keep(sessions, three, days[4], 10)
+    text = page(sessions, two, three)[2]
+    assert "Improved stopped before Third started." in text and "not counted" not in text
     body = results_page.body(sessions, [str(one), str(two)], days[2])[1]  # today may still come
     assert body.count("it has no finished day") == 1
 
@@ -136,10 +140,26 @@ def test_beside_its_backtest(sessions):  # noqa: F811
         keep(sessions, one, day, a, said)
     status, body, text = page(sessions)
     assert figures(body)[0]["Against backtest"] == "+₹790" and figures(body)[0]["Other trades"] == "1 of 3"
-    assert ("Against its backtest on the 3 days compared. Other trades than the backtest: "
+    assert ("On the 3 days compared: paper +₹600 , backtest −₹190 . Other trades than the backtest: "
             "Wed 4 Feb") in text  # 600 - (-190)
     assert "Not compared, you closed something by hand: Thu 5 Feb" in text
     assert f'<a href="/paper?id={one}&amp;date=2026-02-04#result">' in body
+
+
+@tc("TC-I217-01-2")
+def test_the_first_day_too_when_it_was_not_finished(sessions):  # noqa: F811
+    one, two = begin(sessions, "Usual"), begin(sessions, "Improved", at("09:20", MONDAY))
+    evening = begin(sessions, "Evening", at("18:00", MONDAY))
+    keep(sessions, two, MONDAY, -20_000, over=False)
+    for day in weekdays(3):
+        for number in (one, two, evening):
+            if day > MONDAY or number == one:
+                keep(sessions, number, day, 10) if (number, day) != (two, MONDAY) else None
+    text = page(sessions, one, two)[2]
+    assert "Mon 2 Feb 2026 : Improved: it has no finished day." in text and "1 day left out" in text
+    assert "1 day left out" in page(sessions, two)[2]  # alone as well
+    text = page(sessions, one, evening)[2]  # it could not have that day
+    assert "left out" not in text and "Evening started on Mon 2 Feb 2026 after the entry time." in text
 
 
 @tc("TC-I217-01-2")

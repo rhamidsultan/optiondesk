@@ -4,13 +4,14 @@ from __future__ import annotations
 import html
 import math
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from statistics import mean, stdev
 
 from optiondesk.backtest.engine import LEFT, TRADED
 from optiondesk.backtest.results import drawdown
 from optiondesk.paper import runner
 from optiondesk.paper.sessions import RUNNING, PaperDay, Session, Sessions
+from optiondesk.prices.store import INDIA
 from optiondesk.web import spec_view
 from optiondesk.web.paper_page import is_number
 from optiondesk.web.parts import blocks, card, whole
@@ -110,9 +111,9 @@ def _beside(line: Line) -> str:
            + _days(line, "Not compared, you closed something by hand", hand))
     if not known:
         return out
-    if len(known) < len(line.days):
-        return f"<p>Against its backtest on the {counted(len(known), 'day', 'days')} compared.</p>{out}"
-    return out
+    which = f"the {counted(len(known), 'day', 'days')} compared" if len(known) < len(line.days) else "these days"
+    return (f"<p>On {which}: paper {whole(sum(d.day.net for d, _ in known))}, "
+            f"backtest {whole(sum(net for _, net in known))}.</p>{out}") if known else out
 
 
 def _calmest(lines: list[Line]) -> set[int]:
@@ -226,32 +227,41 @@ def _choice(every: list[Session], chosen: list[Session], names: dict[int, str]) 
     return f'<nav class="choose" aria-label="Sessions to show">{out}</nav>'
 
 
-def _lacking(chosen: list[Session], kept: dict[int, dict[date, PaperDay]], today: date) -> list[date]:
-    """Days on which all of them ran and at least one, but not every one, has a finished day."""
-    first = max(s.started_at.date() for s in chosen)
-    last = min([s.stopped_at.date() for s in chosen if s.stopped_at], default=today)
-    some = {d for s in chosen for d in kept[s.id]}
-    return [d for d in some if first < d <= last and d < today and any(d not in kept[s.id] for s in chosen)]
+def _lacking(chosen: list[Session], kept: dict[int, dict[date, PaperDay]], known: set[date], today: date
+             ) -> list[date]:
+    """Past days on which each of them ran from its entry time on, and not every one has a finished day. `known`: every
+    day of which at least one has something, finished or not."""
+    def ran(s: Session, day: date) -> bool:
+        return (s.started_at <= datetime.combine(day, s.spec.entry_time, INDIA)
+                and (s.stopped_at is None or day <= s.stopped_at.date()))
+
+    return [d for d in known if d < today and all(ran(s, d) for s in chosen)
+            and any(d not in kept[s.id] for s in chosen)]
 
 
 def _cut(chosen: list[Session], names: dict[int, str], kept: dict[int, dict[date, PaperDay]]) -> str:
     """One that started later or stopped earlier shortens the time of all."""
-    late = max(chosen, key=lambda s: s.started_at)
-    out, tap = "", " Tap its name above to take it away."
-    first = late.started_at.date()
-    if any(d < first for s in chosen for d in kept[s.id]):
-        out = f"<p>Counted from {day_text(first)} on, because {names[late.id]} was started then.{tap}</p>"
-    ended = [(s.stopped_at, s) for s in chosen if s.stopped_at]
-    if ended:
-        at, early = min(ended, key=lambda x: x[0])
-        if any(d > at.date() for s in chosen for d in kept[s.id]):
-            out += f"<p>Counted to {day_text(at.date())}, because {names[early.id]} was stopped then.{tap}</p>"
-    return out
+    begun = {s.id: s.started_at.date() + timedelta(days=s.started_at.time() > s.spec.entry_time) for s in chosen}
+    first = max(begun.values())  # the first day it could have from the entry time on
+    last = min((s.stopped_at.date() for s in chosen if s.stopped_at), default=None)
+    late = " and ".join(names[s.id] for s in chosen if begun[s.id] == first)
+    early = " and ".join(names[s.id] for s in chosen if s.stopped_at and s.stopped_at.date() == last)
+    days, said = {d for s in chosen for d in kept[s.id]}, []
+    if last and last < first:
+        return f"<p>{early} stopped before {late} started.</p>"
+    if any(d < first for d in days):
+        started = max(s.started_at for s in chosen if begun[s.id] == first)
+        after = " after the entry time" if started.date() < first else ""
+        said.append(f"Earlier days are not counted: {late} started on {day_text(started.date())}{after}.")
+    if last and any(d > last for d in days):
+        said.append(f"Later days are not counted: {early} stopped on {day_text(last)}.")
+    return f"<p>{' '.join(said)} Tap a name above to take it away.</p>" if said else ""
 
 
 def body(sessions: Sessions, asked: list[str], today: date) -> tuple[int, str]:
     """(status code, the page's content) for `/results` and `/results?s=<n>&s=<m>`."""
-    kept = {s: {d.day.date: d for d in sessions.days(s.id) if d.over} for s in sessions.all()}
+    found = {s: sessions.days(s.id) for s in sessions.all()}
+    kept = {s: {d.day.date: d for d in days if d.over} for s, days in found.items()}
     every = sorted((s for s, days in kept.items() if days), key=lambda s: s.id)
     if not every:
         return 200, (f"{HEAD}<p>There is no finished day yet. Start a session on "
@@ -266,7 +276,8 @@ def body(sessions: Sessions, asked: list[str], today: date) -> tuple[int, str]:
     shared = sorted(set.intersection(*(set(by_id[s.id]) for s in chosen)))
     good = [d for d in shared if not any(why_not(s, by_id[s.id][d]) for s in chosen)]
     out = f"{HEAD}{_choice(every, chosen, names)}"
-    bad = sorted({d for d in shared if d not in good} | set(_lacking(chosen, by_id, today)))
+    known = {d.day.date for s in chosen for d in found[s]}
+    bad = sorted({d for d in shared if d not in good} | set(_lacking(chosen, by_id, known, today)))
     left, cut = _left_out(chosen, names, by_id, bad), _cut(chosen, names, by_id)
     if not good:
         what = ("There is no day on which all of these ran and that counts. Tap a name above to take it away."
