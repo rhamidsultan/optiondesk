@@ -210,7 +210,7 @@ main > details[open] { padding-bottom: 14px; }
 .tried div.small summary { line-height: 44px; padding: 0; }
 .tried div.small a { font-size: inherit; font-weight: 600; }
 .tried .days { display: flex; flex-wrap: wrap; gap: 8px 12px; }
-.tried .days + details { margin-top: 8px; }
+.tried div.small .days + details { margin-top: 8px; }
 .tried.named > li > p { margin-bottom: 6px; }
 .tried .best div.small { color: var(--ink); }
 .week { display: block; margin: 0 0 10px; }

@@ -162,6 +162,18 @@ def test_the_first_day_too_when_it_was_not_finished(sessions):  # noqa: F811
     assert "left out" not in text and "Evening started on Mon 2 Feb 2026 after the entry time." in text
 
 
+@tc("TC-I217-01-6")
+def test_a_short_try_is_not_said_to_have_ended_before_it_began(sessions):  # noqa: F811
+    one, trial = begin(sessions, "Usual"), begin(sessions, "Trial", at("10:00", MONDAY))
+    for number in (one, trial):
+        keep(sessions, number, MONDAY, 10)
+    sessions.stop(trial, at=at("11:00", MONDAY))
+    assert "started." not in page(sessions, trial)[2] and "Tap a name" not in page(sessions, trial)[2]
+    sessions.stop(one, at=at("16:00", MONDAY))
+    text = page(sessions, one, trial)[2]
+    assert "stopped before" not in text and "Trial: it was started during the day" in text
+
+
 @tc("TC-I217-01-2")
 def test_many_days_left_out_fold_and_say_a_shared_reason_once(sessions):  # noqa: F811
     one, two = begin(sessions, "Usual"), begin(sessions, "Improved")

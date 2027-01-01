@@ -241,14 +241,17 @@ def _lacking(chosen: list[Session], kept: dict[int, dict[date, PaperDay]], known
 
 def _cut(chosen: list[Session], names: dict[int, str], kept: dict[int, dict[date, PaperDay]]) -> str:
     """One that started later or stopped earlier shortens the time of all."""
+    if len(chosen) < 2:
+        return ""
     begun = {s.id: s.started_at.date() + timedelta(days=s.started_at.time() > s.spec.entry_time) for s in chosen}
     first = max(begun.values())  # the first day it could have from the entry time on
     last = min((s.stopped_at.date() for s in chosen if s.stopped_at), default=None)
     late = " and ".join(names[s.id] for s in chosen if begun[s.id] == first)
     early = " and ".join(names[s.id] for s in chosen if s.stopped_at and s.stopped_at.date() == last)
     days, said = {d for s in chosen for d in kept[s.id]}, []
-    if last and last < first:
-        return f"<p>{early} stopped before {late} started.</p>"
+    if last and last < first:  # no day in common; on the very day of the start "Days left out" tells more
+        apart = min(s.stopped_at for s in chosen if s.stopped_at) < max(s.started_at for s in chosen)
+        return f"<p>{early} stopped before {late} started.</p>" if apart else ""
     if any(d < first for d in days):
         started = max(s.started_at for s in chosen if begun[s.id] == first)
         after = " after the entry time" if started.date() < first else ""
