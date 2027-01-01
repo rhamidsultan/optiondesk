@@ -46,7 +46,8 @@ AFTERWARDS = "worked out afterwards, on {:%d %b}: at the time there were no pric
 CAME_LATE = ("a price it needed came late: only at {:%H:%M} could it be worked out that it sold at {:%H:%M}, which no "
              "real order could have done")
 UNSEEN = "for {} minutes an option it had sold had no price, so its stop could not be seen"
-# What `compared` says of a day that is over; "other" with the paise the backtest made, "left" with its reason.
+# What `compared` says of a day that is over; "near" and "other" with the paise the backtest made, "left" with its
+# reason.
 SAME, NEAR, BY_HAND, STARTED_LATE, OTHER, LEFT_ALONE = "same", "near", "by hand", "started late", "other", "left"
 Tried = dict[tuple[int, date], datetime]
 
@@ -182,7 +183,15 @@ def compared(sessions: Sessions, store: Store, session: Session, kept: PaperDay)
         return SAME
     if again.state == LEFT:
         return f"{LEFT_ALONE} {again.reason}"
-    return NEAR if _near(paper.trades, again.trades) else f"{OTHER} {again.net}"
+    return f"{NEAR if _near(paper.trades, again.trades) else OTHER} {again.net}"
+
+
+def backtest_net(kept: PaperDay) -> int | None:
+    """What the backtest made on that day, in paise; None when it was not compared."""
+    word, _, more = kept.compared.partition(" ")
+    if word == SAME:
+        return kept.day.net
+    return int(more) if word in (NEAR, OTHER) and more else None
 
 
 def _near(paper: Sequence[Trade], again: Sequence[Trade]) -> bool:

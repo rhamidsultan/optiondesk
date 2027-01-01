@@ -21,7 +21,8 @@ NOT_LIVE_BAR = '<div class="bar not-live" data-env-bar="not-live" role="status">
 LIVE_BAR = '<div class="bar live" data-env-bar="live" role="status">LIVE: real money</div>'
 TABS = (("home", "/", "Home"), ("paper", "/paper", "Paper"), ("straddle", "/straddle", "Chart"),
         ("runs", "/runs", "Backtests"), ("more", "/more", "More"))
-PARENT = {"backtest": "runs", "compare": "runs", "data": "more", "rules": "more"}  # the tab a page belongs to
+PARENT = {"backtest": "runs", "compare": "runs", "results": "paper", "data": "more",
+          "rules": "more"}  # the tab a page belongs to
 ICONS = {"home": "M4 11l8-7 8 7v9h-5v-6H9v6H4z", "paper": "M4 7h16M4 12h10M4 17h13", "straddle": "M3 17l6-6 4 4 8-9",
          "runs": "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2", "more": "M5 6h14M5 12h14M5 18h14",
          "backtest": "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", "data": "M5 20V10M10 20V4M15 20v-8M20 20V7",

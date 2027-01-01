@@ -77,6 +77,7 @@ def test_a_session_through_its_day(here):
     assert "on the checked prices, makes the same trades. That shows that no price changed" in text
     assert "as the backtest" in text
     assert "after charges on 1 finished day." in text and "done for the day" in here.page()[2]
+    assert 'href="/results"' in here.page()[1]
     here.go(at("08:00", NEXT))
     assert "Fri 23 Jan 2026 No order is placed. It sells at 09:20. Nothing has happened yet." in here.page(id=number)[2]
     assert "Bought back the put exit time" in here.page(id=number, date=DAY)[2]

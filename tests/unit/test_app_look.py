@@ -35,7 +35,8 @@ def test_every_page_has_the_tabs_and_says_where_it_is(w):  # noqa: F811
     assert 'class="tabs"' not in phone.get("/signin").text
     w.enrol(phone)
     for path, tab in {"/": "/", "/paper": "/paper", "/straddle": "/straddle", "/runs": "/runs", "/backtest": "/runs",
-                      "/data": "/more", "/rules": "/more", "/more": "/more"}.items():
+                      "/data": "/more", "/rules": "/more", "/more": "/more",
+                      "/results": "/paper"}.items():
         page = phone.get(path).text
         tabs = re.search(r'<nav class="tabs".*?</nav>', page, re.S)[0]
         assert re.findall(r'href="(.*?)"', tabs) == ["/", "/paper", "/straddle", "/runs", "/more"]

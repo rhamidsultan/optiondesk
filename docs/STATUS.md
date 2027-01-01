@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Paper results (2 Jan 2027)
+- #217 (part of P-10, #97; no alerts yet): `/results`, from Paper trading: the sessions side by side over the finished days that all of
+  them have, with deepest fall, result, worst day, and the gap to the backtest of the same days; week by week; which days count for none
+  and why; when a difference can still be luck (fewer than 20 days, or less than two standard errors). It reads what the paper
+  runner keeps; a day compared as "near" now also keeps what the backtest made (`web/results_page.py`).
+
 ## Compare (2 Jan 2027)
 - #215: 2 to 6 values of one setting over the same days, side by side: deepest fall, result, worst day, both halves of the days.
   The smallest fall is marked; the page says what is luck and which values lost in a half. From a finished backtest: "Try other

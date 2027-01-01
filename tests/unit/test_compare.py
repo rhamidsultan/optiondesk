@@ -8,7 +8,7 @@ import pytest
 
 from optiondesk.backtest.runs import DONE, RUNNING, STOPPED, WAITING, CannotRun
 from optiondesk.backtest.worker import work
-from optiondesk.web import compare_page, home_page, runs_page
+from optiondesk.web import compare_page, home_page, parts, runs_page
 from tests.unit.test_backtest_engine import prices
 from tests.unit.test_backtest_runs import BUILD, LAST, runs, store, text_of  # noqa: F401  (fixtures)
 from tests.unit.test_backtest_runs import ask as ask_one
@@ -69,7 +69,7 @@ def test_side_by_side_with_the_smallest_fall_and_both_halves(runs, tmp_path):  #
     assert len(set(falls)) > 1 and [("smallest fall" in r) for r in rows] == [f == min(falls) for f in falls]
     for run, row in zip(tried, rows, strict=True):
         cells = re.findall(r"<dd>(.*?)</dd>", row)
-        assert cells[1] == compare_page._whole(run.net) and f'href="/runs?id={run.id}"' in row
+        assert cells[1] == parts.whole(run.net) and f'href="/runs?id={run.id}"' in row
         assert len(cells) == 6 and cells[5] == str(figures(runs.days(run.id)).traded)
     lines = [compare_page._line(r, runs.days(r.id), LAST) for r in tried]
     assert all(sum(x.halves) == x.net for x in lines)
@@ -110,9 +110,9 @@ def test_comparisons_do_not_push_a_backtest_out_of_the_list(runs, store):  # noq
 
 @tc("TC-I215-01-2")
 def test_whole_rupees():
-    assert [compare_page._whole(v) for v in (40, -1_234_567_50)] == [
+    assert [parts.whole(v) for v in (40, -1_234_567_50)] == [
         "₹0", '<span class="whole down">−\u2060₹12,34,568</span>']
-    assert compare_page._whole(-250_00, False) == "₹250"
+    assert parts.whole(-250_00, False) == "₹250"
 
 
 @tc("TC-I215-01-3")

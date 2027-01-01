@@ -41,6 +41,7 @@ from optiondesk.web import (
     pages,
     paper_page,
     prices_page,
+    results_page,
     rules_page,
     runs_page,
     straddle_page,
@@ -378,6 +379,12 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     def paper(request: Request) -> Response:
         status, content = paper_page.body(paper_store, runs, papers, auth.store.now, dict(request.query_params))
         return HTMLResponse(pages.signed_in(environ, "Paper trading", content, "paper",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/results", response_class=HTMLResponse)
+    def results(request: Request) -> Response:
+        status, content = results_page.body(papers, request.query_params.getlist("s"))
+        return HTMLResponse(pages.signed_in(environ, "Paper results", content, "results",
                                             request.state.session.expires_at), status)
 
     @app.get("/api/paper")

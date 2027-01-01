@@ -285,7 +285,7 @@ def test_the_comparison_with_the_backtest(sessions, store):
         return runner.compared(sessions, store, session, replace(kept, day=replace(paper, trades=trades)))
 
     near = (replace(first, price=first.price + D("0.50")), *paper.trades[1:])
-    assert compared(near) == "near"
+    assert compared(near).startswith("near ") and int(compared(near).split()[1])
     for trades in (paper.trades[:-1], (replace(first, price=first.price + D("0.55")), *paper.trades[1:]),
                    (replace(first, at=first.at + timedelta(minutes=2)), *paper.trades[1:])):
         assert compared(trades) == f"other {paper.net}"

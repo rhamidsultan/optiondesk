@@ -191,6 +191,8 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
     out = (f"{HEAD}<p>The strategy on the prices of the day, minute by minute. <strong>No order is placed.</strong></p>"
            f'<div id="now" data-seen="{html.escape(mark)}" data-news="{news(list(days.values()), situation)}">'
            f"{line}{_calendar_ends(today)}{total(every, days, today)}")
+    if any(s.started_at.date() < today or (d := days[s.id]) and d.over for s in every):
+        out += '<p><a href="/results">Results of all days, side by side ›</a></p>'
     for title, which in (("Running", "running"), ("Stopped", "stopped")):
         cards = "".join(card(session_card(store, s, days[s.id], today)) for s in every if s.state == which)
         if cards:
@@ -296,7 +298,7 @@ def _checked(kept: PaperDay) -> str:
         out.append(f"<strong>The backtest leaves this day out:</strong> {html.escape(more)}. So it does not count here "
                    "either.")
     elif kept.compared and (kept.day.trades or kept.compared != runner.STARTED_LATE):
-        out.append(COMPARED[kept.compared])
+        out.append(COMPARED[runner.NEAR if word == runner.NEAR else kept.compared])
     elif kept.over and kept.day.state == TRADED:
         out.append("The backtest of this day follows once its prices were checked.")
     return "<ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>" if out else ""
@@ -411,9 +413,9 @@ def body(store: Store | None, runs: Runs, sessions: Sessions, clock: Clock, quer
     """(status code, the page's content) for `/paper`, `/paper?id=<n>[&date=<day>]` and `/paper?run=<n>`."""
     mark = state(sessions, clock)["seen"]  # before anything is read: what comes later makes another one
     if "id" not in query:
-        run = runs.get(int(query["run"])) if _is_number(query.get("run", "")) else None
+        run = runs.get(int(query["run"])) if is_number(query.get("run", "")) else None
         return 200, _list(store, sessions, clock, run.spec if run else Spec(), str(run.id) if run else "", mark)
-    session = sessions.get(int(query["id"])) if _is_number(query["id"]) else None
+    session = sessions.get(int(query["id"])) if is_number(query["id"]) else None
     if not session:
         return 404, f'{ONE}<p class="status closed"><strong>There is no such session.</strong></p>'
     try:
@@ -425,7 +427,7 @@ def body(store: Store | None, runs: Runs, sessions: Sessions, clock: Clock, quer
 
 # --- what the page asks of the server
 
-def _is_number(text: str) -> bool:
+def is_number(text: str) -> bool:
     return text.isascii() and text.isdigit() and len(text) < 16
 
 
@@ -454,7 +456,7 @@ def start(store: Store | None, sessions: Sessions, clock: Clock, data: dict[str,
 
 
 def act(store: Store | None, sessions: Sessions, clock: Clock, what: str, data: dict[str, Any]) -> None:
-    session = sessions.get(int(data["id"])) if _is_number(data["id"]) else None
+    session = sessions.get(int(data["id"])) if is_number(data["id"]) else None
     if not session:
         raise Refused("There is no such session.")
     if session.stopped_at:

@@ -14,9 +14,9 @@ from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import Store
 from optiondesk.spec import FIELDS, Spec
 from optiondesk.web import spec_view
-from optiondesk.web.parts import card, hero
+from optiondesk.web.parts import blocks, card, hero, whole
 from optiondesk.web.prices_page import NO_PRICES
-from optiondesk.web.rules_page import day_text, number
+from optiondesk.web.rules_page import day_text
 from optiondesk.web.runs_page import CHANGED, INDEX, counted, days_form, find, prices_for, span, span_of, spec_of
 
 HEAD = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Compare</h1>'
@@ -118,29 +118,18 @@ def _line(run: Run, days: list[Day], middle: date) -> Line:
                 f.worst[1] if f.worst else 0, f.traded, (early, sum(d.net for d in traded) - early))
 
 
-def _whole(paise: int, sign: bool = True) -> str:
-    """Whole rupees, so that the columns fit on a phone; the exact amount stands in the value's own backtest."""
-    size = number(round(abs(paise) / 100))
-    if not sign or size == "0":
-        return f"₹{size}"
-    return f'<span class="whole {"up" if paise > 0 else "down"}">{"+" if paise > 0 else "−"}\u2060₹{size}</span>'
-
-
 def _table(lines: list[Line], calmest: set[int], middle: date) -> str:
     """A block for each value, its figures always in the same places: nothing to swipe on a phone."""
-    def block(x: Line) -> str:
+    rows = []
+    for x in lines:
         best = x.run.id in calmest
         doubt = ' <span class="chip doubt">do not trust</span>' if x.run.second[1] else ""
         mark = ' <span class="chip on">smallest fall</span>' if best else ""
-        figures_ = (("Deepest fall", _whole(x.fall, False)), ("Result", _whole(x.net)), ("Worst day", _whole(x.worst)),
-                    (f"Before {day_text(middle)[4:-5]}", _whole(x.halves[0])), ("From then on", _whole(x.halves[1])),
-                    ("Days traded", str(x.traded)))
-        cells = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in figures_)
-        return (f'<li{" class=\"best\"" if best else ""}><p><a href="/runs?id={x.run.id}">{x.value}</a>'
-                f"{mark}{doubt}</p>"
-                f"<dl>{cells}</dl></li>")
-
-    return f'<ul class="tried">{"".join(map(block, lines))}</ul>'
+        figures_ = [("Deepest fall", whole(x.fall, False)), ("Result", whole(x.net)), ("Worst day", whole(x.worst)),
+                    (f"Before {day_text(middle)[4:-5]}", whole(x.halves[0])), ("From then on", whole(x.halves[1])),
+                    ("Days traded", str(x.traded))]
+        rows.append((best, f'<a href="/runs?id={x.run.id}">{x.value}</a>{mark}{doubt}', figures_, ""))
+    return blocks(rows)
 
 
 def _calmest(lines: list[Line], ended: bool) -> tuple[set[int], str]:
