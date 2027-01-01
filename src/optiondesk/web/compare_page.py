@@ -21,6 +21,7 @@ from optiondesk.web.runs_page import CHANGED, INDEX, counted, days_form, find, p
 
 HEAD = '<nav><a href="/runs">‹ Backtests</a></nav><h1>Compare</h1>'
 FEWEST, MOST = 2, 6
+SAME_DAYS = 0.9  # below this share of the days of another value, its smaller fall says less
 FIRST = "leg_stop_pct"  # the setting the form starts with
 CAN = tuple(name for name, f in FIELDS.items() if f.kind in (int, float, time) and name not in spec_view.FIXED)
 
@@ -37,6 +38,14 @@ class Line:
     halves: tuple[int, int]
 
 
+def _clock(text: str) -> str:
+    """9:20, 09:20 and 09.20 alike. Nothing else: 09.20 read as a part of an hour would be 09:00."""
+    found = re.fullmatch(r"(\d{1,2})[:.](\d{2})", text)
+    if not found:
+        raise ValueError(text)
+    return f"{time(int(found[1]), int(found[2])):%H:%M}"
+
+
 def _values(name: str, text: str) -> list[object]:
     """"30, 35 and 40" or "09:20 09:35" as the setting's own kind, each once, in the order given."""
     kind = FIELDS[name].kind
@@ -47,7 +56,7 @@ def _values(name: str, text: str) -> list[object]:
         if not part:
             continue
         try:
-            value: object = f"{time.fromisoformat(part):%H:%M}" if kind is time else kind(part)
+            value: object = _clock(part) if kind is time else kind(part)
         except ValueError as e:
             example = "09:20, 09:35" if kind is time else "2, 3" if kind is int else "30, 35"
             raise CannotRun(f"“{part[:20]}” is no value of this setting. Write them like {example}.") from e
@@ -96,9 +105,9 @@ def _whole(paise: int, sign: bool = True) -> str:
     return f'<span class="whole {"up" if paise > 0 else "down"}">{"+" if paise > 0 else "−"}\u2060₹{size}</span>'
 
 
-def _table(lines: list[Line], calmest: int | None, middle: date) -> str:
+def _table(lines: list[Line], calmest: set[int], middle: date) -> str:
     def row(x: Line) -> str:
-        best = x.run.id == calmest
+        best = x.run.id in calmest
         doubt = '<small class="down">do not trust</small>' if x.run.second[1] else ""
         mark = '<small class="up">smallest fall</small>' if best else ""
         return (f'<tr{" class=\"best\"" if best else ""}><th scope="row"><a href="/runs?id={x.run.id}">{x.value}</a>'
@@ -112,18 +121,38 @@ def _table(lines: list[Line], calmest: int | None, middle: date) -> str:
             f"<tbody>{''.join(map(row, lines))}</tbody></table></div>")
 
 
+def _calmest(lines: list[Line], ended: bool) -> tuple[set[int], str]:
+    """(the runs with the smallest fall, what to know about that). None while they run, of a doubtful result, or when
+    they were not made alike."""
+    some = [x for x in lines if x.traded and not x.run.second[1]]
+    if len({(x.run.prices, x.run.version, x.run.commit) for x in lines}) > 1:
+        return set(), ("<strong>Not quite alike:</strong> prices came in or the app changed between two of them. "
+                       "Compare again before you choose.")
+    if not ended or len(some) < 2:
+        return set(), ""
+    least = min(x.fall for x in some)
+    if all(x.fall == least for x in some):
+        return set(), "All of them fell equally far."
+    few, many = min(some, key=lambda x: x.traded), max(some, key=lambda x: x.traded)
+    why = ""
+    if few.traded < many.traded * SAME_DAYS:
+        why = (f"{few.value} traded on {counted(few.traded, 'day', 'days')}, {many.value} on {many.traded}: with fewer "
+               "days the fall is smaller by itself.")
+    return {x.run.id for x in some if x.fall == least}, why
+
+
 def _doubts(tried: list[Run], lines: list[Line], store: Store | None) -> str:
     notes = ["The best of several values is partly luck. A value is worth more when its neighbours came out much the "
              "same, and when it made money in both halves of the days."]
     lost = [x.value for x in lines if min(x.halves) < 0]
-    if lost:
+    if lines and not any(x.traded for x in lines):
+        notes.append("None of them traded on these days.")
+    elif lost:
         notes.append(f"Lost money in at least one half: {', '.join(lost)}.")
     elif lines:
         notes.append("None of them lost money in one of the halves.")
     if store and any(outdated(r, store) for r in tried if r.state == DONE):
         notes.append(CHANGED.replace("this backtest was", "these backtests were"))
-    if len({(r.prices, r.version, r.commit) for r in tried if r.state == DONE}) > 1:
-        notes.append("Prices came in or the app changed between two of them, so they are not quite alike.")
     notes.append("Try the value you choose on paper before anything else: those are days it was not chosen on.")
     return "<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>"
 
@@ -145,16 +174,15 @@ def _one(runs: Runs, tried: list[Run], store: Store | None) -> str:
         every = [d.date for d in days[done[0].id]]
         middle = every[len(every) // 2] if every else one.first
         lines = [_line(r, days[r.id], middle) for r in done]
-        some = [x for x in lines if x.traded and not x.run.second[1]]
-        calmest = min(some, key=lambda x: x.fall).run.id if len(some) > 1 and len(ended) == len(tried) else None
+        calmest, why = _calmest(lines, len(ended) == len(tried))
         note = ('<p class="small under">In whole rupees, after charges and assumed slippage. Days: those on '
                 "which it traded. Tap a value for its own backtest.</p>")
-        out += card(_table(lines, calmest, middle) + note, "Side by side")
+        out += card(_table(lines, calmest, middle) + (f"<p>{why}</p>" if why else "") + note, "Side by side")
     for r in tried:
         if r.state not in (DONE, WAITING, RUNNING):
             value = spec_view.with_unit(r.varied, getattr(r.spec, r.varied))
-            why = f"could not be finished: {html.escape(r.note)}" if r.state == FAILED else "was stopped"
-            out += f'<p class="status">{value} {why}</p>'
+            end = f"could not be finished: {html.escape(r.note)}" if r.state == FAILED else "was stopped"
+            out += f'<p class="status">{value} {end}</p>'
     out += card(_doubts(tried, lines, store), "How sure is this") if lines else ""
     usual = [f for f in spec_view.changed(one.spec) if not f.startswith(spec_view.label(one.varied))]
     changed = "".join(f"<li>{c}</li>" for c in usual)

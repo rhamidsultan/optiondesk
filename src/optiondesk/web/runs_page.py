@@ -95,11 +95,17 @@ def _line(run: Run) -> str:
 def _series_line(tried: list[Run]) -> str:
     one = tried[0]
     values = ", ".join(spec_view.with_unit(one.varied, getattr(r.spec, one.varied)) for r in tried)
-    ended = sum(r.state not in (WAITING, RUNNING) for r in tried)
+    ended, done = sum(r.state not in (WAITING, RUNNING) for r in tried), sum(r.state == DONE for r in tried)
+    if ended < len(tried):
+        state = f"{ended} of {len(tried)} done"
+    elif done < 2:
+        state = STATES[FAILED if any(r.state == FAILED for r in tried) else STOPPED]
+    else:
+        state = "compared" if done == len(tried) else f"{done} of {len(tried)} compared"
     return (f'<a href="/compare?id={one.series}"><span>{span(one)}'
             f"<small>{spec_view.label(one.varied)}: {values}</small>"
             f"<small>Asked {_moment(one.asked_at)}</small></span>"
-            f"<strong>{'compared' if ended == len(tried) else f'{ended} of {len(tried)} done'}</strong></a>")
+            f"<strong>{state}</strong></a>")
 
 
 def net(run: Run) -> str:
@@ -327,6 +333,9 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
             + "".join(f"<li>{c}</li>" for c in changed) + "</ul></details>")
     head = (hero(span(run), signed(run.net) if run.state == DONE else "")
             + f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
+    if run.series:
+        head += '<p>One of several values that were tried. '
+        head += f'<a href="/compare?id={run.series}">See them side by side</a></p>'
     out = f"{ONE}{head}{_disputed(run)}{_progress(run, runs.ahead(run.id))}"
     if run.state == DONE and store and outdated(run, store):
         out += f'<p class="status">{CHANGED} A new backtest may come out differently.</p>'

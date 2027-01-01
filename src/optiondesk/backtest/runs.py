@@ -181,10 +181,19 @@ class Runs:
             return cur.rowcount > 0
 
     def all(self, most: int = 50) -> list[Run]:
-        """The newest first."""
+        """The newest first; those of a series count as one of the `most`."""
         with self._tx() as cur:
-            cur.execute("SELECT * FROM backtest_runs ORDER BY id DESC LIMIT %s", (most,))
+            cur.execute("SELECT * FROM backtest_runs WHERE coalesce(series, id) IN (SELECT coalesce(series, id) FROM "
+                        "backtest_runs GROUP BY 1 ORDER BY max(id) DESC LIMIT %s) ORDER BY id DESC", (most,))
             return [_run(r) for r in cur.fetchall()]
+
+    def last_done(self) -> Run | None:
+        """The newest finished one that was asked for alone."""
+        with self._tx() as cur:
+            cur.execute("SELECT * FROM backtest_runs WHERE state = %s AND series IS NULL ORDER BY id DESC LIMIT 1",
+                        (DONE,))
+            row = cur.fetchone()
+            return _run(row) if row else None
 
     def get(self, number: int) -> Run | None:
         with self._tx() as cur:
