@@ -26,12 +26,20 @@ def test_compare_stops_from_asking_to_deleting(device, width, scheme):  # noqa: 
     page.fill("#values", "30")
     page.click("#ask [type=submit]")
     page.wait_for_selector("#message:has-text('2 to 6 different values')")
+    assert page.evaluate("document.activeElement.id") == "values"
+    assert page.get_attribute("#values", "aria-invalid") == "true"
+    page.select_option("#setting", "entry_time")
+    assert "09:20, 09:35" in page.inner_text("#hint")
+    page.select_option("#setting", "leg_stop_pct")
     page.fill("#values", "20, 30, 900")
     page.click("#ask [type=submit]")
     page.wait_for_url("**/compare?id=*")
     page.wait_for_selector("#delete", timeout=90_000)
-    assert page.locator(".tried tbody tr").count() == 3 and page.locator(".tried .best").count() == 1
+    assert page.locator(".tried li").count() == 3 and page.locator(".tried .best").count() == 1
     fits(page)
+    for cell in page.locator(".tried dd").all():  # nothing has to be swiped into view
+        box = cell.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["width"] > 0
     if SHOTS:
         page.screenshot(path=f"{SHOTS}/compare-{width}-{scheme}.png", full_page=True)
     page.click("#delete")
@@ -39,4 +47,4 @@ def test_compare_stops_from_asking_to_deleting(device, width, scheme):  # noqa: 
     page.wait_for_timeout(700)
     page.click("#delete")
     page.wait_for_url("**/runs")
-    assert "side by side" in page.inner_text("main") and "20%, 30%, 900%" not in page.inner_text("main")
+    assert "Compare several values" in page.inner_text("main") and "20%, 30%, 900%" not in page.inner_text("main")

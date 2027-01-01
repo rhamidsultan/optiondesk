@@ -181,12 +181,24 @@ main > details[open] { padding-bottom: 14px; }
 .sources { display: block; margin: 0; font-size: 14px; }
 .sources dd { font-weight: 400; margin-bottom: 12px; overflow-wrap: anywhere; }
 
-/* --- values side by side */
-.tried { font-variant-numeric: tabular-nums; }
-.tried th, .tried td { white-space: nowrap; padding-right: 0; padding-left: 12px; }
-.tried th:first-child { padding-left: 0; position: sticky; left: 0; background: var(--card); }
-.tried th a { padding: 0; min-height: 44px; display: inline-flex; align-items: center; margin: -11px 0; }
-.tried .best > *, .tried .best th:first-child { background: var(--up-tint); }
+/* --- values side by side: the same figure always in the same place, one value below the other */
+.tried { list-style: none; padding: 0; margin: 0 -8px; }
+.tried li { margin: 0; padding: 6px 8px 12px; border-top: 1px solid var(--line); }
+.tried li:first-child { border-top: 0; }
+.tried .best { background: var(--up-tint); border-radius: 12px; border-top-color: transparent; }
+.tried p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; }
+.tried p a { min-width: 44px; font-size: 18px; font-weight: 700; }
+.tried .best .chip { background: var(--card); }
+.chip.doubt { background: var(--bad-tint); color: var(--bad); }
+.tried dl { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; margin: 0; }
+.tried dt { font-size: 13px; }
+.tried .best dt { color: var(--ink); }
+@media (max-width: 359px) { .tried dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) {
+  .tried li { display: flex; align-items: center; gap: 16px; padding: 8px; }
+  .tried p { flex: 0 0 104px; }
+  .tried dl { flex: 1; grid-template-columns: repeat(6, auto); justify-content: space-between; }
+}
 
 /* --- the months of a backtest, and of the price history */
 .months { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 16px; }
@@ -255,6 +267,7 @@ input, select { min-width: 0; width: 100%; min-height: 48px; padding: 0 12px; bo
 .choice a[aria-current] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--link); }
 progress { display: block; width: 100%; height: 10px; margin-top: 8px; accent-color: var(--accent); }
 #stop, #delete { margin-top: 6px; }
+#progress + #stop { margin-bottom: 14px; }
 .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 14px; }
 .acts > * { grid-column: 1 / -1; }
 .acts .half { grid-column: auto; }

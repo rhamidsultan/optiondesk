@@ -59,12 +59,23 @@ def _values(name: str, text: str) -> list[object]:
             value: object = _clock(part) if kind is time else kind(part)
         except ValueError as e:
             example = "09:20, 09:35" if kind is time else "2, 3" if kind is int else "30, 35"
-            raise CannotRun(f"“{part[:20]}” is no value of this setting. Write them like {example}.") from e
+            raise CannotRun(f"“{part[:20]}” does not fit this setting. Write them like {example}.") from e
         if value not in out:
             out.append(value)
     if not FEWEST <= len(out) <= MOST:
         raise CannotRun(f"Give {FEWEST} to {MOST} different values, with a comma between them.")
     return out
+
+
+def _hint(name: str) -> str:
+    """How many values, what they are counted in, and an example of them."""
+    f = FIELDS[name]
+    unit = "times in India" if f.kind is time else f.unit
+    example = ("09:20, 09:35" if f.kind is time else "1, 2, 3" if f.kind is int else
+               "2000, 4000, 6000" if "rupees" in f.unit and name != "stop_order_step" else
+               "30, 35, 40" if name == FIRST else "0, 5, 10" if "; 0 = " in f.label else "5, 10, 15")
+    zero = f.label.partition("; 0 = ")[2]
+    return html.escape(f"{FEWEST} to {MOST} {unit}, for example {example}" + (f"; 0 = {zero}" if zero else ""))
 
 
 def _form(stored: list[date], like: Run | None) -> str:
@@ -74,19 +85,20 @@ def _form(stored: list[date], like: Run | None) -> str:
         like) else ""
     groups = "".join(
         f'<optgroup label="{title}">' + "".join(
-            f'<option value="{n}"{" selected" if n == FIRST else ""}>{html.escape(spec_view.label(n))}</option>'
+            f'<option value="{n}" data-hint="{_hint(n)}"{" selected" if n == FIRST else ""}>'
+            f'{html.escape(spec_view.label(n))}</option>'
             for n in names if n in CAN) + "</optgroup>"
         for title, names in spec_view.GROUPS if set(names) & set(CAN))
     return (f'<section class="card"><h2 id="new">New comparison</h2>{note}<form id="ask" class="pick two" novalidate>'
             f'<div class="wide-cell"><label for="setting">Setting to try</label><select id="setting">{groups}</select>'
             '</div><div class="wide-cell"><label for="values">Values, with a comma between them '
-            f'<small>{FEWEST} to {MOST}, for example 30, 35, 40</small></label><input id="values" type="text" '
-            'maxlength="100" autocomplete="off" required></div>'
+            f'<small id="hint">{_hint(FIRST)}</small></label><input id="values" type="text" maxlength="100" '
+            'autocomplete="off" aria-describedby="message" required><p id="message" role="alert"></p></div>'
             f"{days_form(stored, first, last)}"
             f'<details class="wide-cell"><summary>The other settings</summary>'
-            '<p class="small">Of the setting you try, the values above count.</p>'
+            '<p class="small">For the setting you try, only the values above are used.</p>'
             f"{spec_view.form(spec)}</details>"
-            '<button type="submit">Compare</button></form><p id="message" role="alert"></p></section>')
+            '<button type="submit">Compare</button></form></section>')
 
 
 def _line(run: Run, days: list[Day], middle: date) -> Line:
@@ -106,19 +118,20 @@ def _whole(paise: int, sign: bool = True) -> str:
 
 
 def _table(lines: list[Line], calmest: set[int], middle: date) -> str:
-    def row(x: Line) -> str:
+    """A block for each value, its figures always in the same places: nothing to swipe on a phone."""
+    def block(x: Line) -> str:
         best = x.run.id in calmest
-        doubt = '<small class="down">do not trust</small>' if x.run.second[1] else ""
-        mark = '<small class="up">smallest fall</small>' if best else ""
-        return (f'<tr{" class=\"best\"" if best else ""}><th scope="row"><a href="/runs?id={x.run.id}">{x.value}</a>'
-                f"{mark}{doubt}</th><td>{_whole(x.fall, False)}</td><td>{_whole(x.net)}</td><td>{_whole(x.worst)}</td>"
-                f"<td>{_whole(x.halves[0])}</td><td>{_whole(x.halves[1])}</td><td>{x.traded}</td></tr>")
+        doubt = ' <span class="chip doubt">do not trust</span>' if x.run.second[1] else ""
+        mark = ' <span class="chip on">smallest fall</span>' if best else ""
+        figures_ = (("Deepest fall", _whole(x.fall, False)), ("Result", _whole(x.net)), ("Worst day", _whole(x.worst)),
+                    (f"Before {day_text(middle)[4:-5]}", _whole(x.halves[0])), ("From then on", _whole(x.halves[1])),
+                    ("Days traded", str(x.traded)))
+        cells = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in figures_)
+        return (f'<li{" class=\"best\"" if best else ""}><p><a href="/runs?id={x.run.id}">{x.value}</a>'
+                f"{mark}{doubt}</p>"
+                f"<dl>{cells}</dl></li>")
 
-    head = "".join(f'<th scope="col">{t}</th>' for t in (
-        "Value", "Deepest fall", "Result", "Worst day",
-        f"Before {day_text(middle)[4:]}", "From then on", "Days"))
-    return (f'<div class="wide"><table class="sums tried"><thead><tr>{head}</tr></thead>'
-            f"<tbody>{''.join(map(row, lines))}</tbody></table></div>")
+    return f'<ul class="tried">{"".join(map(block, lines))}</ul>'
 
 
 def _calmest(lines: list[Line], ended: bool) -> tuple[set[int], str]:
@@ -166,7 +179,8 @@ def _one(runs: Runs, tried: list[Run], store: Store | None) -> str:
         out += (f'<p class="status" id="progress" data-run="{one.series}" data-state="{_mark(tried)}">{len(ended)} of '
                 f"{counted(len(tried), 'value', 'values')} done. Each takes a minute or so; you can leave this page."
                 f'<progress id="bar" max="{len(tried)}" value="{len(ended)}" aria-label="Values done"></progress></p>'
-                '<button id="stop" type="button" class="quiet">Stop all of them</button>')
+                '<button id="stop" type="button" class="quiet">Stop the rest</button>'
+                '<p id="message" role="alert"></p>')
     done = [r for r in tried if r.state == DONE]
     lines: list[Line] = []
     if done:
@@ -175,8 +189,8 @@ def _one(runs: Runs, tried: list[Run], store: Store | None) -> str:
         middle = every[len(every) // 2] if every else one.first
         lines = [_line(r, days[r.id], middle) for r in done]
         calmest, why = _calmest(lines, len(ended) == len(tried))
-        note = ('<p class="small under">In whole rupees, after charges and assumed slippage. Days: those on '
-                "which it traded. Tap a value for its own backtest.</p>")
+        note = ('<p class="small under">In whole rupees, after charges and assumed slippage. '
+                f"The days are parted at {day_text(middle)}. Tap a value for its own backtest.</p>")
         out += card(_table(lines, calmest, middle) + (f"<p>{why}</p>" if why else "") + note, "Side by side")
     for r in tried:
         if r.state not in (DONE, WAITING, RUNNING):
@@ -191,7 +205,8 @@ def _one(runs: Runs, tried: list[Run], store: Store | None) -> str:
     out += f'<p><a href="/compare?like={one.id}">Try other values</a></p>'
     if len(ended) == len(tried):
         out += '<button id="delete" type="button" class="danger">Delete this comparison</button>'
-    return f'{out}<p id="message" role="alert" data-run="{one.series}"></p>'
+        out += f'<p id="message" role="alert" data-run="{one.series}"></p>'
+    return out
 
 
 def _mark(tried: list[Run]) -> str:
@@ -210,7 +225,8 @@ def body(store: Store | None, runs: Runs, asked: str | None, like: str = "") -> 
     stored = stored_days(store, INDEX) if store else []
     if not stored:
         return 200, HEAD + NO_PRICES
-    return 200, (f"{HEAD}<p>Try several values of one setting over the same days, and see which one falls least. "
+    return 200, (f"{HEAD}<p>Try several values of one setting over the same days, and see which one has the "
+                 "smallest fall. "
                  f"No order is placed.</p>{_form(stored, find(runs, like))}")
 
 

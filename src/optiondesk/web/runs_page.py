@@ -132,8 +132,8 @@ def _list(store: Store | None, runs: Runs, like: Run | None) -> str:
             lines += _series_line(runs.series(run.series))
     done = card(f'<nav class="menu runs" aria-label="Backtests">{lines}</nav>', "Asked for") if every else ""
     return (f'{LIST}<p>What the straddle would have made over many days. No order is placed. One day in detail: '
-            f'<a href="/backtest">Backtest of a day</a>. Several values of a setting side by side: '
-            f'<a href="/compare">Compare</a></p>{_form(stored, like)}{done}')
+            f'<a href="/backtest">Backtest of a day</a></p>'
+            f'<p><a href="/compare">Compare several values of a setting</a></p>{_form(stored, like)}{done}')
 
 
 # --- one run

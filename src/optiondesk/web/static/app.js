@@ -146,14 +146,25 @@ if (page === "runs" || page === "compare") {
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
   if (ask) ask.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (several) ask.values.removeAttribute("aria-invalid");
     act(ask.querySelector("[type=submit]"), async () => {
       const asked = { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) };
       if (several) Object.assign(asked, { setting: ask.setting.value, values: ask.values.value });
       const { id } = await post(several ? "/api/compare" : "/api/runs", asked);
       say("Starting…", true);
       location.assign((several ? "/compare?id=" : "/runs?id=") + id);
+    }).then(() => {  // the form is long: back to where the message stands
+      if (!several || !message.textContent || message.classList.contains("wait")) return;
+      ask.values.setAttribute("aria-invalid", "true");
+      ask.values.focus({ preventScroll: true });
+      ask.values.scrollIntoView({ block: "center" });
     });
   });
+  if (ask && several) {
+    const hint = () => { document.getElementById("hint").textContent = ask.setting.selectedOptions[0].dataset.hint; };
+    ask.setting.addEventListener("change", hint);
+    window.addEventListener("pageshow", hint);
+  }
   const spans = ask ? [...ask.querySelectorAll("[data-from]")] : [];
   const mark = () => spans.forEach((b) => b.setAttribute("aria-pressed", b.dataset.from === ask.from.value && b.dataset.to === ask.to.value));
   spans.forEach((b) => b.addEventListener("click", () => { ask.from.value = b.dataset.from; ask.to.value = b.dataset.to; mark(); }));

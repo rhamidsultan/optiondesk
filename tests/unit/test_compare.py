@@ -60,14 +60,14 @@ def test_side_by_side_with_the_smallest_fall_and_both_halves(runs, tmp_path):  #
     number = ask(runs, store, setting="exit_time", values="14:01, 15:01, 15:15")
     finish(runs, store)
     status, body, text = page(store, runs, number)
-    rows = re.findall(r"<tr.*?</tr>", body)[1:]
+    rows = re.findall(r"<li.*?</li>", body.split("How sure")[0])
     tried = runs.series(number)
     assert status == 200 and len(rows) == 3 and "partly luck" in text
     from optiondesk.backtest.results import figures
     falls = [figures(runs.days(r.id)).drawdown.amount for r in tried]
     assert len(set(falls)) > 1 and [("smallest fall" in r) for r in rows] == [f == min(falls) for f in falls]
     for run, row in zip(tried, rows, strict=True):
-        cells = re.findall(r"<td>(.*?)</td>", row)
+        cells = re.findall(r"<dd>(.*?)</dd>", row)
         assert cells[1] == compare_page._whole(run.net) and f'href="/runs?id={run.id}"' in row
         assert len(cells) == 6 and cells[5] == str(figures(runs.days(run.id)).traded)
     lines = [compare_page._line(r, runs.days(r.id), LAST) for r in tried]
@@ -173,11 +173,11 @@ def test_one_that_runs_is_stopped_too_and_the_start_page_leaves_them_out(runs, s
 @tc("TC-I215-01-6")
 @pytest.mark.parametrize("setting, values, says", [
     ("leg_stop_pct", "30", "2 to 6 different"), ("leg_stop_pct", "30, 30", "2 to 6 different"),
-    ("leg_stop_pct", "1 2 3 4 5 6 7", "2 to 6 different"), ("leg_stop_pct", "30, lots", "“lots” is no value"),
+    ("leg_stop_pct", "1 2 3 4 5 6 7", "2 to 6 different"), ("leg_stop_pct", "30, lots", "“lots” does not fit"),
     ("leg_stop_pct", "30, 5000", "Stop of a leg"), ("leg_stop_pct", "30, nan", "Stop of a leg"),
-    ("reentries", "1, 2.5", "“2.5” is no value"), ("entry_time", "09:20, 25:00", "“25:00” is no value"),
-    ("entry_time", "09:20:30, 09:50", "“09:20:30” is no value"),
-    ("entry_time", "0920, 0950", "is no value"),
+    ("reentries", "1, 2.5", "“2.5” does not fit"), ("entry_time", "09:20, 25:00", "“25:00” does not fit"),
+    ("entry_time", "09:20:30, 09:50", "“09:20:30” does not fit"),
+    ("entry_time", "0920, 0950", "does not fit"),
     ("day_stop", "1,500, 2,000", "without a comma"), ("trail_to_cost", "1, 2", "Choose a setting"),
     ("underlying", "1, 2", "Choose a setting"), ("entry_time", "09:20, 14:30", "before")])
 def test_what_cannot_be_is_refused_before_anything_starts(runs, store, setting, values, says):  # noqa: F811
@@ -205,3 +205,16 @@ def test_over_the_web(w, runs, store):  # noqa: F811
     head = {"content-type": "application/json", "origin": "https://example.invalid"}
     assert phone.post("/api/compare", content=json.dumps(wish()), headers=head).status_code == 403
     assert w.browser().get("/compare").status_code in (303, 401)
+
+
+@tc("TC-I215-01-6")
+def test_the_example_fits_the_setting():
+    from optiondesk.spec import Spec
+    for name in compare_page.CAN:
+        hint = compare_page._hint(name)
+        example = hint.split("for example ")[1].split(";")[0]
+        values = compare_page._values(name, example)  # can be written like that
+        for value in values:
+            assert getattr(Spec(), name) is not None and value is not None
+    assert "times in India, for example 09:20, 09:35" in compare_page._hint("entry_time")
+    assert compare_page._hint("day_target").endswith("0 = off")
