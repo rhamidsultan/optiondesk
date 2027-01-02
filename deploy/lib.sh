@@ -56,6 +56,19 @@ for host in sys.argv[1:]:
 print("blocked")
 '
 
+# For a part that must have no way out at all: every address outside has no route.
+# shellcheck disable=SC2034
+NO_WAY_OUT='
+import errno, socket, sys
+for host in ("1.1.1.1", "8.8.8.8"):
+    try:
+        socket.create_connection((host, 443), 5).close()
+    except OSError as e:
+        if e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH) or isinstance(e, TimeoutError):
+            continue
+    sys.exit(1)
+'
+
 # Print this server's web address and remember it: passkeys are tied to it, so it must not change by itself.
 # First use: <public-ip-with-dashes>.sslip.io, from the cloud's own metadata.
 server_host() {  # server_host <etc dir>

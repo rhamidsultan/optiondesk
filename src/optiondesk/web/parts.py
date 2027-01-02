@@ -1,7 +1,10 @@
 """Pieces that several pages are made of (#213): the result on top, a card, an option and its stop."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
+
+from optiondesk.web.rules_page import number
 
 
 def hero(words: str, amount: str = "", more: str = "") -> str:
@@ -10,6 +13,10 @@ def hero(words: str, amount: str = "", more: str = "") -> str:
         return f'<h2 class="day" id="result">{words}{more}</h2>'
     return (f'<h2 class="day" id="result"><span class="when">{words}:</span> '
             f"{amount}{more}</h2>")
+
+
+FILLED = ("Orders fill at traded prices, worse by half the usual distance between bid and ask, as measured from "
+          "October 2026 to January 2027. Fast minutes, and earlier years, may have cost more.")
 
 
 def card(content: str, title: str = "", link: str = "") -> str:
@@ -23,6 +30,28 @@ def tiles(rows: list[tuple[str, str]]) -> str:
     lines = "".join(f'<div{" class=\"last\"" if odd and n == len(rows) - 1 else ""}><dt>{a}</dt><dd>{b}</dd></div>'
                     for n, (a, b) in enumerate(rows))
     return f'<dl class="tiles">{lines}</dl>'
+
+
+def whole(paise: int, sign: bool = True) -> str:
+    """Whole rupees, so that several figures fit beside each other on a phone."""
+    size = number(round(abs(paise) / 100))
+    if not sign or size == "0":
+        return f"₹{size}"
+    return f'<span class="whole {"up" if paise > 0 else "down"}">{"+" if paise > 0 else "−"}\u2060₹{size}</span>'
+
+
+Block = tuple[bool, str, Sequence[tuple[str, str]], str]  # the best one, its heading, its figures, what stands below
+
+
+def blocks(rows: Sequence[Block], kind: str = "") -> str:
+    """Things to compare, one below the other, the same figure always in the same place: nothing to swipe on a phone.
+    `kind` "named": the headings are names rather than short values, and stand above the figures."""
+    out = ""
+    for best, heading, figures, below in rows:
+        cells = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in figures)
+        out += (f'<li{" class=\"best\"" if best else ""}><p>{heading}</p><dl>{cells}</dl>'
+                f'{f"<div class=\"small\">{below}</div>" if below else ""}</li>')
+    return f'<ul class="tried{f" {kind}" if kind else ""}">{out}</ul>'
 
 
 def rail(what: str, sold: Decimal, last: Decimal, stop: Decimal) -> str:

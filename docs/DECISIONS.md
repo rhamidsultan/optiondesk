@@ -13,6 +13,24 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2027-01-02 — Backups go to the Mac, which fetches them: no new account, no cost, and a server that is broken into can neither open
+  nor delete the ones on the Mac; prices are left out, their originals are there (Hamid, on leaving out prices: "fine") (Claude's proposal, to confirm by Hamid). A copy in the storage bucket comes with module 9.
+- 2027-01-02 — Which contract is sold on expiry day is a setting of each session, never fixed in code (Hamid). It is `min_dte`: 0 = the
+  expiring one, 1 = the next one.
+- 2027-01-02 — Alerts go to Telegram, and healthchecks.io watches the server from outside (Claude's proposal; Hamid: "Telegram is fine"). The
+  bot's key stays in a file on the server that only the alerts program can read.
+  A sale or purchase older than 10 minutes is not sent; the result of a day is, up to 12 hours late; warnings always are.
+- 2027-01-02 — **The app is built module by module after the build plan of 2 Jan 2027** (Hamid: "Proceed and build the full app module
+  by module based on this architecture"): live on a server of its own, where only the trader sends orders; data store, backtest and
+  paper on the research server; every part a program of its own. Each page is checked by the tester and the ui-reviewer. Two
+  reviewers accepted the plan. AI suggests and never acts. For now it runs on his free AWS credit (Hamid).
+- 2027-01-02 — Event days go on to 31 March 2027: the RBI decides on 5 February, and 1 February counts as Budget day although the
+  day is not announced yet; when it is, the line is corrected (Claude; #223). The RBI's dates from April come in late March.
+- 2027-01-02 — Paper sessions are compared only over days that all of them finished and that count; a day closed by hand stays
+  in, because leaving it out could hide a bad day. Below 20 days the page says it is too early to choose (Claude, after Hamid's
+  "Proceed with next"; he can change it; #217).
+- 2027-01-02 — Comparing values of a setting comes next, sorted out by the deepest fall rather than the result: a smaller
+  drawdown comes before profit (Hamid, 1 Jan 2027). Built on his "next" and his word of 29 Dec to go on (#215).
 - 2026-12-30 — The app gets the look and the ways of the trading apps people know: tabs, a start page with everything at a
   glance, cards, green and red results (Hamid: "something like Zerodha or famous apps"; to be built without asking him first).
   Its own look, not a copy: own colours, IBM Plex Sans kept on the server, no brand of anybody (Claude; #213).

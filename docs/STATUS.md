@@ -2,6 +2,56 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## One profit and loss rule (2 Jan 2027)
+- #232, first part of module 4: backtest, paper and the second calculation count what is still sold at the price to buy it back, with the
+  charges of doing so, also for the day's loss and profit limit. An order that is not a stop fills half the measured distance between
+  bid and ask away from the traded price, by premium (25,104 quotes of Hamid's recordings, 27 Oct 2026 to 1 Jan 2027; `tools/measure_spread.py`). **Backtests made
+  before this give slightly other figures.** Not on staging before the first paper week is over.
+
+## Backup (2 Jan 2027)
+- #116, module 3 of the build plan: a backup of the database every night, encrypted for a key that is only on Hamid's Mac, which fetches
+  it. The first set-up and `get-backup.command rehearse` restore it into a trial database and compare every table; `restore` goes back
+  for real and sets the present database aside. Health says when a backup, its copy on the Mac or a rehearsal is missing, and an
+  alert comes once a week while it is. The storage bucket of module 9 can hold a copy later. Not on staging yet.
+
+## Alerts and health (2 Jan 2027)
+- #229, module 2 of the build plan: a program of its own sends messages to Hamid's Telegram: what a paper session sold and bought back,
+  the result of each day, whether the next day is ready (19:00 IST the evening before, 08:15 IST), and a warning when paper trading
+  or the prices stop or a session fails. **More > Alerts** lists them, sends a test and switches the first three off; **More > Health**
+  says of each part whether it works. An outside watchdog (healthchecks.io) warns when the server itself is gone. Both are connected
+  on the server with `sudo deploy/alerts.sh telegram` and `... watchdog` (docs/STAGING.md). Critical messages come again until
+  they were seen; nothing on paper is critical. Not on staging before the first paper week is over.
+
+## Programs of their own (2 Jan 2027)
+- #227, module 1 of the build plan: on a server the web pages, the backtests and paper trading are three containers of one image,
+  each with its own memory and its own restart; the last two have no way out to the internet. The web pages start nothing any
+  more. A developer starts all with `python -m optiondesk.together`. `tests/unit/test_parts.py` names which part may use which,
+  and refuses the rest. **Not on staging before the first paper week is over.**
+
+## Ready for the next trading day (2 Jan 2027)
+- #224 (part of P-18, #105; no alerts yet): before the entry time, after the close and on days without trading, Paper trading says what
+  is still missing for the next trading day and the exact command: closing prices, live prices, a session; also an event day on which
+  sessions sell nothing (`web/ready.py`). `deploy/forward/forward_prices.py` now speaks to staging every minute, also at night,
+  so the connection shows before the market opens: **run `deploy/forward-prices.command` once more if it was set up before rc.6.**
+- #223: the list of event days goes on to 31 March 2027; 1 February (Budget) is the expected day, to be confirmed.
+
+## Where a paper day and its backtest part (2 Jan 2027)
+- #220 (part of P-09, #96; 1-minute only): a paper day whose backtest made other trades shows the first difference in a sentence and
+  every sale and purchase of both side by side. It is worked out again from the stored prices when the page is opened, and says so
+  when they changed since (`web/parted.py`). #219: a day in which a session was started late counts on neither page.
+
+## Paper results (2 Jan 2027)
+- #217 (part of P-10, #97; no alerts yet): `/results`, from Paper trading: the sessions side by side over the finished days that all of
+  them have, with deepest fall, result, worst day, and the gap to the backtest of the same days; week by week; which days count for none
+  and why; when a difference can still be luck (fewer than 20 days, or less than two standard errors). It reads what the paper
+  runner keeps; a day compared as "near" now also keeps what the backtest made (`web/results_page.py`).
+
+## Compare (2 Jan 2027)
+- #215: 2 to 6 values of one setting over the same days, side by side: deepest fall, result, worst day, both halves of the days.
+  The smallest fall is marked; the page says what is luck and which values lost in a half. From a finished backtest: "Try other
+  values of a setting". They wait, stop and go together and count as one in the queue (`web/compare_page.py`, `series` in
+  `backtest_runs`).
+
 ## The look (31 Dec 2026)
 - #213: tabs (Home, Paper, Chart, Backtests, More), a start page with NIFTY and India VIX, today's paper result, the running sessions
   and the last backtest; an option it has sold shows where its price stands between nothing and its stop; a backtest shows its

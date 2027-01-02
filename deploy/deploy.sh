@@ -3,7 +3,7 @@
 #     sudo deploy/deploy.sh 0.1.0-rc.1 [--image ghcr.io/rhamidsultan/optiondesk]
 # Pulls <image>:<version>, starts the digest it resolves to, and runs the smoke check: /health 200, /version says
 # staging with the image's version and commit, the broker guard refuses every login and order, no KITE_* in any
-# container, and the broker cannot be reached from the host or the app container. If the smoke check fails, the
+# container, the broker cannot be reached from the host or any part, and every part works (not only runs). If the smoke check fails, the
 # previous version is started again (on a first deploy nothing is left running) and the script exits non-zero.
 # Then it opens the web address (HTTPS, port 443), but only for a version that asks for a sign-in; if the certificate is
 # not there yet it says so and exits 3: the version runs, the phone cannot reach it.
@@ -17,7 +17,7 @@ IMAGE=ghcr.io/rhamidsultan/optiondesk
 ETC=/etc/optiondesk
 STATE=/var/lib/optiondesk/deployed
 PORT=8000
-HEALTH_SECONDS=${OD_HEALTH_SECONDS:-60}
+HEALTH_SECONDS=${OD_HEALTH_SECONDS:-90}
 
 die() { echo "deploy: $*" >&2; exit 1; }
 
@@ -63,12 +63,30 @@ BUILT_COMMIT=$(label revision)
 PREVIOUS=""
 [ -f "$STATE" ] && PREVIOUS=$(cat "$STATE")
 
+install -d -o 10001 -g 10001 -m 0500 /etc/optiondesk/alerts  # the keys of deploy/alerts.sh; empty until he connects
+
+parts_of() {  # the containers of a version; one without the label does everything in `app`
+  local parts
+  parts=$(docker image inspect -f '{{index .Config.Labels "optiondesk.parts"}}' "$1")
+  [[ "$parts" =~ ^app( [a-z]+)*$ ]] || parts=app
+  echo "$parts"
+}
+
+[ ! -e /usr/local/sbin/optiondesk-backup ] \
+  || install -o root -g root -m 0755 "$HERE/backup.sh" /usr/local/sbin/optiondesk-backup  # the nightly one is this one too
+
 start() {  # the public door is shut first, and opened again only by publish
-  export OD_IMAGE="$1"  # every later compose call needs it
+  export OD_IMAGE="$1" OD_APP_MEMORY=1000m  # every later compose call needs it
+  read -ra PARTS <<<"$(parts_of "$1")"
+  [ "${#PARTS[@]}" -gt 1 ] || OD_APP_MEMORY=2500m  # it also has the backtests and paper trading inside
   # the newest web server, fetched while the old one still runs; without it the copy that is here is used
   compose pull -q proxy || echo "deploy: could not fetch a newer web server image; using the one on this server" >&2
   compose rm -sf proxy >/dev/null 2>&1 || return 1
-  compose up -d --remove-orphans db app
+  local part
+  for part in $(compose config --services); do  # those that only another version has
+    [[ " db proxy ${PARTS[*]} " == *" $part "* ]] || compose rm -sf "$part" >/dev/null 2>&1 || return 1
+  done
+  compose up -d --remove-orphans db "${PARTS[@]}"
 }
 
 publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachable, 3 = running but no certificate yet
@@ -104,8 +122,35 @@ publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachabl
   echo "deploy: open https://$OD_HOST"
 }
 
+has() { [[ " ${PARTS[*]} " == *" $1 "* ]]; }
+ask() { compose exec -T db psql -U optiondesk -d optiondesk -Atc "$1"; }
+restarts() {
+  local ids
+  mapfile -t ids < <(compose ps -aq "$@")
+  docker inspect -f '{{.Id}} {{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}' "${ids[@]}"
+}
+
+works() {  # every part has run for 15 seconds without a new start, and does its work
+  local before seen started
+  before=$(restarts db "${PARTS[@]}")
+  if has paper; then seen=$(ask "SELECT seen_at FROM paper_feed" 2>/dev/null) || seen=""; fi
+  sleep 15
+  [ "$(grep -c ' running ' <<<"$before")" -eq $((${#PARTS[@]} + 1)) ] || return 1
+  [ "$(restarts db "${PARTS[@]}")" = "$before" ] || return 1
+  if has paper; then
+    [ -n "$seen" ] && [ "$(ask "SELECT seen_at FROM paper_feed")" != "$seen" ] || return 1
+  fi
+  if has alerts; then
+    started=$(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q alerts)")  # not the one of the version before
+    [ -n "$(ask "SELECT 1 FROM beats WHERE part = 'alerts' AND at > '$started'")" ] || return 1
+  fi
+  if has backtest; then
+    [ "$(ask "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4118 AND granted")" = 1 ] || return 1
+  fi
+}
+
 smoke() {  # smoke <ref> <version> <commit>
-  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id ids
+  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id part
   until [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)" = 200 ]; do
     [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: /health not 200 within ${HEALTH_SECONDS}s"; return 1; }
     sleep 1
@@ -116,17 +161,27 @@ smoke() {  # smoke <ref> <version> <commit>
   app=$(compose ps -q app)
   [ "$(docker inspect -f '{{.Image}}' "$app")" = "$(docker image inspect -f '{{.Id}}' "$1")" ] \
     || { echo "smoke: the app is not running $1"; return 1; }
-  ids=$(compose ps -q)
-  [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "smoke: expected 2 running containers"; return 1; }
-  for id in $ids; do
+  until works; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: not every part works (${PARTS[*]}):"; compose ps -a; return 1; }
+  done
+  for id in $(compose ps -q db "${PARTS[@]}"); do
     envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
     [ -n "$envs" ] || { echo "smoke: cannot read the environment of $id"; return 1; }
     if grep -q '^KITE_' <<<"$envs"; then echo "smoke: KITE_* in container $id"; return 1; fi
   done
-  compose exec -T app python -m optiondesk.broker.guard_check || { echo "smoke: broker guard check failed"; return 1; }
+  for part in "${PARTS[@]}"; do
+    compose exec -T "$part" python -m optiondesk.broker.guard_check \
+      || { echo "smoke: broker guard check failed in $part"; return 1; }
+    if [[ "$part" =~ ^(backtest|paper)$ ]] && ! compose exec -T "$part" python -c "$NO_WAY_OUT"; then
+      echo "smoke: $part has a way out to the internet"; return 1
+    fi
+  done
   host_blocked || { echo "smoke: the broker block is not proven on the host"; return 1; }
-  compose exec -T app python -c "$CONTAINER_PROBE" "${BROKER_HOSTS[@]}" \
-    || { echo "smoke: the broker block is not proven in the app container"; return 1; }
+  for part in app alerts; do  # those with a way out
+    has "$part" || continue
+    compose exec -T "$part" python -c "$CONTAINER_PROBE" "${BROKER_HOSTS[@]}" \
+      || { echo "smoke: the broker block is not proven in the container $part"; return 1; }
+  done
   echo "smoke: ok ($2, ${3:0:12}, staging, broker unreachable, 9 broker calls refused)"
 }
 
@@ -143,7 +198,7 @@ if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   exit 3
 fi
 
-compose logs --no-color --tail 200 app >&2 || true
+compose logs --no-color --tail 200 "${PARTS[@]}" >&2 || true
 if [ -n "$PREVIOUS" ]; then
   echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
   start "$PREVIOUS" || echo "deploy: WARNING the previous version did not start cleanly" >&2

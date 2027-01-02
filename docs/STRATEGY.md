@@ -37,8 +37,8 @@ session there.
 | The last index price is more than 5 minutes older than the entry time | the strike is taken from it | nothing is sold that day |
 | Started after the entry time | enters until the last entry time | nothing is sold that day |
 | The other stop to cost | at once | from the next minute on |
-| Day loss and profit limit | at every price | when a minute is over, closed at the next price; a jump can go past the limit |
-| Slippage of entry and exit | 0.5% of the premium | ₹0.25 a unit, until bids and asks are measured (B-08) |
+| Day loss and profit limit | at every price; since 1 Jan 2027 at the price to close, after exit charges | the same price to close and charges (#232), when a minute is over, closed at the next price; a jump can go past the limit |
+| Slippage of entry and exit | 0.5% of the premium | half the measured distance between bid and ask: ₹0.05 a unit for a premium up to ₹50, ₹0.10 to 100, ₹0.20 to 150, ₹0.25 to 200, ₹0.40 to 300, ₹0.60 to 400, ₹0.80 above (`settings.toml`, #232) |
 | Resume after closing by hand | sells a fresh pair before the last entry time | not built yet (P-03, AC5): closed stays closed that day |
 | Usual settings | those of the session (28 Dec: stop counted from the low, re-entry below the high) | the defaults above |
 

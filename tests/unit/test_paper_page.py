@@ -53,7 +53,8 @@ def test_a_session_through_its_day(here):
 
     here.go(at("09:30"))
     text = here.page(id=number)[2]
-    assert "PAPER Thu 22 Jan 2026: −₹" in text and "What is still sold counts at its last price." in text
+    assert "PAPER Thu 22 Jan 2026: −₹" in text
+    assert "What is still sold counts as if it were bought back now, charges included." in text
     kept = here.sessions.day(number, DAY).day
     before = f"−₹{abs(kept.net + kept.charges) / 100:.2f} before ₹{kept.charges / 100:.2f} of charges"
     assert before in text  # not the premium that came in
@@ -77,6 +78,7 @@ def test_a_session_through_its_day(here):
     assert "on the checked prices, makes the same trades. That shows that no price changed" in text
     assert "as the backtest" in text
     assert "after charges on 1 finished day." in text and "done for the day" in here.page()[2]
+    assert 'href="/results"' in here.page()[1]
     here.go(at("08:00", NEXT))
     assert "Fri 23 Jan 2026 No order is placed. It sells at 09:20. Nothing has happened yet." in here.page(id=number)[2]
     assert "Bought back the put exit time" in here.page(id=number, date=DAY)[2]
@@ -184,8 +186,8 @@ def test_before_the_entry_it_says_what_is_missing(here):
 
 
 def test_it_warns_before_the_calendar_of_events_ends():
-    assert paper_page._calendar_ends(date(2026, 12, 31)) == ""
-    assert "ends on Sun 31 Jan 2027" in paper_page._calendar_ends(date(2027, 1, 1))
+    assert paper_page._calendar_ends(date(2027, 2, 28)) == ""
+    assert "ends on Wed 31 Mar 2027" in paper_page._calendar_ends(date(2027, 3, 1))
 
 
 def test_what_does_not_count_is_not_in_the_sum(here):

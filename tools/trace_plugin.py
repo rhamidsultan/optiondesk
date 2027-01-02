@@ -14,6 +14,7 @@ def junit_key(nodeid: str, name: str) -> str:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "req(*ids): requirement IDs this test proves")
+    config.addinivalue_line("markers", "real_fills: with the measured slippage of settings.toml, not a round one")
     config.addinivalue_line("markers", "tc(*ids): test case IDs this test automates")
     config._trace = {}
 
