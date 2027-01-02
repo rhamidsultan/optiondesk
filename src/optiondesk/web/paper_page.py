@@ -20,7 +20,7 @@ from optiondesk.paper.sessions import PaperDay, Refused, Seen, Session, Sessions
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, check_for_trading, load
-from optiondesk.web import parted, spec_view
+from optiondesk.web import parted, ready, spec_view
 from optiondesk.web.backtest_page import LEGS, trades_table
 from optiondesk.web.parts import card, hero, rail
 from optiondesk.web.rules_page import day_text, number, rupees
@@ -182,7 +182,8 @@ def total(every: list[Session], days: dict[int, PaperDay | None], today: date, l
             f"<p>{len(counted)} paper session{'s' if len(counted) != 1 else ''} together, after charges{out}.</p>")
 
 
-def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, from_run: str, mark: str) -> str:
+def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, from_run: str, mark: str,
+          key: ready.Key) -> str:
     seen, every = sessions.feed(), sessions.all()
     today = _today_of(seen, clock)
     days = {s.id: sessions.day(s.id, today) for s in every}
@@ -190,7 +191,8 @@ def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, fro
     situation, line = _situation(seen, clock, holds)
     out = (f"{HEAD}<p>The strategy on the prices of the day, minute by minute. <strong>No order is placed.</strong></p>"
            f'<div id="now" data-seen="{html.escape(mark)}" data-news="{news(list(days.values()), situation)}">'
-           f"{line}{_calendar_ends(today)}{total(every, days, today)}")
+           f"{line}{_calendar_ends(today)}{total(every, days, today)}"
+           f"{ready.body(store, every, seen, key, clock())}")
     if any(s.started_at.date() < today or (d := days[s.id]) and d.over for s in every):
         out += '<p><a href="/results">Results of all days, side by side ›</a></p>'
     for title, which in (("Running", "running"), ("Stopped", "stopped")):
@@ -415,12 +417,14 @@ def _moment(at: datetime) -> str:
     return f"{day_text(at.date())}, {at:%H:%M} IST"
 
 
-def body(store: Store | None, runs: Runs, sessions: Sessions, clock: Clock, query: dict[str, str]) -> tuple[int, str]:
+def body(store: Store | None, runs: Runs, sessions: Sessions, clock: Clock, query: dict[str, str],
+         key: ready.Key = None) -> tuple[int, str]:
     """(status code, the page's content) for `/paper`, `/paper?id=<n>[&date=<day>]` and `/paper?run=<n>`."""
     mark = state(sessions, clock)["seen"]  # before anything is read: what comes later makes another one
     if "id" not in query:
         run = runs.get(int(query["run"])) if is_number(query.get("run", "")) else None
-        return 200, _list(store, sessions, clock, run.spec if run else Spec(), str(run.id) if run else "", mark)
+        return 200, _list(store, sessions, clock, run.spec if run else Spec(), str(run.id) if run else "", mark,
+                          key)
     session = sessions.get(int(query["id"])) if is_number(query["id"]) else None
     if not session:
         return 404, f'{ONE}<p class="status closed"><strong>There is no such session.</strong></p>'

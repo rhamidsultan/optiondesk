@@ -27,6 +27,7 @@ LATER = timedelta(seconds=20)  # the recorder writes every 15 seconds, one file 
 AT_LAST = timedelta(seconds=90)  # a minute nothing came after is sent as it is
 AHEAD = timedelta(minutes=2)  # how far beyond the wanted minute a file is read
 PAUSE, BUSY = 3, 60  # seconds
+BEAT = timedelta(seconds=55)  # at least this often staging hears from this program
 
 
 def say(text):
@@ -99,11 +100,14 @@ class Server:
 def step(server, folder, state, now):
     """One look; how many seconds to wait until the next one."""
     today = f"{now:%Y-%m-%d}"
+    if now - state.get("heard", now - BEAT) >= BEAT:
+        server.ask()  # whatever there is to send: staging sees that this program is there (#224)
+        state["heard"] = now
     if not (folder / today).is_dir():
         return BUSY  # no market today, or not open yet
     if state.get("day") != today:
         state.clear()
-        state.update(day=today, recording=Recording(folder / today), wanted=server.ask())
+        state.update(day=today, heard=now, recording=Recording(folder / today), wanted=server.ask())
     wanted, recording = state["wanted"], state["recording"]
     if not wanted:
         return BUSY

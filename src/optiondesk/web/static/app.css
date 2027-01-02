@@ -84,7 +84,7 @@ li { margin-bottom: 8px; overflow-wrap: anywhere; }
 .title a { font-weight: 600; font-size: 15px; text-decoration: none; }
 .status, .warn { padding: 12px 14px; border-radius: 12px; margin: 0 0 14px; background: var(--well); }
 .warn { background: var(--bad-tint); box-shadow: inset 0 0 0 1.5px var(--bad); }
-.warn code { display: block; margin-top: 4px; }
+.warn code, .card li code { display: block; margin-top: 4px; }
 .unknown { font-weight: 600; font-style: italic; }
 .tag, .chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.5;
   background: var(--tint); color: var(--ink); vertical-align: middle; white-space: nowrap; }

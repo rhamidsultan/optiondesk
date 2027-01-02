@@ -2,6 +2,13 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Ready for the next trading day (2 Jan 2027)
+- #224 (part of P-18, #105; no alerts yet): before the entry time, after the close and on days without trading, Paper trading says what
+  is still missing for the next trading day and the exact command: closing prices, live prices, a session; also an event day on which
+  sessions sell nothing (`web/ready.py`). `deploy/forward/forward_prices.py` now speaks to staging every minute, also at night,
+  so the connection shows before the market opens: **run `deploy/forward-prices.command` once more if it was set up before rc.6.**
+- #223: the list of event days goes on to 31 March 2027; 1 February (Budget) is the expected day, to be confirmed.
+
 ## Where a paper day and its backtest part (2 Jan 2027)
 - #220 (part of P-09, #96; 1-minute only): a paper day whose backtest made other trades shows the first difference in a sentence and
   every sale and purchase of both side by side. It is worked out again from the stored prices when the page is opened, and says so
