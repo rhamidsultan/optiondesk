@@ -20,7 +20,7 @@ from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import Spec
 from optiondesk.web import spec_view
-from optiondesk.web.parts import card, hero
+from optiondesk.web.parts import FILLED, card, hero
 from optiondesk.web.prices_page import NAMES, NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import Mark, charts, points, signed, table
@@ -137,8 +137,7 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
     _, found = differences(store, spec, settings.fills(), [day])
     out.append("A second calculation makes the same trades." if not found else
                "<strong>A second calculation makes other trades. Do not trust this result.</strong>")
-    out.append("Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost "
-               "more, above all in dear options and fast minutes.")
+    out.append(FILLED)
     if any(t.reason == STOPPED and t.high and t.level and t.high > t.traded for t in day.trades):
         out.append("A stop inside a minute is bought at its own level, however far the price ran in that minute.")
     out.append("The backtest has not been compared with real days yet. Do not decide with it alone.")

@@ -14,7 +14,7 @@ from optiondesk.paper.sessions import RUNNING, PaperDay, Session, Sessions
 from optiondesk.prices.store import INDIA
 from optiondesk.web import spec_view
 from optiondesk.web.paper_page import is_number
-from optiondesk.web.parts import blocks, card, whole
+from optiondesk.web.parts import FILLED, blocks, card, whole
 from optiondesk.web.rules_page import day_text
 from optiondesk.web.runs_page import counted
 
@@ -174,7 +174,7 @@ def _sure(lines: list[Line], days: int) -> str:
         notes.append("They trade different numbers of lots: the falls and results cannot be compared directly.")
     notes += ["A small fall can also mean that the bad day has not come yet: compare it with the deepest fall of a "
               "long backtest of the same settings.",
-              "Paper fills are at traded prices, a fixed amount worse. Real orders can be filled worse or not at all."]
+              f"{FILLED} Real orders can be filled worse or not at all."]
     return card("<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>", "How sure is this")
 
 

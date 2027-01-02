@@ -12,7 +12,7 @@ from tests.price_files import report
 
 DAY, EXPIRY = date(2026, 1, 22), date(2026, 1, 27)
 STRIKES = (23_450, 23_500, 23_550)
-FILLS = replace(settings.fills(), most_unseen_minutes=375)  # these days are full of holes, and are used all the same
+FILLS = replace(settings.load_fills(), most_unseen_minutes=375)  # these days are full of holes and used all the same
 
 
 def bars(draw: random.Random, start: float, wild: float, holes: float, most: float) -> list[tuple[str, str]]:

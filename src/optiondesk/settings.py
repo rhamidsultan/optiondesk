@@ -71,11 +71,13 @@ class Fills:
     most_unseen_minutes: int
 
     def __post_init__(self) -> None:
+        if not isinstance(self.market_slippage, tuple | Decimal):
+            raise SettingsError("fills.market_slippage must be [premium up to, rupees] pairs, or one number like 0.25")
         rows = self._rows()
         if not rows or any(len(row) != 2 for row in rows) or not all(
                 isinstance(n, int | Decimal) and Decimal(n).is_finite() and n >= 0 for row in rows for n in row
-                ) or any(b[0] <= a[0] for a, b in pairwise(rows)):
-            raise SettingsError("fills.market_slippage must be [premium up to, rupees] pairs, the premiums rising")
+                ) or any(b[0] <= a[0] or b[1] < a[1] for a, b in pairwise(rows)):
+            raise SettingsError("fills.market_slippage must be [premium up to, rupees] pairs, both rising")
         for f in fields(self):
             value = getattr(self, f.name)
             if f.name == "market_slippage":

@@ -23,7 +23,7 @@ from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, check_for_trading, load
 from optiondesk.web import parted, ready, spec_view
 from optiondesk.web.backtest_page import LEGS, trades_table
-from optiondesk.web.parts import card, hero, rail
+from optiondesk.web.parts import FILLED, card, hero, rail
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import signed
 
@@ -406,9 +406,7 @@ def _one(store: Store | None, sessions: Sessions, session: Session, clock: Clock
 
 def _sure() -> str:
     lines = ("What happens in a minute is shown when the minute is over.",
-             "Orders fill at traded prices, a fixed amount worse, as in the backtest. Real bids and asks are not used "
-             "yet; "
-             "they cost more.",
+             FILLED,
              "The day's loss limit is looked at when a minute is over. In a jump the loss can be larger.")
     return card("<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>", "How sure is this")
 

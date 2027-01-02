@@ -5,7 +5,7 @@ Update in every PR that changes what runs, what is covered, or work in progress.
 ## One profit and loss rule (2 Jan 2027)
 - #232, first part of module 4: backtest, paper and the second calculation count what is still sold at the price to buy it back, with the
   charges of doing so, also for the day's loss and profit limit. An order that is not a stop fills half the measured distance between
-  bid and ask away from the traded price, by premium (1,652 quotes of Hamid's recordings, 27 Oct 2026 to 1 Jan 2027). **Backtests made
+  bid and ask away from the traded price, by premium (25,104 quotes of Hamid's recordings, 27 Oct 2026 to 1 Jan 2027; `tools/measure_spread.py`). **Backtests made
   before this give slightly other figures.** Not on staging before the first paper week is over.
 
 ## Backup (2 Jan 2027)

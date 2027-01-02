@@ -37,10 +37,12 @@ exit_time = 15:15:00
 # of Oct 2026 were 0.18 worse than their trigger on average, the worst 1.70. To be measured again from paper (P-11, #98).
 stop_slippage = 0.50
 # Every other sale and purchase is worse than the traded price by half the distance between bid and ask: [premium up to, rupees],
-# the last one also for all above. Measured on the owner's 1-second recordings of 27 Oct 2026 to 1 Jan 2027: 46 days, 1,652
-# quotes at the money, the nearest expiry and the next (#232); averages, rounded up to the price step. Above 400 nothing was
-# measured. Earlier years are assumed to have been alike.
-market_slippage = [[50, 0.05], [100, 0.10], [150, 0.15], [200, 0.25], [300, 0.40], [400, 0.60]]
+# the last one also for all above. Measured with tools/measure_spread.py on the owner's 1-second recordings of 27 Oct 2026 to
+# 1 Jan 2027 (#232): 46 days, 25,104 quotes of options that a straddle would hold, also far from the money. Averages, rounded up
+# to the price step: 0.03 to 20, 0.05 to 50, 0.09 to 100, 0.15 to 150, 0.22 to 200, 0.33 to 300, 0.50 to 400, 0.75 above; one in
+# ten costs about a third more. The same at moments when a stopped leg would be sold again (49 of them), and at 09:20, 09:50 and
+# 15:15. Earlier years are assumed to have been alike.
+market_slippage = [[50, 0.05], [100, 0.10], [150, 0.20], [200, 0.25], [300, 0.40], [400, 0.60], [10000, 0.80]]
 # A stop is a stop-limit order: inside a minute it pays at most this much above its trigger. When the price jumps over it,
 # it pays the price it jumped to.
 stop_limit_pct = 3.0

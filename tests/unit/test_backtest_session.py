@@ -143,7 +143,7 @@ def test_an_ordinary_order_costs_half_the_measured_distance():
     fills = settings.fills()
     assert [str(fills.market(D(p))) for p in ("0.05", "50", "50.05", "100", "100.05", "150.05", "200.05", "300.05",
                                               "400.05", "9000")] == [
-        "0.05", "0.05", "0.10", "0.10", "0.15", "0.25", "0.40", "0.60", "0.60", "0.60"]
+        "0.05", "0.05", "0.10", "0.10", "0.20", "0.25", "0.40", "0.60", "0.80", "0.80"]
     s = Session(Spec(), fills, D("0.05"), 10, lambda side, price: 100)
     run(s, {"15:15": "40 40 40 40"}, {"15:15": "220 220 220 220", "15:14": "100 100 100 100"})
     assert told(s) == ["09:20 sell CE 99.90 entry", "09:20 sell PE 99.90 entry", "15:15 buy CE 40.05 square-off",
@@ -151,7 +151,8 @@ def test_an_ordinary_order_costs_half_the_measured_distance():
 
 
 @tc("TC-I232-01-1")
-@pytest.mark.parametrize("table", ["[]", "[[50, 0.05], [50, 0.10]]", "[[50, -0.05]]", "[[50]]", '[["a", 0.1]]',
+@pytest.mark.parametrize("table", ["[]", "[[50, 0.05], [50, 0.10]]", "1", "[[50, 0.10], [100, 0.05]]",
+                                   "[[50, -0.05]]", "[[50]]", '[["a", 0.1]]',
                                    "[50, 0.05]"])
 def test_a_table_that_cannot_be_is_refused(tmp_path, table):
     (tmp_path / "s.toml").write_text(re.sub(r"market_slippage = .*", f"market_slippage = {table}",

@@ -30,7 +30,7 @@ from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, load
 from optiondesk.web import spec_view
-from optiondesk.web.parts import card, hero, tiles
+from optiondesk.web.parts import FILLED, card, hero, tiles
 from optiondesk.web.prices_page import NO_PRICES
 from optiondesk.web.rules_page import day_text, number, rupees
 from optiondesk.web.straddle_page import WIDTH, Panel, signed
@@ -307,7 +307,7 @@ def _doubts(run: Run, f: Figures, store: Store | None) -> str:
     out = [second,
            f"On {number(f.guesses)} of {number(f.traded)} days the order of prices inside a minute decided something. "
            "That order is a guess, taken so that it does not flatter the result.",
-           "Orders fill at traded prices, a fixed amount worse. Real bids and asks are not used yet; they cost more.",
+           FILLED,
            "The backtest has not been compared with real days yet. Do not decide with it alone."]
     if f.narrow:
         out.append(f"{counted(f.narrow, 'day is', 'days are')} priced from TrueData alone. Its highs reach less far, "

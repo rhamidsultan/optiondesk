@@ -15,6 +15,10 @@ def hero(words: str, amount: str = "", more: str = "") -> str:
             f"{amount}{more}</h2>")
 
 
+FILLED = ("Orders fill at traded prices, worse by half the usual distance between bid and ask, as measured from "
+          "October 2026 to January 2027. Fast minutes, and earlier years, may have cost more.")
+
+
 def card(content: str, title: str = "", link: str = "") -> str:
     """`title` may hold markup of ours, never the owner's words unescaped."""
     head = f'<div class="title"><h2>{title}</h2>{link}</div>' if title else ""
