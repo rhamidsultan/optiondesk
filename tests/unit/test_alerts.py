@@ -154,6 +154,17 @@ def test_prices_that_stop_are_told_once_and_when_they_are_back(work):
 
 
 @tc("TC-I229-01-3")
+def test_good_minutes_before_paper_trading_went_away_do_not_count(work):
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("11:00"))
+    run(work, at("11:04"), until=at("11:00"))  # the prices stop
+    run(work, at("11:05"), until=at("11:04"))  # good for a moment
+    run(work, at("11:09"), seen=at("11:05"), until=at("11:04"))  # paper trading is away
+    got = run(work, at("11:10"))
+    assert not [t for t in got if "Over: The prices" in t]
+
+
+@tc("TC-I229-01-3")
 def test_a_warning_that_comes_after_its_trouble_says_so(work):
     start(work.sessions, at("09:05"), "Usual")
     run(work, at("11:00"))

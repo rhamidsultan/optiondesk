@@ -66,8 +66,11 @@ def _day(session: Session, kept: PaperDay, now: datetime) -> list[Event]:
     if not kept.over or day.state not in (TRADED, LEFT):
         return []
     key, title = f"day:{session.id}:{day.date}", f"{session.name}, {day_text(day.date, year=False)}"
-    hours = trading_calendar.current().session(EXCHANGE, SEGMENT, day.date)
-    at = min(now, datetime.combine(day.date, hours.close, INDIA))  # a result that comes days later is no news
+    try:  # a result that comes days later is no news
+        at = min(now, datetime.combine(day.date, trading_calendar.current().session(EXCHANGE, SEGMENT, day.date).close,
+                                       INDIA))
+    except RuleMissing:
+        at = now
     if day.state == LEFT:
         return [Event(key, "day", INFO, title, f"Sold nothing: {day.reason}.", at)]
     ended = {DAY_STOP: " It reached its loss limit.", DAY_TARGET: " It reached its profit target."}.get(

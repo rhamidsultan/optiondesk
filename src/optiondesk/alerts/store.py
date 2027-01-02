@@ -122,13 +122,13 @@ class Alerts:
             cur.execute("SELECT id, key, title, sent_at, good_since FROM alerts WHERE key LIKE 'open:%%' FOR UPDATE")
             still = {f"open:{e.key}": e for e in now_on or ()}
             for r in cur.fetchall():
-                if still.pop(r["key"], None):
+                if still.pop(r["key"], None) or hidden:
                     cur.execute("UPDATE alerts SET good_since = NULL WHERE id = %s", (r["id"],))
                 elif now_on is None:
                     self._close(cur, r)
-                elif not hidden and not r["good_since"]:
+                elif not r["good_since"]:
                     cur.execute("UPDATE alerts SET good_since = %s WHERE id = %s", (now, r["id"]))
-                elif not hidden and now - r["good_since"] >= STEADY:
+                elif now - r["good_since"] >= STEADY:
                     self._close(cur, r)
                     if r["sent_at"]:
                         cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
