@@ -63,3 +63,10 @@ def test_a_day_outside_the_table_is_not_a_quiet_day():
     for day in (events.current().first - timedelta(days=1), events.current().last + timedelta(days=1)):
         with pytest.raises(events.NotCovered, match="the event calendar goes from"):
             events.on(day)
+
+
+@tc("TC-I223-01-1", "TC-I223-01-2")
+def test_february_2027():
+    assert [e.title for e in events.on(date(2027, 2, 5))] == ["RBI policy decision"]
+    assert "expected day; not announced yet" in events.on(date(2027, 2, 1))[0].title
+    assert events.on(date(2027, 2, 3)) == [] and events.current().last == date(2027, 3, 31)

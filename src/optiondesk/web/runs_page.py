@@ -49,18 +49,23 @@ def span(run: Run) -> str:
 
 # --- the list, and asking for a run
 
+def days_form(stored: list[date], first: date, last: date) -> str:
+    """The two days of a backtest, and the spans of one tap."""
+    limits = f'min="{stored[0]}" max="{stored[-1]}" required'
+    spans = "".join(f'<button type="button" data-from="{day}" data-to="{stored[-1]}">{text}</button>'
+                    for text, day in _starts(stored[-1], stored[0]))
+    return (f'<div class="spans wide-cell" role="group" aria-label="How far back">{spans}</div>'
+            '<div><label for="from">From</label>'
+            f'<input id="from" type="date" {limits} value="{first}"></div><div><label for="to">To</label>'
+            f'<input id="to" type="date" {limits} value="{last}"></div>')
+
+
 def _form(stored: list[date], like: Run | None) -> str:
     spec = like.spec if like else Spec()
     first, last = (like.first, like.last) if like else (stored[0], stored[-1])
     note = f'<p>As in <a href="/runs?id={like.id}">that backtest</a>.</p>' if like else ""
-    limits = f'min="{stored[0]}" max="{stored[-1]}" required'
-    spans = "".join(f'<button type="button" data-from="{day}" data-to="{stored[-1]}">{text}</button>'
-                    for text, day in _starts(stored[-1], stored[0]))
     return (f'<section class="card"><h2 id="new">New backtest</h2>{note}<form id="ask" class="pick two" novalidate>'
-            f'<div class="spans wide-cell" role="group" aria-label="How far back">{spans}</div>'
-            '<div><label for="from">From</label>'
-            f'<input id="from" type="date" {limits} value="{first}"></div><div><label for="to">To</label>'
-            f'<input id="to" type="date" {limits} value="{last}"></div>'
+            f'{days_form(stored, first, last)}'
             f'<details class="wide-cell"><summary>Settings</summary>{spec_view.form(spec)}</details>'
             '<button type="submit">Start backtest</button></form><p id="message" role="alert"></p></section>')
 
@@ -87,6 +92,24 @@ def _line(run: Run) -> str:
             f"<strong>{result}</strong></a>")
 
 
+def _series_line(tried: list[Run]) -> str:
+    one = tried[0]
+    values = ", ".join(spec_view.with_unit(one.varied, getattr(r.spec, one.varied)) for r in tried)
+    ended, done = sum(r.state not in (WAITING, RUNNING) for r in tried), sum(r.state == DONE for r in tried)
+    if ended < len(tried):
+        state = f"{ended} of {len(tried)} done"
+    elif done == len(tried) == 1:  # the others were deleted one by one
+        state = "done"
+    elif done < 2:
+        state = STATES[FAILED if any(r.state == FAILED for r in tried) else STOPPED]
+    else:
+        state = "compared" if done == len(tried) else f"{done} of {len(tried)} compared"
+    return (f'<a href="/compare?id={one.series}"><span>{span(one)}'
+            f"<small>{spec_view.label(one.varied)}: {values}</small>"
+            f"<small>Asked {_moment(one.asked_at)}</small></span>"
+            f"<strong>{state}</strong></a>")
+
+
 def net(run: Run) -> str:
     """The result of a finished backtest, for a list."""
     return signed(run.net) + ('<small class="down">do not trust</small>' if run.second[1] else "")
@@ -101,11 +124,18 @@ def _list(store: Store | None, runs: Runs, like: Run | None) -> str:
     stored = stored_days(store, INDEX) if store else []
     if not stored:
         return LIST + NO_PRICES
-    every = runs.all()
-    lines = "".join(map(_line, every))
+    every, told = runs.all(), set[int]()
+    lines = ""
+    for run in every:
+        if not run.series:
+            lines += _line(run)
+        elif run.series not in told:  # those that were asked for together stand as one
+            told.add(run.series)
+            lines += _series_line(runs.series(run.series))
     done = card(f'<nav class="menu runs" aria-label="Backtests">{lines}</nav>', "Asked for") if every else ""
     return (f'{LIST}<p>What the straddle would have made over many days. No order is placed. One day in detail: '
-            f'<a href="/backtest">Backtest of a day</a></p>{_form(stored, like)}{done}')
+            f'<a href="/backtest">Backtest of a day</a></p>'
+            f'<p><a href="/compare">Compare several values of a setting</a></p>{_form(stored, like)}{done}')
 
 
 # --- one run
@@ -305,6 +335,9 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
             + "".join(f"<li>{c}</li>" for c in changed) + "</ul></details>")
     head = (hero(span(run), signed(run.net) if run.state == DONE else "")
             + f"<p><strong>No order was placed.</strong> This is what the strategy would have done.</p>{what}")
+    if run.series:
+        head += '<p>One of several values that were tried. '
+        head += f'<a href="/compare?id={run.series}">See them side by side</a></p>'
     out = f"{ONE}{head}{_disputed(run)}{_progress(run, runs.ahead(run.id))}"
     if run.state == DONE and store and outdated(run, store):
         out += f'<p class="status">{CHANGED} A new backtest may come out differently.</p>'
@@ -320,6 +353,7 @@ def _one(runs: Runs, run: Run, store: Store | None) -> str:
                 "<p>These settings are for research only: they have no day loss limit, which paper and live need.</p>")
     if run.state not in (WAITING, RUNNING):
         out += f'<p><a href="/runs?like={run.id}#new">Another backtest from these settings</a></p>'
+        out += f'<p><a href="/compare?like={run.id}#new">Try other values of a setting, side by side</a></p>'
         out += '<button id="delete" type="button" class="danger">Delete this backtest</button>'
     out += f'<p id="message" role="alert" data-run="{run.id}"></p>'
     if run.ended_at and run.started_at:
@@ -348,6 +382,12 @@ def find(runs: Runs, asked: str) -> Run | None:
 
 def ask(store: Store | None, runs: Runs, data: dict[str, Any], version: str, commit: str) -> int:
     """Raises CannotRun with what to say."""
+    first, last = span_of(store, data)
+    spec = spec_of(data.get("settings", {}))
+    return runs.ask(spec, first, last, prices=prices_for(store, spec, first, last), version=version, commit=commit)
+
+
+def span_of(store: Store | None, data: dict[str, Any]) -> tuple[date, date]:
     stored = stored_days(store, INDEX) if store else []
     if not store or not stored:
         raise CannotRun("There are no prices here yet.")
@@ -355,21 +395,31 @@ def ask(store: Store | None, runs: Runs, data: dict[str, Any], version: str, com
         first, last = parse_date(data["from"]), parse_date(data["to"])
     except ValueError as e:
         raise CannotRun("Choose both days first.") from e
+    if first > last:
+        raise CannotRun("The first day must not be after the last day.")
     if first < stored[0] or last > stored[-1]:
         raise CannotRun(f"The stored prices go from {day_text(stored[0])} to {day_text(stored[-1])}.")
-    chosen = data.get("settings", {})
+    return first, last
+
+
+def spec_of(chosen: Any) -> Spec:
     if not isinstance(chosen, dict) or set(chosen) & {*spec_view.FIXED, "strategy"}:
         raise CannotRun("These are not settings.")
     try:
-        spec = load(json.dumps({"strategy": STRATEGY} | chosen))
+        return load(json.dumps({"strategy": STRATEGY} | chosen))
     except SpecError as e:
         raise CannotRun(spec_view.in_words(str(e))) from e
+
+
+def prices_for(store: Store | None, spec: Spec, first: date, last: date) -> str:
+    """Names the prices a run of these days is made with; refused if the market was closed on all of them."""
+    assert store
     try:
         if not Backtest(store, spec).trading_days(first, last):
             raise CannotRun("The market was closed on all of these days.")
     except RuleMissing as e:
         raise CannotRun("The market's calendar does not reach these days yet.") from e
-    return runs.ask(spec, first, last, prices=price_version(store), version=version, commit=commit)
+    return price_version(store)
 
 
 def state(runs: Runs, asked: str) -> dict[str, Any] | None:

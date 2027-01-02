@@ -46,7 +46,8 @@ AFTERWARDS = "worked out afterwards, on {:%d %b}: at the time there were no pric
 CAME_LATE = ("a price it needed came late: only at {:%H:%M} could it be worked out that it sold at {:%H:%M}, which no "
              "real order could have done")
 UNSEEN = "for {} minutes an option it had sold had no price, so its stop could not be seen"
-# What `compared` says of a day that is over; "other" with the paise the backtest made, "left" with its reason.
+# What `compared` says of a day that is over; "near" and "other" with the paise the backtest made, "left" with its
+# reason.
 SAME, NEAR, BY_HAND, STARTED_LATE, OTHER, LEFT_ALONE = "same", "near", "by hand", "started late", "other", "left"
 Tried = dict[tuple[int, date], datetime]
 
@@ -170,26 +171,43 @@ def compare(sessions: Sessions, store: Store) -> int:
     return done
 
 
+def started_late(session: Session, day: date) -> bool:
+    """Whether it was started after that day's entry time: then the day is not one of its rules."""
+    return session.started_at.date() == day and session.started_at.time() > session.spec.entry_time
+
+
 def compared(sessions: Sessions, store: Store, session: Session, kept: PaperDay) -> str:
     """One of the words above."""
     paper = kept.day
     if any(order.at < kept.until for order in sessions.orders(session.id, paper.date)):
         return BY_HAND
-    if session.started_at.date() == paper.date and session.started_at.time() > session.spec.entry_time:
+    if started_late(session, paper.date):
         return STARTED_LATE
     again = Backtest(store, session.spec).day(paper.date)
     if again.trades == paper.trades:
         return SAME
     if again.state == LEFT:
         return f"{LEFT_ALONE} {again.reason}"
-    return NEAR if _near(paper.trades, again.trades) else f"{OTHER} {again.net}"
+    return f"{NEAR if _near(paper.trades, again.trades) else OTHER} {again.net}"
+
+
+def backtest_net(kept: PaperDay) -> int | None:
+    """What the backtest made on that day, in paise; None when it was not compared."""
+    word, _, more = kept.compared.partition(" ")
+    if word == SAME:
+        return kept.day.net
+    return int(more) if word in (NEAR, OTHER) and more else None
+
+
+def near(a: Trade, b: Trade) -> bool:
+    """The same trade but for a price that was stored a little differently."""
+    chosen = settings.trading()
+    return ((a.right, a.side, a.reason) == (b.right, b.side, b.reason) and abs(a.price - b.price) <= chosen.paper_rupees
+            and abs(a.at - b.at).total_seconds() <= chosen.paper_minutes * 60)
 
 
 def _near(paper: Sequence[Trade], again: Sequence[Trade]) -> bool:
-    chosen = settings.trading()
-    return len(paper) == len(again) and all(
-        (a.right, a.side, a.reason) == (b.right, b.side, b.reason) and abs(a.price - b.price) <= chosen.paper_rupees
-        and abs(a.at - b.at).total_seconds() <= chosen.paper_minutes * 60 for a, b in zip(paper, again, strict=True))
+    return len(paper) == len(again) and all(near(a, b) for a, b in zip(paper, again, strict=True))
 
 
 # --- the process

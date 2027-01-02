@@ -9,6 +9,7 @@ restart on either side it goes on where it was.
     forward_prices.py <config file>      {"url": "https://...", "key": "...", "folder": "/opt/algolab/data/sec1"}
 """
 import gzip
+import http.client
 import json
 import os
 import re
@@ -27,6 +28,7 @@ LATER = timedelta(seconds=20)  # the recorder writes every 15 seconds, one file 
 AT_LAST = timedelta(seconds=90)  # a minute nothing came after is sent as it is
 AHEAD = timedelta(minutes=2)  # how far beyond the wanted minute a file is read
 PAUSE, BUSY = 3, 60  # seconds
+BEAT = timedelta(seconds=55)  # at least this often staging hears from this program
 
 
 def say(text):
@@ -99,11 +101,14 @@ class Server:
 def step(server, folder, state, now):
     """One look; how many seconds to wait until the next one."""
     today = f"{now:%Y-%m-%d}"
+    if now - state.get("heard", now - BEAT) >= BEAT:
+        server.ask()  # whatever there is to send: staging sees that this program is there (#224)
+        state["heard"] = now
     if not (folder / today).is_dir():
         return BUSY  # no market today, or not open yet
     if state.get("day") != today:
         state.clear()
-        state.update(day=today, recording=Recording(folder / today), wanted=server.ask())
+        state.update(day=today, heard=now, recording=Recording(folder / today), wanted=server.ask())
     wanted, recording = state["wanted"], state["recording"]
     if not wanted:
         return BUSY
@@ -130,7 +135,7 @@ def main(argv):
         try:
             pause = step(server, folder, state, datetime.now(INDIA))
             failed = 0
-        except (OSError, ValueError, KeyError) as e:  # HTTP and network errors are OSErrors
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:  # most are OSErrors
             why = f"{e.code} {e.read(200).decode('utf-8', 'replace')}" if isinstance(e, urllib.error.HTTPError) else e
             failed += 1
             pause = min(5 * 2 ** min(failed, 4), BUSY)

@@ -13,6 +13,13 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2027-01-02 — Event days go on to 31 March 2027: the RBI decides on 5 February, and 1 February counts as Budget day although the
+  day is not announced yet; when it is, the line is corrected (Claude; #223). The RBI's dates from April come in late March.
+- 2027-01-02 — Paper sessions are compared only over days that all of them finished and that count; a day closed by hand stays
+  in, because leaving it out could hide a bad day. Below 20 days the page says it is too early to choose (Claude, after Hamid's
+  "Proceed with next"; he can change it; #217).
+- 2027-01-02 — Comparing values of a setting comes next, sorted out by the deepest fall rather than the result: a smaller
+  drawdown comes before profit (Hamid, 1 Jan 2027). Built on his "next" and his word of 29 Dec to go on (#215).
 - 2026-12-30 — The app gets the look and the ways of the trading apps people know: tabs, a start page with everything at a
   glance, cards, green and red results (Hamid: "something like Zerodha or famous apps"; to be built without asking him first).
   Its own look, not a copy: own colours, IBM Plex Sans kept on the server, no brand of anybody (Claude; #213).
