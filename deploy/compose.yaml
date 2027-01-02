@@ -4,10 +4,31 @@
 #   OD_ENV          test or staging. Never live: live comes only from /etc/optiondesk/env on the live server.
 #                   (A process OD_ENV=live with no root-owned env file stops the app: S0-04.)
 #   OD_DB_PASSWORD  generated per run by CI
-#   OD_PRICES       folder in the container with stored prices (optional; the server overlay sets it)
 #   OD_REPLAY       paper trading on a stored day, for trying it out: "2026-12-29 09:10 x60" (never on live)
 #   OD_PORT         host port on 127.0.0.1 (default 8000)
 name: optiondesk
+
+x-part: &part  # one image; each part of the product is a container of its own (#227)
+  image: ${OD_IMAGE:?set OD_IMAGE}
+  environment:
+    OD_ENV: ${OD_ENV:?set OD_ENV}
+    OD_SESSION_HOURS: ${OD_SESSION_HOURS:-12}
+    OD_PRICES: /prices
+    OD_REPLAY: ${OD_REPLAY:-}
+    OD_DATABASE_URL: postgresql://optiondesk:${OD_DB_PASSWORD}@db:5432/optiondesk
+  init: true  # passes the order to stop on
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - prices:/prices  # a server mounts its own folder here, read-only
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
 
 services:
   db:
@@ -29,27 +50,31 @@ services:
       timeout: 3s
       retries: 30
 
-  app:
-    image: ${OD_IMAGE:?set OD_IMAGE}
-    environment:
-      OD_ENV: ${OD_ENV:?set OD_ENV}
-      OD_SESSION_HOURS: ${OD_SESSION_HOURS:-12}
-      OD_PRICES: ${OD_PRICES:-}  # a folder of stored prices; CI's test environment makes its own in /tmp
-      OD_REPLAY: ${OD_REPLAY:-}
-      OD_DATABASE_URL: postgresql://optiondesk:${OD_DB_PASSWORD}@db:5432/optiondesk
-    depends_on:
-      db:
-        condition: service_healthy
+  app:  # the web pages; starts nothing else
+    <<: *part
     networks: [backend, front]
     ports:
       - "127.0.0.1:${OD_PORT:-8000}:8000"
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
+
+  backtest:  # works through the backtests that wait, after everything else
+    <<: *part
+    command: [python, -m, optiondesk.backtest.worker]
+    networks: [backend]
+    healthcheck: {disable: true}
+    cpu_shares: 256  # of 1024
+
+  paper:  # works the paper sessions out, minute by minute
+    <<: *part
+    command: [python, -m, optiondesk.paper.runner]
+    networks: [backend]
+    healthcheck: {disable: true}
+    cpu_shares: 2048
+
+  alerts:  # tells the owner; the only part that reaches Telegram
+    <<: *part
+    command: [python, -m, optiondesk.alerts.worker]
+    networks: [backend, front]
+    healthcheck: {disable: true}
 
 networks:
   backend:
@@ -58,3 +83,4 @@ networks:
 
 volumes:
   dbdata:
+  prices:
