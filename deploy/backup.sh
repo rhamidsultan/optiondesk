@@ -165,8 +165,8 @@ restore() {  # the real thing. What was there stays, under another name.
   note  # what is known about the backups is not in one; it goes along
   docker exec "$DB" sh -c "pg_dump -U optiondesk -d optiondesk --no-owner -t public.$OWN -f /tmp/od.known &&
     psql -v ON_ERROR_STOP=1 -q -U optiondesk -d coming_back -f /tmp/od.known" >/dev/null
-  echo "backup: restored: $(said)"
   swap coming_back
+  echo "backup: restored: $(said)"
 }
 undo() {
   local last

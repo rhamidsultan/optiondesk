@@ -98,12 +98,15 @@ It then makes the first backup, fetches it, and restores it into a trial databas
 **A new version is bad.** First go back to the version before; your data stays: in `~/optiondesk` on the server, without checking out another
 tag, `sudo deploy/deploy.sh <version before>`. Only if the data itself is damaged, go back to a backup, on the Mac:
 `bash ~/Trading/optiondesk/deploy/get-backup.command restore ~/Trading/optiondesk-backups/<file>`. Without a file it names the newest ones.
-What was there is set aside: `sudo deploy/backup.sh undo` on the server brings it back, `sudo deploy/backup.sh drop-old` deletes it for good.
+What was there is set aside: `sudo deploy/backup.sh undo` on the server brings it back (then run
+`forward-prices.command` again), `sudo deploy/backup.sh drop-old` deletes it for good.
 A device that you removed after that backup can sign in again: look at the list that is shown and remove it again.
 
 **The server is lost.** In this order, because paper days are worked out from the prices:
 1. Make a new server and deploy, as above ("Set it up once", "Deploy a release candidate").
 2. On the Mac: `rm ~/.optiondesk/staging.env`, then `bash ~/Trading/optiondesk/deploy/send-prices.command`. It asks for the new address.
+   Let Algo Lab's own sync finish first, and go on only when Price history shows the last trading day: a paper day without prices is left
+   out for good. If the address is the old one, ssh refuses the new server until you run `ssh-keygen -R <address>`.
 3. `bash ~/Trading/optiondesk/deploy/get-backup.command restore ~/Trading/optiondesk-backups/<file>`
 4. `bash ~/Trading/optiondesk/deploy/get-backup.command`, so that the new server makes backups too.
 5. On the server: `sudo deploy/passkey.sh add` (the address is new), `sudo deploy/alerts.sh telegram`, `sudo deploy/alerts.sh watchdog`.

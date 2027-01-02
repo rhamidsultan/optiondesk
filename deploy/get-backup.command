@@ -61,6 +61,7 @@ fetch() {
   local list name want got=0 latest
   latest=$(date -u -v+1d +%Y%m%d 2>/dev/null || date -u -d tomorrow +%Y%m%d)
   list=$(remote "$SCRIPT waiting" < /dev/null) || { echo "The server did not answer. Nothing was fetched."; exit 1; }
+  [ "$(wc -l <<< "$list")" -le 14 ] || { echo "The server names too many backups. Nothing was fetched; tell Claude."; exit 1; }
   while read -r name want; do
     [ -n "$name" ] || continue
     [[ "$name" =~ ^optiondesk-([0-9]{8})T[0-9]{6}Z\.backup$ ]] && [ "${BASH_REMATCH[1]}" -le "$latest" ] && [[ "$want" =~ ^[0-9a-f]{64}$ ]] \
@@ -75,6 +76,7 @@ fetch() {
       mv -n "$COMING" "$TO/$name"; echo "$want  $name" >> "$LEDGER"; got=$((got + 1))
     elif [ "$(sum "$TO/$name")" != "$want" ]; then
       echo "$name is already here and is not the same. It was left alone; tell Claude."; exit 1
+    elif ! grep -q "  $name\$" "$LEDGER" 2>/dev/null; then echo "$want  $name" >> "$LEDGER"  # cut off the last time
     fi
     remote "$SCRIPT sent $name" < /dev/null
   done <<< "$list"
