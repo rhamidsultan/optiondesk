@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psycopg
 
-from optiondesk import settings
+from optiondesk import env, settings
 from optiondesk.backtest.engine import Backtest
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.runs import DIFFERENT, DONE, FAILED, Run, Runs
@@ -76,25 +76,34 @@ def _say_so(beats: Beats) -> None:
 
 
 def main() -> int:
+    env.current()  # refuses a place that does not say clearly which one it is (S0-04)
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     os.nice(NICE)
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
     runs, store = Runs(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]))
-    runs.create_schema()
     parent = os.getppid()
     threading.Thread(target=_say_so, args=(Beats(os.environ["OD_DATABASE_URL"]),), daemon=True).start()
+    while os.getppid() == parent:  # what started it is still there
+        try:
+            _work_on(runs, store, parent)
+        except psycopg.OperationalError as e:
+            log.warning("the database is away: %s", type(e).__name__)
+        time.sleep(PAUSE)
+    return 0
+
+
+def _work_on(runs: Runs, store: Store, parent: int) -> None:
+    """Until the database goes away. Returns at once if another worker, of the version before, is still ending."""
+    runs.create_schema()
     with runs.only_worker() as mine:
-        if not mine:
-            time.sleep(PAUSE)  # the one of the version before is still ending; this one is started again
-        while mine and os.getppid() == parent:  # what started it is still there
+        while mine and os.getppid() == parent:
             run = runs.take()
             if run:
                 log.info("run %s: %s to %s", run.id, run.first, run.last)
                 work(runs, store, run)
             else:
                 time.sleep(PAUSE)
-    return 0
 
 
 if __name__ == "__main__":

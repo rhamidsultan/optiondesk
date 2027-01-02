@@ -2,6 +2,7 @@
 only stay one while nothing reaches into it from the wrong side."""
 import ast
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -67,11 +68,36 @@ def test_the_rule_sees_every_way_to_import():
     assert uses(text, {"web", "paper", "prices"}) == {"web", "paper", "prices", CORE}
 
 
+def starts_programs(text: str) -> bool:
+    names = {name for n in ast.walk(ast.parse(text)) for name in (
+        [n.module or ""] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names] if isinstance(n, ast.Import)
+        else [])}
+    return bool({"subprocess", "multiprocessing"} & {name.split(".")[0] for name in names})
+
+
+@tc("TC-I227-01-4")
+@pytest.mark.parametrize("part", ["backtest.worker", "paper.runner", "alerts.worker"])
+def test_each_program_refuses_an_unclear_place(part):
+    """Live needs the root-owned file of the live server (S0-04); nothing starts on the word of a variable."""
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("OD_")}
+    out = subprocess.run([sys.executable, "-m", f"optiondesk.{part}"], capture_output=True, text=True, timeout=60,
+                         env=clean | {"OD_ENV": "live", "OD_DATABASE_URL": "postgresql://nobody@127.0.0.1:1/x",
+                                      "OD_PRICES": "/nowhere"})
+    assert out.returncode and "env" in out.stderr.lower()
+
+
+@tc("TC-I227-01-5")
+def test_an_image_names_its_parts():
+    label = re.search(r'optiondesk\.parts="([a-z ]+)"', (ROOT / "Dockerfile").read_text())
+    parts = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"]
+    assert label and set(label[1].split()) == set(parts) - {"db"}
+
+
 @tc("TC-I227-01-1", "TC-I227-01-2")
 def test_the_web_pages_start_no_program():
     for path in (PACKAGE / "web").rglob("*.py"):
-        assert not {"subprocess", "multiprocessing"} & {
-            a.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Import) for a in n.names}
+        assert not starts_programs(path.read_text()), path
+    assert starts_programs("from subprocess import Popen") and starts_programs("import multiprocessing.pool")
     parts = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"]
     server = yaml.safe_load((ROOT / "deploy/compose.server.yaml").read_text())["services"]
     assert set(parts) == {"db", "app", "backtest", "paper", "alerts"}

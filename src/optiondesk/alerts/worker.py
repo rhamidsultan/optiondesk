@@ -135,11 +135,13 @@ def main() -> int:
     worker = Worker(Sessions(url), Alerts(url), Beats(url), FeedKey(url),
                     Store(Path(prices), also=folder_of(environment)) if prices else None,
                     Path(os.environ.get("OD_ALERTS") or "/etc/optiondesk-alerts"), environment.name.upper())
-    for keeper in (worker.sessions, worker.alerts, worker.beats, worker.key):
-        keeper.create_schema()
-    parent = os.getppid()
+    parent, made = os.getppid(), False
     while os.getppid() == parent:  # what started it is still there
         try:
+            if not made:
+                for keeper in (worker.sessions, worker.alerts, worker.beats, worker.key):
+                    keeper.create_schema()
+                made = True
             worker.once(datetime.now(UTC))
         except psycopg.OperationalError as e:
             log.warning("the database is away: %s", type(e).__name__)

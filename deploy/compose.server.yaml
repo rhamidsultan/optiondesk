@@ -16,7 +16,7 @@ x-server: &server
 services:
   app:
     <<: *server
-    mem_limit: 1000m
+    mem_limit: ${OD_APP_MEMORY:-1000m}  # deploy.sh gives a version that is one container more
     environment:
       OD_PUBLIC_ORIGIN: https://${OD_HOST:?set OD_HOST}
       OD_LIVE: /live
@@ -27,6 +27,7 @@ services:
   backtest:
     <<: *server
     mem_limit: 1700m  # of 4 GB; it ends itself before (worker.py)
+    oom_score_adj: 800  # when the server is short of memory, this one goes first
     volumes:
       - /etc/optiondesk/env:/etc/optiondesk/env:ro
       - /var/lib/optiondesk/prices:/prices:ro

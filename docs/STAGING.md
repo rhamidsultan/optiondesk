@@ -5,7 +5,7 @@ token ever goes there, `/etc/optiondesk/env` says `OD_ENV=staging`, the broker g
 and the host firewall rejects every connection to the broker, from the host and from containers.
 
 ## Set it up once (owner, Mac + AWS console)
-1. Lightsail: Ubuntu 24.04, 2 GB RAM, attach a **static IP** before the first deploy: the web address is made from it,
+1. Lightsail: Ubuntu 24.04, 4 GB RAM, attach a **static IP** before the first deploy: the web address is made from it,
    and passkeys are tied to that address. Firewall: SSH (22) and HTTPS (443) only; remove HTTP (80).
 2. On the server:
    ```sh
@@ -67,6 +67,19 @@ safe; run it again to go on. An app version with other market rules checks all d
 **New days** come only this way: nothing is sent by itself. Run the same command after the market closes, once a week at the
 latest, after Algo Lab's own sync has brought the day to the Mac. The page counts the trading days that are not here yet. Without
 Zerodha's candles of a day there are no prices after 15:30, where the recorder stops, and the day is thin.
+
+## Messages to your phone (#229)
+Once, after the version with alerts is deployed. In Telegram open **@BotFather**, send `/newbot`, give it a name, and copy the key it
+answers with. Never send that key to anybody. Then on the server:
+
+```sh
+cd ~/optiondesk && sudo deploy/alerts.sh telegram
+```
+Paste the key (it is not shown), open the link it prints on your phone and tap **Start**. Then in the app: More > Alerts > Send a test.
+
+Somebody must also notice when the whole server is gone: make a free account at healthchecks.io, add a check with a period of 1
+minute and a grace time of 2 minutes, connect it to your e-mail or Telegram there, copy its ping address, and run
+`sudo deploy/alerts.sh watchdog`. `sudo deploy/alerts.sh show` says what is connected, `remove telegram` or `remove watchdog` ends it.
 
 ## Not here
 - Live provisioning and deploys: v1.0 live PBIs. `provision.sh` and `deploy.sh` refuse anything but staging.

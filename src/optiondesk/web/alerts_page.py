@@ -59,10 +59,9 @@ def body(alerts: Alerts) -> str:
         f'<label class="switch"><input type="checkbox" data-mute="{kind}"{"" if kind in muted else " checked"}>'
         f"<span>{text}</span></label>" for kind, text in MUTABLE.items())
     listed = f'<ul class="alerts">{"".join(_one(a, muted) for a in found)}</ul>' if found else "<p>None so far.</p>"
-    return (f'{MORE}<h1>Alerts</h1><p id="message" role="alert"></p>{card(way, "Telegram")}'
+    return (f'{MORE}<h1>Alerts</h1><p id="message" role="alert"></p>{card(way, "Telegram")}{card(listed, "Latest")}'
             + card(f'{switches}<p class="small">Warnings always come. What is critical comes again every 2 minutes '
-                   "until you have seen it; nothing on paper is.</p>", "What is sent")
-            + card(listed, "Latest"))
+                   "until you have seen it; nothing on paper is.</p>", "What is sent"))
 
 
 def _check(check: Check) -> str:
@@ -82,8 +81,9 @@ def health(alerts: Alerts, beats: Beats, sessions: Sessions, store: Store | None
     found = checks(beats.all(), seen.seen_at if seen else None, days[-1] if days else None, space,
                    alerts.channels(), now)
     bad = [c for c in found if c.state != GOOD]
+    kind = "warn" if any(c.state != LATE for c in bad) else "status"
     top = ("<p class=\"status\"><strong>Every part works.</strong></p>" if not bad else
-           f'<p class="warn"><strong>{len(bad)} of {len(found)} need a look:</strong> '
+           f'<p class="{kind}"><strong>{len(bad)} of {len(found)} need a look:</strong> '
            f'{", ".join(c.name for c in bad)}.</p>')
     return (f'{MORE}<h1>Health</h1>{top}{card(f"<dl class=\"health\">{"".join(map(_check, found))}</dl>")}'
             f'<p class="small">Looked at {_moment(now)}. Version {html.escape(version)}. '

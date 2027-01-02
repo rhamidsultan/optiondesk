@@ -2,6 +2,14 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Alerts and health (2 Jan 2027)
+- #229, module 2 of the build plan: a program of its own sends messages to Hamid's Telegram: what a paper session sold and bought back,
+  the result of each day, whether the next day is ready (19:00 IST the evening before, 08:15 IST), and a warning when paper trading
+  or the prices stop or a session fails. **More > Alerts** lists them, sends a test and switches the first three off; **More > Health**
+  says of each part whether it works. An outside watchdog (healthchecks.io) warns when the server itself is gone. Both are connected
+  on the server with `sudo deploy/alerts.sh telegram` and `... watchdog` (docs/STAGING.md). Critical messages come again until
+  they were seen; nothing on paper is critical. Not on staging before the first paper week is over.
+
 ## Programs of their own (2 Jan 2027)
 - #227, module 1 of the build plan: on a server the web pages, the backtests and paper trading are three containers of one image,
   each with its own memory and its own restart; the last two have no way out to the internet. The web pages start nothing any
