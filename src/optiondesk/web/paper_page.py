@@ -32,7 +32,6 @@ HEAD = f'<h1>Paper trading</h1>{TOP}'
 ONE = '<nav><a href="/paper">‹ Paper trading</a></nav>'
 TAG = '<span class="tag">PAPER</span>'
 QUIET = timedelta(minutes=2)  # prices this far behind have stopped
-GONE = timedelta(seconds=30)  # the runner looks twice a second
 SOON = timedelta(days=30)  # before the calendar of events ends
 USUAL_NAME = "Straddle"
 MISSING_CLOSES = "The closing prices of the trading day before are not here or not checked: {}."
@@ -52,7 +51,7 @@ def the_feed(store: Store | None, seen: Seen | None, clock: Clock) -> Feed | Non
 def _situation(seen: Seen | None, clock: Clock, holds: bool) -> tuple[str, str]:
     """(one word, one line) about the prices; a warning when they should be there and are not. `holds`: something is
     sold right now."""
-    if not seen or clock() - seen.seen_at > GONE:
+    if not seen or clock() - seen.seen_at > ready.GONE:
         return "gone", ('<p class="warn"><strong>Paper trading is not running on the server.</strong> What you see is '
                         'old. '
                         "Nothing is worked out until it is back; then it makes up for the time in between.</p>")

@@ -19,16 +19,22 @@ from optiondesk.web.parts import card
 from optiondesk.web.rules_page import day_text
 
 EXCHANGE, SEGMENT = "NSE", "FO"
-HEARD = timedelta(minutes=5)  # the program that sends the prices asks once a minute
+HEARD = timedelta(minutes=10)  # the program that sends the prices asks once a minute
+GONE = timedelta(seconds=30)  # the runner looks twice a second
+FIRST = timedelta(minutes=3)  # after the opening the first minute has come
 CHECKED = timedelta(hours=1)  # after the close the day is checked within this time
 SEND = "bash ~/Trading/optiondesk/deploy/send-prices.command"
 FORWARD = "bash ~/Trading/optiondesk/deploy/forward-prices.command"
 Key = tuple[datetime, datetime | None] | None  # (made, last used) of the key that today's prices come with
 
 
-def _run(command: str, when: str = "") -> str:
+def _run(command: str, when: str) -> str:
     """Ends with the command, which stands on a line of its own."""
-    return f"{when or 'To bring them in, '}open Terminal on the Mac and run:<code>{command}</code>"
+    return f"{when} open Terminal on the Mac and run:<code>{command}</code>"
+
+
+def _names(some: Sequence[Session]) -> str:
+    return " and ".join(html.escape(s.name) for s in some)
 
 
 def _day(now: datetime, entry: time) -> date | None:
@@ -42,31 +48,49 @@ def _day(now: datetime, entry: time) -> date | None:
     return calendar.next_trading_day(EXCHANGE, today)
 
 
-def _closes(store: Store | None, specs: Sequence[Spec], day: date, now: datetime) -> str:
+def _runner(running: Sequence[Session], seen: Seen | None, now: datetime) -> list[str]:
+    """What would stop the sessions whatever the prices are."""
+    out = [] if seen and now - seen.seen_at <= GONE else ["Paper trading is not running on the server. Tell Claude."]
+    return out + [f"{html.escape(s.name)} cannot be worked out now. Tell Claude." for s in running if s.fault]
+
+
+def _closes(store: Store | None, running: Sequence[Session], day: date, now: datetime) -> str:
     """The closing prices that the day filters compare with."""
     if not store:
         return "There are no stored prices on this server."
-    lacking = sorted({name for spec in specs for name in Backtest(store, spec).lacks(day)})
-    if not lacking:
+    lacking = {s.id: Backtest(store, s.spec).lacks(day) for s in running}
+    names = sorted({name for found in lacking.values() for name in found} if running else
+                   Backtest(store, Spec()).lacks(day))
+    if not names:
         return ""
     calendar = trading_calendar.current()
     before = calendar.previous_trading_day(EXCHANGE, day)
-    what = f"The closing prices of {day_text(before, year=False)} are missing: {' and '.join(lacking)}."
+    what = f"The closing prices of {day_text(before, year=False)} are missing: {' and '.join(names)}."
     ended = datetime.combine(before, calendar.session(EXCHANGE, SEGMENT, before).close, INDIA)
     if now < ended + CHECKED:
         return f"{what} They are checked within an hour after the close; look again then."
-    return f"{what} Without them nothing is sold on {day_text(day, year=False)}. {_run(SEND)}"
+    stops = [s for s in running if lacking[s.id]]
+    who = f"{_names(stops)} will sell nothing" if stops else "a session with the usual settings sells nothing"
+    return (f"{what} Without them {who} on {day_text(day, year=False)}. {_run(SEND, 'To bring them in,')}"
+            "If they are still missing afterwards, tell Claude.")
 
 
-def _prices(key: Key, now: datetime) -> str:
-    if not key:
-        return f"The live prices are not switched on. {_run(FORWARD, 'While the market is closed, ')}"
-    made, used = key
-    if used and now - used <= HEARD:
+def _prices(key: Key, seen: Seen | None, day: date, now: datetime) -> str:
+    """Whether today's prices will come, and from the first minutes of the market on whether they do."""
+    opened = day == now.date() and now.time() >= trading_calendar.current().session(EXCHANGE, SEGMENT, day).open
+    if key and key[1] and now - key[1] <= HEARD:
+        first = datetime.combine(day, trading_calendar.current().session(EXCHANGE, SEGMENT, day).open, INDIA)
+        if opened and now >= first + FIRST and seen and seen.until is None:
+            return ("The connection is there, but no price of today has come. See whether Algo Lab is logged in to "
+                    "Zerodha and records.")
         return ""
+    when = "Today can no longer be saved. After the close," if opened else "While the market is closed,"
+    if not key:
+        return f"The live prices are not switched on. {_run(FORWARD, when)}"
+    made, used = key
     last = f"last came {_ago(now - used)}" if used else f"never came since they were switched on {_ago(now - made)}"
-    return (f"The live prices {last}. While they are connected they are heard every minute, also at night. "
-            f"{_run(FORWARD, 'To connect them again, while the market is closed, ')}")
+    return (f"The live prices {last}. While they are connected they are heard every minute, also at night. To connect "
+            f"them again: {_run(FORWARD, when[0].lower() + when[1:])}")
 
 
 def _ago(passed: timedelta) -> str:
@@ -76,37 +100,41 @@ def _ago(passed: timedelta) -> str:
     return f"{count} {unit}{'' if count == 1 else 's'} ago"
 
 
-def _events(running: Sequence[Session], day: date) -> str:
-    skipping = " and ".join(html.escape(s.name) for s in running if s.spec.skip_events)
-    if not skipping:
-        return ""
+def _event(day: date) -> str | None:
+    """What is scheduled on the day; None when the list of event days ends before it."""
     try:
-        found = events.on(day)
+        return " and ".join(e.title for e in events.on(day))
     except events.NotCovered:
-        return f"The list of event days ends before. {skipping} will sell nothing. Tell Claude."
-    if not found:
-        return ""
-    return f"It is a day of {' and '.join(e.title for e in found)}: {skipping} will sell nothing, as set."
+        return None
 
 
 def body(store: Store | None, every: Sequence[Session], seen: Seen | None, key: Key, now: datetime) -> str:
     if seen and seen.name.startswith("replay "):
         return ""
-    now, running = now.astimezone(INDIA), [s for s in every if not s.stopped_at]
+    now, running = now.astimezone(INDIA), sorted((s for s in every if not s.stopped_at),
+                                                 key=lambda s: (s.spec.entry_time, s.id))
     try:
-        day = _day(now, min((s.spec.entry_time for s in running), default=Spec().entry_time))
+        day = _day(now, running[0].spec.entry_time if running else Spec().entry_time)
         if not day:
             return ""
-        missing = [_closes(store, [s.spec for s in running] or [Spec()], day, now), _prices(key, now),
-                   "" if running else "No session runs. Start one below, before "
-                                      f"{Spec().entry_time:%H:%M} IST on that day."]
-        known = _events(running, day)
+        todo = [*_runner(running, seen, now), _closes(store, running, day, now), _prices(key, seen, day, now)]
     except RuleMissing:
         return card("<p>The calendar of trading days ends. Tell Claude.</p>", "The next trading day")
-    todo, title = [line for line in missing if line], day_text(day, year=False)
-    notes = f"<p>{known}</p>" if known else ""
-    if not todo:
-        who = ", ".join(f"{html.escape(s.name)} sells at {s.spec.entry_time:%H:%M}" for s in running)
-        return card(f"<p><strong>Everything is there.</strong> {who} IST, if its day filters allow it.</p>{notes}",
-                    f"Ready for {title}")
-    return card(f"<ul>{''.join(f'<li>{line}</li>' for line in todo)}</ul>{notes}", f"Not ready for {title} yet")
+    title, event = day_text(day, year=False), _event(day)
+    skipping = [s for s in running if s.spec.skip_events]
+    if event is None and skipping:
+        todo.append(f"The list of event days ends before {title}: {_names(skipping)} will sell nothing. Tell Claude.")
+    if not running:
+        todo.append(f"No session runs. Start one below, before {Spec().entry_time:%H:%M} IST on that day.")
+    idle = skipping if event else []
+    note = f"<p>Event day, {event}: {_names(idle)} will sell nothing, as set.</p>" if idle else ""
+    todo = [line for line in todo if line]
+    if todo:
+        return card(f"<ul>{''.join(f'<li>{line}</li>' for line in todo)}</ul>{note}", f"Not ready for {title} yet")
+    sells = [s for s in running if s not in idle]
+    if not sells:
+        return card(note, f"Nothing is sold on {title}")
+    who = ", ".join(f"{html.escape(s.name)} sells at {s.spec.entry_time:%H:%M}" for s in sells)
+    return card(f"<p><strong>Everything is there.</strong> {who} IST, if the day filters allow it. The day's prices "
+                f"start at {trading_calendar.current().session(EXCHANGE, SEGMENT, day).open:%H:%M}.</p>{note}",
+                f"Ready for {title}")

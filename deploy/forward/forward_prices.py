@@ -9,6 +9,7 @@ restart on either side it goes on where it was.
     forward_prices.py <config file>      {"url": "https://...", "key": "...", "folder": "/opt/algolab/data/sec1"}
 """
 import gzip
+import http.client
 import json
 import os
 import re
@@ -134,7 +135,7 @@ def main(argv):
         try:
             pause = step(server, folder, state, datetime.now(INDIA))
             failed = 0
-        except (OSError, ValueError, KeyError) as e:  # HTTP and network errors are OSErrors
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:  # most are OSErrors
             why = f"{e.code} {e.read(200).decode('utf-8', 'replace')}" if isinstance(e, urllib.error.HTTPError) else e
             failed += 1
             pause = min(5 * 2 ** min(failed, 4), BUSY)
