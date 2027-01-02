@@ -13,6 +13,8 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2027-01-02 — Event days go on to 31 March 2027: the RBI decides on 5 February, and 1 February counts as Budget day although the
+  day is not announced yet; when it is, the line is corrected (Claude; #223). The RBI's dates from April come in late March.
 - 2027-01-02 — Paper sessions are compared only over days that all of them finished and that count; a day closed by hand stays
   in, because leaving it out could hide a bad day. Below 20 days the page says it is too early to choose (Claude, after Hamid's
   "Proceed with next"; he can change it; #217).

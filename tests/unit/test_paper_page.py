@@ -185,8 +185,8 @@ def test_before_the_entry_it_says_what_is_missing(here):
 
 
 def test_it_warns_before_the_calendar_of_events_ends():
-    assert paper_page._calendar_ends(date(2026, 12, 31)) == ""
-    assert "ends on Sun 31 Jan 2027" in paper_page._calendar_ends(date(2027, 1, 1))
+    assert paper_page._calendar_ends(date(2027, 2, 28)) == ""
+    assert "ends on Wed 31 Mar 2027" in paper_page._calendar_ends(date(2027, 3, 1))
 
 
 def test_what_does_not_count_is_not_in_the_sum(here):
