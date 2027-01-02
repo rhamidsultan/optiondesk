@@ -83,7 +83,8 @@ minute and a grace time of 2 minutes, connect it to your e-mail or Telegram ther
 
 ## Backups (#116)
 Every night at 20:15 Qatar time the server makes one file of its database, encrypted for a key that only your Mac has. The Mac fetches it
-at 21:00, or when it wakes up after that, and keeps the last 90 in `~/Trading/optiondesk-backups`. Set it up once, on the Mac:
+at 21:00, when it wakes up after that, or when you log in, into `~/Trading/optiondesk-backups`. Nothing is ever deleted there. Set it up once,
+on the Mac, after the version with backups is deployed and after `send-prices.command` has run at least once (it asks for the server):
 
 ```sh
 git -C ~/Trading/optiondesk pull
@@ -92,10 +93,24 @@ bash ~/Trading/optiondesk/deploy/get-backup.command
 It makes the key `~/.optiondesk/backup.key`. **Keep a second copy of that file outside the Mac: without it no backup can be opened.**
 It then makes the first backup, fetches it, and restores it into a trial database on the server to compare every table.
 
-- Once a month: `bash ~/Trading/optiondesk/deploy/get-backup.command rehearse`. The page Health says when it is time.
-- Going back for real: `bash ~/Trading/optiondesk/deploy/get-backup.command restore <file>`. What was there is kept under another name.
-- Not in a backup: prices (their originals are on the Mac), sign-ins, device links, the key for live prices, and the Telegram key. On a new
-  server run `passkey.sh add`, `alerts.sh telegram` and, on the Mac, `send-prices.command` and `forward-prices.command` again.
+**Once a month:** `bash ~/Trading/optiondesk/deploy/get-backup.command rehearse`. The page Health and a message say when it is time.
+
+**A new version is bad.** First go back to the version before; your data stays: in `~/optiondesk` on the server, without checking out another
+tag, `sudo deploy/deploy.sh <version before>`. Only if the data itself is damaged, go back to a backup, on the Mac:
+`bash ~/Trading/optiondesk/deploy/get-backup.command restore ~/Trading/optiondesk-backups/<file>`. Without a file it names the newest ones.
+What was there is set aside: `sudo deploy/backup.sh undo` on the server brings it back, `sudo deploy/backup.sh drop-old` deletes it for good.
+A device that you removed after that backup can sign in again: look at the list that is shown and remove it again.
+
+**The server is lost.** In this order, because paper days are worked out from the prices:
+1. Make a new server and deploy, as above ("Set it up once", "Deploy a release candidate").
+2. On the Mac: `rm ~/.optiondesk/staging.env`, then `bash ~/Trading/optiondesk/deploy/send-prices.command`. It asks for the new address.
+3. `bash ~/Trading/optiondesk/deploy/get-backup.command restore ~/Trading/optiondesk-backups/<file>`
+4. `bash ~/Trading/optiondesk/deploy/get-backup.command`, so that the new server makes backups too.
+5. On the server: `sudo deploy/passkey.sh add` (the address is new), `sudo deploy/alerts.sh telegram`, `sudo deploy/alerts.sh watchdog`.
+6. On the Mac: `bash ~/Trading/optiondesk/deploy/forward-prices.command`
+
+Not in a backup: prices (their originals are on the Mac), sign-ins, device links, the key for live prices, the Telegram key and the address
+of the watchdog.
 
 ## Not here
 - Live provisioning and deploys: v1.0 live PBIs. `provision.sh` and `deploy.sh` refuse anything but staging.

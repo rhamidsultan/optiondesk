@@ -22,6 +22,7 @@ LOW, FULL = 15, 5  # percent of the disk still free
 DAILY = timedelta(hours=36)  # a night was missed
 MISSED, LOST = timedelta(days=3), timedelta(days=7)  # since the newest one on the Mac
 TRIED = timedelta(days=35)  # a rehearsal a month
+FETCH = "bash ~/Trading/optiondesk/deploy/get-backup.command"
 BEHIND = timedelta(days=1)  # the recorded day comes over in the evening
 
 
@@ -82,17 +83,22 @@ def backup(known: State | None, now: datetime) -> Check:
     """A backup counts once it is on the Mac: one on this server dies with it."""
     name = "Backup"
     if known is None:
-        return Check(name, LATE, "Not set up: if this server is lost, its history is lost.")
+        return Check(name, LATE, f"Not set up: if this server is lost, its history is lost. On the Mac run: {FETCH}")
     if now - known.made > DAILY:
-        return Check(name, BAD, f"The last one is of {_day(known.made)}; there should be one every night.")
+        return Check(name, BAD, f"The last one is of {_day(known.made)}; there should be one every night. Tell Claude.")
     if known.safe is None or now - known.safe > MISSED:
         last = f"The last one on your Mac is of {_day(known.safe)}." if known.safe else "None has reached your Mac."
         return Check(name, BAD if known.safe is None or now - known.safe > LOST else LATE,
-                     f"{last} Switch the Mac on in the evening, or run deploy/get-backup.command there.")
+                     f"{last} Switch the Mac on in the evening, or run there: {FETCH}")
     if known.rehearsed is None or now - known.rehearsed > TRIED:
         last = f"Last tried on {_day(known.rehearsed)}." if known.rehearsed else "Never tried."
-        return Check(name, LATE, f"{last} On the Mac run: bash ~/Trading/optiondesk/deploy/get-backup.command rehearse")
+        return Check(name, LATE, f"{last} On the Mac run: {FETCH} rehearse")
     return Check(name, GOOD, f"On your Mac up to {_day(known.safe)}. Restoring was tried on {_day(known.rehearsed)}.")
+
+
+def backup_waits(known: State | None, now: datetime) -> bool:
+    """Worth a message: all but a Mac that was off for some days."""
+    return backup(known, now).state == BAD or known is None or known.rehearsed is None or now - known.rehearsed > TRIED
 
 
 def _day(at: datetime) -> str:

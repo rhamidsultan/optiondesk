@@ -7,6 +7,7 @@ import re
 import urllib.error
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,7 +17,7 @@ from optiondesk.alerts.telegram import Chat, TelegramError
 from optiondesk.alerts.worker import Worker
 from optiondesk.backtest.engine import LEFT
 from optiondesk.backtest.session import DAY_STOP
-from optiondesk.backups import Backups
+from optiondesk.backups import Backups, State
 from optiondesk.beats import Beats
 from optiondesk.paper import runner
 from optiondesk.paper.admin import FeedKey
@@ -62,6 +63,8 @@ def work(sessions, store, url, tmp_path_factory) -> Worker:  # noqa: F811
     for keeper in (out.alerts, out.beats, out.key):
         keeper.create_schema()
     out.pings = pings
+    fine = datetime(2100, 1, 1, tzinfo=UTC)
+    out.backups = SimpleNamespace(state=lambda: State(fine, fine, fine))
     connect(out)
     return out
 

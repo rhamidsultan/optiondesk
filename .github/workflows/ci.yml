@@ -441,7 +441,9 @@ jobs:
           db=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=db)
           ask() { docker exec "$db" psql -U optiondesk -d optiondesk -Atc "$1"; }
           ask "INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES ('ci', 'test', 'info', 'Kept', '₹1,234', now())"
-          get | tee get.txt
+          volumes=$(docker volume ls -q | wc -l)
+          get > get.txt 2>&1 || { cat get.txt; exit 1; }
+          cat get.txt
           grep -q "the rehearsal worked" get.txt && systemctl is-active optiondesk-backup.timer
           file=$(find ~/Trading/optiondesk-backups -name '*.backup')
           if sudo grep -rq "PRIVATE KEY" /etc/optiondesk /var/lib/optiondesk/backups; then echo "::error::the server has the key"; exit 1; fi
@@ -452,11 +454,21 @@ jobs:
           mkdir x && tar -C x -xf open.tar && sed -i '1s/|[0-9]*|/|999|/' x/sums && tar -C x -cf bad.tar dump sums
           if sudo deploy/backup.sh restore < bad.tar; then echo "::error::a changed backup was restored"; exit 1; fi
           [ -z "$(ask "SELECT 1 FROM alerts WHERE key = 'ci'")" ]; rm -rf x open.tar bad.tar
-          echo restore | get restore "$file" | tee get.txt; grep -q "restored: " get.txt
+          echo restore | get restore "$file" > get.txt 2>&1 || { cat get.txt; exit 1; }
+          cat get.txt; grep -q "restored: " get.txt
           [ "$(ask "SELECT title || text FROM alerts WHERE key = 'ci'")" = "Kept₹1,234" ]
           [ "$(ask "SELECT count(*) FROM users")" = "$before" ] && [ "$(ask "SELECT count(*) FROM sessions")" = 0 ]
           sudo deploy/backup.sh now && sudo deploy/backup.sh list | tee get.txt && [ "$(wc -l < get.txt)" = 2 ]; rm get.txt
           [ -z "$(docker ps -aq --filter name=optiondesk-rehearsal)" ]
+          [ "$(docker volume ls -q | wc -l)" = "$volumes" ]  # the rehearsal held everything in one; it is gone
+          sudo sh -c 'ls -d /var/lib/optiondesk/backups/.work.* 2>/dev/null' && { echo "::error::an opened copy stayed"; exit 1; }
+          # a name from the database that is a command is never run
+          ask "INSERT INTO backups (name, bytes, sha256) VALUES ('optiondesk-1.backup;touch /tmp/owned;#', 1, 'x')"
+          get; [ ! -e /tmp/owned ]
+          ask "DELETE FROM backups WHERE bytes = 1"; ask "DELETE FROM alerts WHERE key = 'ci'"
+          ask "INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES ('after', 'test', 'info', 'After', '', now())"
+          sudo deploy/backup.sh undo; [ -z "$(ask "SELECT 1 FROM alerts WHERE key = 'after'")" ]  # as it was before the restore
+          sudo deploy/backup.sh drop-old; [ "$(ask "SELECT count(*) FROM pg_database WHERE datname LIKE 'before%'")" = 0 ]
           for _ in $(seq 60); do [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)" = 200 ] && exit 0; sleep 1; done
           echo "::error::the web pages did not come back"; exit 1
 

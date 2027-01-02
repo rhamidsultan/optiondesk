@@ -1,6 +1,6 @@
 """Backups (#116): what the page Health says of them. The scripts themselves run for real in CI (staging-sim)."""
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -60,13 +60,17 @@ def test_what_health_says():
     assert check(1.6, 1.6, 1).state == health.BAD  # no backup last night
     assert check(0.5, 2.9, 1).state == health.GOOD
     assert check(0.5, 3.1, 1).state == health.LATE and check(0.5, 7.1, 1).state == health.BAD
+    last_week = State(now, now, now - timedelta(days=36))
+    assert health.backup_waits(None, now) and health.backup_waits(last_week, now)
+    assert not health.backup_waits(State(now, now - timedelta(days=4), now), now)  # the Mac was off for some days
     assert check(0.5, None, None).text.startswith("None has reached your Mac.")
     assert check(0.5, 0.5, None).text.startswith("Never tried.") and check(0.5, 0.5, 36).state == health.LATE
 
 
 @tc("TC-I116-01-3")
 def test_a_missing_backup_is_told_once_a_week(work, url):  # noqa: F811
-    assert run(work, at("16:00")) == []  # not set up: the page says so, no message does
+    work.backups = Backups(url)
+    assert "The backup needs you\nNot set up" in run(work, at("16:00", day=date(2026, 1, 15)))[0]
     with psycopg.connect(url) as con:
         con.execute(f"CREATE TABLE backups ({COLUMNS})")
         con.execute("INSERT INTO backups VALUES ('a', %s, 1, 'x', NULL, NULL)", (at("16:00") - timedelta(days=3),))

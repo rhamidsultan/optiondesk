@@ -102,10 +102,10 @@ class Worker:
 
     def _backup(self, now: datetime) -> None:
         """Once a week while it lasts: nobody must act at once, and nobody may forget it."""
-        found, week = health.backup(self.backups.state(), now), now.astimezone(INDIA).isocalendar()
-        if found.state == health.BAD:
+        known, week = self.backups.state(), now.astimezone(INDIA).isocalendar()
+        if health.backup_waits(known, now):
             self.alerts.note([Event(f"backup:{week.year}-{week.week}", "trouble", WARNING, "The backup needs you",
-                                    found.text)], now)
+                                    health.backup(known, now).text)], now)
 
     def _telegram(self, now: datetime) -> None:
         to = Chat.load(self.folder / "telegram.json")
