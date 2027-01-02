@@ -7,6 +7,7 @@ from dataclasses import dataclass, fields
 from datetime import date, time
 from decimal import Decimal
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -64,21 +65,36 @@ class Straddle:
 @dataclass(frozen=True)
 class Fills:
     stop_slippage: Decimal
-    reentry_slippage: Decimal
-    market_slippage: Decimal
+    market_slippage: Decimal | tuple[tuple[Decimal, Decimal], ...]  # one for all, or (premium up to, rupees)
     stop_limit_pct: Decimal
     entry_wait_minutes: int
     most_unseen_minutes: int
 
     def __post_init__(self) -> None:
+        rows = self._rows()
+        if not rows or any(len(row) != 2 for row in rows) or not all(
+                isinstance(n, int | Decimal) and Decimal(n).is_finite() and n >= 0 for row in rows for n in row
+                ) or any(b[0] <= a[0] for a, b in pairwise(rows)):
+            raise SettingsError("fills.market_slippage must be [premium up to, rupees] pairs, the premiums rising")
         for f in fields(self):
             value = getattr(self, f.name)
+            if f.name == "market_slippage":
+                continue
             if f.type == "int":
                 good = type(value) is int and value >= 0
             else:
                 good = isinstance(value, Decimal) and value.is_finite() and value >= 0
             if not good:
                 raise SettingsError(f"fills.{f.name} must be a number, 0 or more")
+
+    def _rows(self) -> tuple[tuple[Decimal, Decimal], ...]:
+        table = self.market_slippage
+        return ((Decimal(0), table),) if isinstance(table, Decimal) else table
+
+    def market(self, price: Decimal) -> Decimal:
+        """How much worse than `price` an order fills that is not a stop."""
+        rows = self._rows()
+        return next((rupees for upto, rupees in rows if price <= upto), rows[-1][1])
 
 
 @dataclass(frozen=True)
@@ -99,7 +115,8 @@ class Trading:
 def _section[T](path: Path, name: str, kind: type[T], parse_float: Callable[[str], Any] = float) -> T:
     with path.open("rb") as f:
         values: dict[str, Any] = tomllib.load(f, parse_float=parse_float).get(name, {})
-    values = {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
+    values = {k: tuple(tuple(x) if isinstance(x, list) else x for x in v) if isinstance(v, list) else v
+              for k, v in values.items()}
     try:
         return kind(**values)
     except TypeError as e:

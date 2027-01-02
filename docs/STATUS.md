@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## One profit and loss rule (2 Jan 2027)
+- #232, first part of module 4: backtest, paper and the second calculation count what is still sold at the price to buy it back, with the
+  charges of doing so, also for the day's loss and profit limit. An order that is not a stop fills half the measured distance between
+  bid and ask away from the traded price, by premium (1,652 quotes of Hamid's recordings, 27 Oct 2026 to 1 Jan 2027). **Backtests made
+  before this give slightly other figures.** Not on staging before the first paper week is over.
+
 ## Backup (2 Jan 2027)
 - #116, module 3 of the build plan: a backup of the database every night, encrypted for a key that is only on Hamid's Mac, which fetches
   it. The first set-up and `get-backup.command rehearse` restore it into a trial database and compare every table; `restore` goes back

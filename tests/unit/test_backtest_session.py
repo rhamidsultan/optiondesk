@@ -1,9 +1,11 @@
 """A day of the straddle by hand (PBI B-10, #33; docs/STRATEGY.md). One lot of 10 units, every order costs ₹1."""
+import re
 from datetime import datetime, time, timedelta
 from decimal import Decimal as D
 
 import pytest
 
+from optiondesk import settings
 from optiondesk.backtest.cycle import Prices
 from optiondesk.backtest.leg import STOP_MOVED
 from optiondesk.backtest.session import Session
@@ -12,7 +14,7 @@ from optiondesk.spec import Spec
 
 pytestmark = pytest.mark.req("STR-01")
 tc = pytest.mark.tc
-FILLS = Fills(D("0.50"), D("0.25"), D("0.25"), D(3), 5, 5)
+FILLS = Fills(D("0.50"), D("0.25"), D(3), 5, 5)
 CALM = "100 100 100 100"
 
 
@@ -75,20 +77,20 @@ def test_no_reentry_from_the_last_entry_time_on(at, again):
 
 @tc("TC-B-10-4")
 def test_the_day_stop_closes_at_the_next_price():
-    # both at 100: the day stands at -2 x 0.25 x 10 - 2 = -7; from 09:30 each call unit more costs Rs 10
-    s = run(session(day_stop=100.0), {"09:30": "100 110 100 109.25", "09:31": "109.25 109.35 109.25 109.35",
+    # both at 100: closing them now would leave 2 x (99.75 - 100.25) x 10 - 4 orders = -14; then each rupee costs Rs 10
+    s = run(session(day_stop=100.0), {"09:30": "100 110 100 108.55", "09:31": "108.55 108.65 108.55 108.65",
                                       "09:32": "111 120 80 90"}, {})
-    # 09:30: -7 - 92.50 = -99.50; 09:31: -7 - 93.50 = -100.50, so everything is bought at 09:32's first price
+    # 09:30: -14 - 85.50 = -99.50; 09:31: -14 - 86.50 = -100.50, so everything is bought at 09:32's first price
     assert told(s) == [*SOLD, "09:32 buy CE 111.25 day stop", "09:32 buy PE 100.25 day stop"]
     assert s.over and s.net == s.gross - 400
 
 
 @tc("TC-B-10-4")
 def test_the_day_target_and_exactly_the_limit():
-    # the call at 80.70: -7 + 193 = 186, exactly the target
-    s = run(session(day_target=186.0), {"11:00": "100 100 80.70 80.70", "11:01": "81 82 81 82"}, {})
+    # the call at 80.70: -14 + 193 = 179, exactly the target
+    s = run(session(day_target=179.0), {"11:00": "100 100 80.70 80.70", "11:01": "81 82 81 82"}, {})
     assert told(s)[2:] == ["11:01 buy CE 81.25 day target", "11:01 buy PE 100.25 day target"]
-    s = run(session(day_target=186.01), {"11:00": "100 100 80.70 80.70", "11:01": "81 82 81 82"}, {})
+    s = run(session(day_target=179.01), {"11:00": "100 100 80.70 80.70", "11:01": "81 82 81 82"}, {})
     assert "day target" not in " ".join(told(s))
 
 
@@ -98,7 +100,7 @@ def test_the_day_target_and_exactly_the_limit():
     (330.0, ["10:00 sell CE 99.50 sold again", "15:15 buy CE 100.25 square-off", "15:15 buy PE 100.25 square-off"])])
 def test_the_day_stop_wins_over_a_reentry_at_the_same_price(day_stop, then):
     # the call: 100, 99.75, up to 130 (stopped) and 99.75 as the minute's last price, where it would be sold again. Then
-    # the day stands at 10 x (99.75 + 99.75 - 130.20) - 10 x 100 for the open put - 3 orders = -310
+    # the day stands at 10 x (99.75 + 99.75 - 130.20) - 10 x 100.25 to close the put - 4 orders = -313.50
     s = run(session(day_stop=day_stop, trail_to_cost=False), {"10:00": "100 130 99.75 99.75"}, {})
     assert told(s)[2:] == ["10:00 buy CE 130.20 stopped", *then]
 
@@ -127,11 +129,35 @@ def test_a_leg_without_a_price_at_the_end_waits_and_is_never_left_open():
     assert s.net == 10 * (9975 + 9975 - 10025 - 10325) - 400
 
 
-def test_the_running_result_uses_the_last_prices():
+@tc("TC-I232-01-2")
+def test_the_running_result_is_what_closing_now_would_leave():
     s = session()
     run_to = datetime.fromisoformat("2026-01-22T09:20")
     s.minute(run_to, {"CE": bar("100 100 90 90"), "PE": bar("100 105 100 104")})
-    assert s.net == 10 * (9975 + 9975 - 9000 - 10400) - 200 and s.is_open("CE")
+    assert s.net == 10 * (9975 + 9975 - 9025 - 10425) - 400 and s.is_open("CE")
+
+
+@tc("TC-I232-01-1")
+@pytest.mark.real_fills
+def test_an_ordinary_order_costs_half_the_measured_distance():
+    fills = settings.fills()
+    assert [str(fills.market(D(p))) for p in ("0.05", "50", "50.05", "100", "100.05", "150.05", "200.05", "300.05",
+                                              "400.05", "9000")] == [
+        "0.05", "0.05", "0.10", "0.10", "0.15", "0.25", "0.40", "0.60", "0.60", "0.60"]
+    s = Session(Spec(), fills, D("0.05"), 10, lambda side, price: 100)
+    run(s, {"15:15": "40 40 40 40"}, {"15:15": "220 220 220 220", "15:14": "100 100 100 100"})
+    assert told(s) == ["09:20 sell CE 99.90 entry", "09:20 sell PE 99.90 entry", "15:15 buy CE 40.05 square-off",
+                       "15:15 buy PE 220.40 square-off"]
+
+
+@tc("TC-I232-01-1")
+@pytest.mark.parametrize("table", ["[]", "[[50, 0.05], [50, 0.10]]", "[[50, -0.05]]", "[[50]]", '[["a", 0.1]]',
+                                   "[50, 0.05]"])
+def test_a_table_that_cannot_be_is_refused(tmp_path, table):
+    (tmp_path / "s.toml").write_text(re.sub(r"market_slippage = .*", f"market_slippage = {table}",
+                                            settings.FILE.read_text()))
+    with pytest.raises(settings.SettingsError):
+        settings.load_fills(tmp_path / "s.toml")
 
 
 def test_minutes_in_which_a_stop_could_not_be_seen():

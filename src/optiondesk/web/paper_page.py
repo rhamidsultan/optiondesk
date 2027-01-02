@@ -322,7 +322,7 @@ def _one_day(store: Store | None, session: Session, kept: PaperDay, orders: list
         return (f'<p class="status closed"><strong>It sold nothing:</strong> {html.escape(day.reason)}.{again}</p>'
                 f"{_checked(kept)}{parted.body(store, session, kept)}{buttons}")
     before = f"{signed(day.net + day.charges)} before {rupees(day.charges)} of charges at Zerodha"
-    still = " What is still sold counts at its last price." if kept.legs else ""
+    still = " What is still sold counts as if it were bought back now, charges included." if kept.legs else ""
     expires = "this day" if day.expiry == day.date else day_text(day.expiry) if day.expiry else ""
     lots = f"{session.spec.lots} lot{'s' if session.spec.lots != 1 else ''} of {day.quantity // session.spec.lots}"
     return (f"<p>{_no_order(kept, today)} {before}.{still}</p>{_legs(kept)}{waiting}{buttons}"

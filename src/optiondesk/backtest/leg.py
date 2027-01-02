@@ -12,7 +12,8 @@ Between a close and the next open it JUMPED: a level in between was never traded
 there was.
 
 Everything that is bought is bought a little higher than that, everything sold again a little lower (settings.toml
-[fills]). Every price here is one that was traded, bids and asks come with B-08.
+[fills]): half the measured distance between bid and ask for an option of that price, and for a stop what real stops
+cost. Every price here is one that was traded.
 
 A price that goes through a stop's trigger inside a minute fills it there; the owner's twelve real stops of October
 did too, the worst 1.70 above. It is a stop-limit order, so it pays at most `stop_limit_pct` more than its trigger.
@@ -120,11 +121,11 @@ class Leg:
         if not may_reenter or self.used >= self.spec.reentries or level is None or price > level:
             return []
         at = price if jump else level
-        filled = down(at - self.fills.reentry_slippage, self.tick)
+        filled = down(at - self.fills.market(at), self.tick)
         self.used += 1
         self._start(filled)
         events = [Event(REENTERED, self.right, filled, level, at)]
-        if at >= self.stop:  # below about one rupee slippage is more than the stop allows: it is past it already
+        if at >= self.stop:  # below a few steps slippage is more than the stop allows: it is past it already
             return events + self._watch_stop(at, True)
         self.low = min(filled, price)
         if self.spec.stop_from_low:

@@ -53,7 +53,8 @@ def test_a_session_through_its_day(here):
 
     here.go(at("09:30"))
     text = here.page(id=number)[2]
-    assert "PAPER Thu 22 Jan 2026: −₹" in text and "What is still sold counts at its last price." in text
+    assert "PAPER Thu 22 Jan 2026: −₹" in text
+    assert "What is still sold counts as if it were bought back now, charges included." in text
     kept = here.sessions.day(number, DAY).day
     before = f"−₹{abs(kept.net + kept.charges) / 100:.2f} before ₹{kept.charges / 100:.2f} of charges"
     assert before in text  # not the premium that came in

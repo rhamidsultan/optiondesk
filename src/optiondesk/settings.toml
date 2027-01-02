@@ -36,8 +36,11 @@ exit_time = 15:15:00
 # How much worse than the price on the screen an order fills, in rupees a unit. Provisional: the owner's 12 real stop fills
 # of Oct 2026 were 0.18 worse than their trigger on average, the worst 1.70. To be measured again from paper (P-11, #98).
 stop_slippage = 0.50
-reentry_slippage = 0.25
-market_slippage = 0.25  # the first sale and every purchase that is not a stop
+# Every other sale and purchase is worse than the traded price by half the distance between bid and ask: [premium up to, rupees],
+# the last one also for all above. Measured on the owner's 1-second recordings of 27 Oct 2026 to 1 Jan 2027: 46 days, 1,652
+# quotes at the money, the nearest expiry and the next (#232); averages, rounded up to the price step. Above 400 nothing was
+# measured. Earlier years are assumed to have been alike.
+market_slippage = [[50, 0.05], [100, 0.10], [150, 0.15], [200, 0.25], [300, 0.40], [400, 0.60]]
 # A stop is a stop-limit order: inside a minute it pays at most this much above its trigger. When the price jumps over it,
 # it pays the price it jumped to.
 stop_limit_pct = 3.0

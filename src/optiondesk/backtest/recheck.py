@@ -14,6 +14,7 @@ import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from fractions import Fraction
 
 from optiondesk import calendar, rules
@@ -118,8 +119,18 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         found = store.read(Instrument("options", spec.underlying, day.expiry, day.strike, right), day.date, day.date,
                            sources=sources).bars
         bars[right] = {f"{b.start:%H:%M}": b for b in found if b.volume != 0 and b.low > 0}
-    market, stop_worse, again_worse = (math.ceil(Fraction(x) / step) for x in (
-        fills.market_slippage, fills.stop_slippage, fills.reentry_slippage))
+    stop_worse = math.ceil(Fraction(fills.stop_slippage) / step)
+    table = fills.market_slippage if isinstance(fills.market_slippage, tuple) else (
+        (Decimal(0), fills.market_slippage),)
+
+    def market(price: int) -> int:
+        """Steps between the traded price and the one an ordinary order gets."""
+        rupees = table[-1][1]
+        for upto, worse in reversed(table):
+            if price * step <= Fraction(upto):
+                rupees = worse
+        return math.ceil(Fraction(rupees) / step)
+
     enter, leave, late = (f"{t:%H:%M}" for t in (spec.entry_time, spec.exit_time, spec.last_entry_time))
     percent = {name: Fraction(str(value)) / 100 for name, value in (
         ("stop", spec.leg_stop_pct), ("drop", spec.reentry_drop_pct), ("limit", fills.stop_limit_pct))}
@@ -159,17 +170,21 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         level = math.floor(leg.peak * (1 - percent["drop"])) if percent["drop"] else leg.first
         if (percent["drop"] or leg.peak > leg.first) and now <= level and at < late and leg.again < spec.reentries:
             leg.again += 1
-            sell(at, right, max(1, now - again_worse), now)
+            sell(at, right, max(1, now - market(now)), now)
             if now >= leg.stop:  # sold so far below the market that it is past the stop already
                 cover(at, right, now + stop_worse, now)
 
     def result() -> Fraction:
-        """Rupees after charges, the open legs at their last prices."""
+        """Rupees after charges if the open legs were bought back now."""
         total = Fraction(0)
         for _, _, side, price in deals:
             total += (1 if side == "sell" else -1) * price * step * day.quantity
             total -= Fraction(_charges(spec, day, side, price), 100)
-        return total - sum(leg.price * step * day.quantity for leg in legs.values() if leg.held)
+        for leg in legs.values():
+            if leg.held:
+                price = leg.price + market(leg.price)
+                total -= price * step * day.quantity + Fraction(_charges(spec, day, "buy", price), 100)
+        return total
 
     for at in _clock(spec, day):
         now = {right: bars[right].get(at) for right in legs}
@@ -179,7 +194,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
             entered = True
             for right, bar in now.items():
                 assert bar
-                legs[right].first = max(1, steps(bar.open) - market)
+                legs[right].first = max(1, steps(bar.open) - market(steps(bar.open)))
                 sell(at, right, legs[right].first, steps(bar.open))
                 legs[right].low = legs[right].sold
         elif at >= leave:
@@ -189,7 +204,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         if closing:
             for right, walk in walks.items():
                 if legs[right].held:
-                    cover(at, right, walk[0][0][0] + market, 0)
+                    cover(at, right, walk[0][0][0] + market(walk[0][0][0]), 0)
             if not any(leg.held for leg in legs.values()):
                 break
             continue
@@ -226,7 +241,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
     for right, leg in legs.items():
         if leg.held:
             closing_price = [bars[right][m].close for m in _clock(spec, day) if m in bars[right]][-1]
-            cover(_clock(spec, day)[-1], right, steps(closing_price) + market, 0)
+            cover(_clock(spec, day)[-1], right, steps(closing_price) + market(steps(closing_price)), 0)
     return deals
 
 

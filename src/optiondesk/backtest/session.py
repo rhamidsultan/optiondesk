@@ -9,8 +9,9 @@
 What is decided on a price is filled at a later one: the first sale at the first price from `entry_time` on; the
 square-off at the first price from `exit_time` on; a day limit, looked at when a minute is over, at the first price of
 the next one. Only stops and re-entries happen inside a minute, because their orders wait at the exchange. A leg
-without a price waits for one. A day limit counts what was really paid: fills, their charges, and the open legs at the
-minute's last price. Money is in whole paise, prices are rupees as Decimals on the exchange's price step.
+without a price waits for one. A day limit counts what closing at that moment would leave
+(#232): the fills and their charges, and for the open legs the price to buy them back with its charges. Money is in
+whole paise, prices are rupees as Decimals on the exchange's price step.
 """
 from __future__ import annotations
 
@@ -86,9 +87,13 @@ class Session:
 
     @property
     def net(self) -> int:
-        """After charges, with the open legs at their last prices."""
-        still = sum(paise(self.marks[r], self.quantity) for r in RIGHTS if self.is_open(r))
-        return self.gross - self.charges - still
+        """After all charges, as if everything that is open were bought back now."""
+        still = [self._to_close(self.marks[r]) for r in RIGHTS if self.is_open(r)]
+        return self.gross - self.charges - sum(paise(p, self.quantity) + self.charge(BUY, p) for p in still)
+
+    def _to_close(self, traded: Decimal) -> Decimal:
+        """What buying back costs when this is the last price: the ask lies above it."""
+        return up(traded + self.fills.market(traded), self.tick)
 
     def close_by_hand(self, rights: Iterable[str]) -> None:
         """The owner closes these options: bought back at the first price from the next minute on."""
@@ -150,7 +155,7 @@ class Session:
         sold = {}
         for right in RIGHTS:
             traded = bars[right].open
-            sold[right] = down(traded - self.fills.market_slippage, self.tick)
+            sold[right] = down(traded - self.fills.market(traded), self.tick)
             self._record(at, right, SELL, sold[right], traded, None, ENTRY, bars[right].source)
         self.cycle = Cycle(self.spec, self.fills, self.tick, sold)
         self.marks = {right: bars[right].open for right in RIGHTS}
@@ -208,7 +213,7 @@ class Session:
 
     def _buy(self, at: datetime, right: str, traded: Decimal, reason: str, source: str) -> None:
         assert self.cycle
-        self._record(at, right, BUY, up(traded + self.fills.market_slippage, self.tick), traded, None, reason,
+        self._record(at, right, BUY, self._to_close(traded), traded, None, reason,
                      source)
         self.cycle.legs[right].close()
 
