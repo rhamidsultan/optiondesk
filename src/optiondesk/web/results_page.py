@@ -59,7 +59,7 @@ def why_not(session: Session, kept: PaperDay) -> str:
     word, _, more = kept.compared.partition(" ")
     if word == runner.LEFT_ALONE:
         return f"the backtest leaves it out: {more}"
-    if session.started_at.date() == kept.day.date and session.started_at.time() > session.spec.entry_time:
+    if runner.started_late(session, kept.day.date):
         return "it was started during the day"
     return kept.day.reason if kept.day.state == LEFT and not kept.day.filtered else ""
 

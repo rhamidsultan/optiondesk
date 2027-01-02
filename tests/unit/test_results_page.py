@@ -282,3 +282,18 @@ def test_over_the_web(w, sessions):  # noqa: F811
     page = phone.get(f"/results?s={one}&s={two}")
     assert page.status_code == 200 and page.text.count("<h1") == 1 and "style=" not in page.text
     assert page.text.count("shown</span>") == 2 and phone.get("/results?s=99").status_code == 404
+
+
+@tc("TC-I219-01-1")
+def test_a_day_it_was_started_in_counts_on_neither_page(sessions, url):  # noqa: F811
+    from optiondesk.backtest.runs import Runs
+    from optiondesk.web import paper_page
+    runs, one = Runs(url), begin(sessions, "Late", at("10:00", MONDAY))
+    runs.create_schema()
+    keep(sessions, one, MONDAY, -4000, runner.STARTED_LATE)
+    keep(sessions, one, date(2026, 2, 3), 100)
+    body = paper_page.body(None, runs, sessions, lambda: at("18:00", date(2026, 2, 3)), {"id": str(one)})[1]
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).replace("\u2060", "").split())
+    assert "+₹100.00 after charges on 1 finished day; 1 left out, see there." in text
+    assert "Mon 2 Feb started during the day, does not count −₹4,000.00" in text
+    assert figures(page(sessions)[1])[0]["Result"] == "+₹100"

@@ -171,12 +171,17 @@ def compare(sessions: Sessions, store: Store) -> int:
     return done
 
 
+def started_late(session: Session, day: date) -> bool:
+    """Whether it was started after that day's entry time: then the day is not one of its rules."""
+    return session.started_at.date() == day and session.started_at.time() > session.spec.entry_time
+
+
 def compared(sessions: Sessions, store: Store, session: Session, kept: PaperDay) -> str:
     """One of the words above."""
     paper = kept.day
     if any(order.at < kept.until for order in sessions.orders(session.id, paper.date)):
         return BY_HAND
-    if session.started_at.date() == paper.date and session.started_at.time() > session.spec.entry_time:
+    if started_late(session, paper.date):
         return STARTED_LATE
     again = Backtest(store, session.spec).day(paper.date)
     if again.trades == paper.trades:

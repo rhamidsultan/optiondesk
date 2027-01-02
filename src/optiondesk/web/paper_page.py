@@ -278,7 +278,8 @@ COMPARED = {
     runner.NEAR: "The backtest of this day, run afterwards on the checked prices, makes the same trades at nearly the "
                  "same prices: some stored prices have changed a little since.",
     runner.BY_HAND: "Not compared with the backtest: you closed something yourself.",
-    runner.STARTED_LATE: "Not compared with the backtest: the session was started during the day.",
+    runner.STARTED_LATE: "Not compared with the backtest, and not in the total of its days: the session was started "
+                         "during the day.",
 }
 
 
@@ -341,7 +342,7 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
     if not days:
         return ""
     traded = [d for d in days if d.day.state == TRADED]
-    counted = [d for d in traded if counts(d)]
+    counted = [d for d in traded if counts(d) and not runner.started_late(session, d.day.date)]
     left_out = len(traded) - len(counted)
     finished = "1 finished day" if len(counted) == 1 else f"{len(counted)} finished days"
     total = f"<p><strong>{signed(sum(d.day.net for d in counted))}</strong> after charges on {finished}"
@@ -350,18 +351,20 @@ def _earlier(session: Session, days: list[PaperDay]) -> str:
     for d in reversed(days):
         what = f'<td colspan="2"><small>{html.escape(d.day.reason) or "waits"}</small></td>'
         if d.day.state in (OPEN, TRADED):
-            word = "running" if not d.over else _short_word(d)
+            word = "running" if not d.over else _short_word(session, d)
             what = f"<td><small>{word}</small></td><td>{signed(d.day.net)}</td>"
         rows += (f'<tr><td><a href="/paper?id={session.id}&amp;date={d.day.date}#result">'
                  f"{day_text(d.day.date, year=False)}</a></td>{what}</tr>")
     return card(f'{total}<div class="wide"><table class="trades">{rows}</table></div>', "Its days")
 
 
-def _short_word(kept: PaperDay) -> str:
+def _short_word(session: Session, kept: PaperDay) -> str:
     if _again(kept):
         return "shown again"
     if not counts(kept):
         return "does not count"
+    if runner.started_late(session, kept.day.date):
+        return "started during the day, does not count"
     said = {runner.SAME: "as the backtest", runner.NEAR: "as the backtest", runner.OTHER: "backtest differs",
             }.get(kept.compared.partition(" ")[0], "")
     return ", ".join(filter(None, [said, "worked out afterwards" if kept.remark.startswith("worked out") else ""]))
