@@ -13,7 +13,9 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
-- 2027-01-02 — Alerts go to Telegram, and healthchecks.io watches the server from outside (Claude's proposal, to confirm by Hamid). The
+- 2027-01-02 — Which contract is sold on expiry day is a setting of each session, never fixed in code (Hamid). It is `min_dte`: 0 = the
+  expiring one, 1 = the next one.
+- 2027-01-02 — Alerts go to Telegram, and healthchecks.io watches the server from outside (Claude's proposal; Hamid: "Telegram is fine"). The
   bot's key stays in a file on the server that only the alerts program can read.
   A sale or purchase older than 10 minutes is not sent; the result of a day is, up to 12 hours late; warnings always are.
 - 2027-01-02 — **The app is built module by module after the build plan of 2 Jan 2027** (Hamid: "Proceed and build the full app module
