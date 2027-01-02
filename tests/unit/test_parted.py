@@ -121,5 +121,6 @@ def test_another_amount_than_when_it_was_compared_is_told(here, monkeypatch):  #
     idle = replace(kept.day, state=LEFT, filtered=True, reason="India VIX is high", trades=(), net=0)
     monkeypatch.setattr(parted.Backtest, "day", lambda *_: idle)
     told = text(parted.body(here.store, session, replace(kept, compared=f"{runner.OTHER} 1234500")))
-    assert "the backtest now makes ₹0.00 after charges. The backtest sold nothing: India VIX is high. Paper traded." in told
+    assert "the backtest now makes ₹0.00 after charges." in told
+    assert "The backtest sold nothing: India VIX is high. Paper traded." in told
     assert told.count("only paper") == 6
