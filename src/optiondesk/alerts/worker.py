@@ -22,10 +22,11 @@ import psycopg
 
 from optiondesk import calendar as trading_calendar
 from optiondesk import env
-from optiondesk.alerts import telegram
-from optiondesk.alerts.store import CRITICAL, WARNING, Alert, Alerts
+from optiondesk.alerts import health, telegram
+from optiondesk.alerts.store import CRITICAL, WARNING, Alert, Alerts, Event
 from optiondesk.alerts.telegram import Chat, TelegramError
 from optiondesk.alerts.watch import GONE, SILENT, look, market_is_open, trouble
+from optiondesk.backups import Backups
 from optiondesk.beats import Beats
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.intake import folder_of
@@ -62,6 +63,7 @@ class Worker:
     alerts: Alerts
     beats: Beats
     key: FeedKey
+    backups: Backups
     store: Store | None
     folder: Path  # with telegram.json and watchdog.json, or nothing
     where: str  # the environment, as every message begins
@@ -89,12 +91,21 @@ class Worker:
         except RuleMissing:
             late = []  # the calendar ends; the page Health says so
         self.alerts.note(look(self.store, every, seen, self.key.times(), now, ready, late), now)
+        if ready:  # once a minute
+            self._backup(now)
         self._telegram(now)
         self._watchdog(now, running=any(not s.stopped_at for s, _ in every), alive=bool(
             seen and now - seen.seen_at <= SILENT))
         if not self.tidied or now - self.tidied > TIDY:
             self.alerts.tidy(now)
             self.tidied = now
+
+    def _backup(self, now: datetime) -> None:
+        """Once a week while it lasts: nobody must act at once, and nobody may forget it."""
+        found, week = health.backup(self.backups.state(), now), now.astimezone(INDIA).isocalendar()
+        if found.state == health.BAD:
+            self.alerts.note([Event(f"backup:{week.year}-{week.week}", "trouble", WARNING, "The backup needs you",
+                                    found.text)], now)
 
     def _telegram(self, now: datetime) -> None:
         to = Chat.load(self.folder / "telegram.json")
@@ -151,7 +162,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     environment, url = env.current(), os.environ["OD_DATABASE_URL"]
     prices = os.environ.get("OD_PRICES")
-    worker = Worker(Sessions(url), Alerts(url), Beats(url), FeedKey(url),
+    worker = Worker(Sessions(url), Alerts(url), Beats(url), FeedKey(url), Backups(url),
                     Store(Path(prices), also=folder_of(environment)) if prices else None,
                     Path(os.environ.get("OD_ALERTS") or "/etc/optiondesk-alerts"), environment.name.upper())
     parent = os.getppid()

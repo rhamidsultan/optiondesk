@@ -16,6 +16,7 @@ from optiondesk.alerts.telegram import Chat, TelegramError
 from optiondesk.alerts.worker import Worker
 from optiondesk.backtest.engine import LEFT
 from optiondesk.backtest.session import DAY_STOP
+from optiondesk.backups import Backups
 from optiondesk.beats import Beats
 from optiondesk.paper import runner
 from optiondesk.paper.admin import FeedKey
@@ -56,7 +57,8 @@ class Phone:
 @pytest.fixture
 def work(sessions, store, url, tmp_path_factory) -> Worker:  # noqa: F811
     folder, pings = tmp_path_factory.mktemp("keys"), []
-    out = Worker(sessions, Alerts(url), Beats(url), FeedKey(url), store, folder, "STAGING", Phone(), pings.append)
+    out = Worker(sessions, Alerts(url), Beats(url), FeedKey(url), Backups(url), store, folder, "STAGING", Phone(),
+                 pings.append)
     for keeper in (out.alerts, out.beats, out.key):
         keeper.create_schema()
     out.pings = pings
@@ -487,7 +489,8 @@ def test_the_page(work):
 def test_the_page_health(work, tmp_path):
     now = at("11:00")
     work.sessions.look(Seen("live", now, now, now, now))
-    body = alerts_page.health(work.alerts, work.beats, work.sessions, work.store, tmp_path, "1.0 <x>", now)
+    body = alerts_page.health(work.alerts, work.beats, work.sessions, work.backups, work.store, tmp_path, "1.0 <x>",
+                              now)
     text = text_of(body)
     assert "Backtests problem Was never heard of." in text and "Paper trading works Runs." in text and "<x>" not in body
     assert "Not connected: if this server dies, nobody tells you." in text and "GB free of" in text

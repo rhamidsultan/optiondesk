@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Backup (2 Jan 2027)
+- #116, module 3 of the build plan: a backup of the database every night, encrypted for a key that is only on Hamid's Mac, which fetches
+  it. The first set-up and `get-backup.command rehearse` restore it into a trial database and compare every table; `restore` goes back
+  for real and sets the present database aside. Health says when a backup, its copy on the Mac or a rehearsal is missing, and an
+  alert comes once a week while it is. The storage bucket of module 9 can hold a copy later. Not on staging yet.
+
 ## Alerts and health (2 Jan 2027)
 - #229, module 2 of the build plan: a program of its own sends messages to Hamid's Telegram: what a paper session sold and bought back,
   the result of each day, whether the next day is ready (19:00 IST the evening before, 08:15 IST), and a warning when paper trading

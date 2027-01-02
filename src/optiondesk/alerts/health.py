@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from optiondesk import calendar as trading_calendar
 from optiondesk.alerts.store import Channel
 from optiondesk.alerts.watch import market_is_open
+from optiondesk.backups import State
 from optiondesk.paper.feed import lag
 from optiondesk.paper.ready import EXCHANGE
 from optiondesk.paper.sessions import Seen
@@ -18,6 +19,9 @@ from optiondesk.words import day_text
 GOOD, LATE, BAD = "good", "late", "bad"
 AMBER, RED = timedelta(minutes=1), timedelta(minutes=2)
 LOW, FULL = 15, 5  # percent of the disk still free
+DAILY = timedelta(hours=36)  # a night was missed
+MISSED, LOST = timedelta(days=3), timedelta(days=7)  # since the newest one on the Mac
+TRIED = timedelta(days=35)  # a rehearsal a month
 BEHIND = timedelta(days=1)  # the recorded day comes over in the evening
 
 
@@ -74,6 +78,27 @@ def disk(free: int, size: int) -> Check:
     return Check("Disk", state, f"{free / 2**30:.1f} GB free of {size / 2**30:.0f} GB.")
 
 
+def backup(known: State | None, now: datetime) -> Check:
+    """A backup counts once it is on the Mac: one on this server dies with it."""
+    name = "Backup"
+    if known is None:
+        return Check(name, LATE, "Not set up: if this server is lost, its history is lost.")
+    if now - known.made > DAILY:
+        return Check(name, BAD, f"The last one is of {_day(known.made)}; there should be one every night.")
+    if known.safe is None or now - known.safe > MISSED:
+        last = f"The last one on your Mac is of {_day(known.safe)}." if known.safe else "None has reached your Mac."
+        return Check(name, BAD if known.safe is None or now - known.safe > LOST else LATE,
+                     f"{last} Switch the Mac on in the evening, or run deploy/get-backup.command there.")
+    if known.rehearsed is None or now - known.rehearsed > TRIED:
+        last = f"Last tried on {_day(known.rehearsed)}." if known.rehearsed else "Never tried."
+        return Check(name, LATE, f"{last} On the Mac run: bash ~/Trading/optiondesk/deploy/get-backup.command rehearse")
+    return Check(name, GOOD, f"On your Mac up to {_day(known.safe)}. Restoring was tried on {_day(known.rehearsed)}.")
+
+
+def _day(at: datetime) -> str:
+    return day_text(at.astimezone(INDIA).date(), year=False)
+
+
 def way(name: str, channel: Channel | None, what: str, without: str) -> Check:
     if not channel or not channel.label:
         return Check(name, LATE, without)
@@ -84,11 +109,13 @@ def way(name: str, channel: Channel | None, what: str, without: str) -> Check:
 
 
 def checks(beats: Mapping[str, datetime], seen: Seen | None, faults: Sequence[str], last: date | None,
-           space: tuple[int, int] | None, channels: Mapping[str, Channel], now: datetime) -> list[Check]:
+           space: tuple[int, int] | None, known: State | None,
+           channels: Mapping[str, Channel], now: datetime) -> list[Check]:
     return [Check("Web pages", GOOD, "You are reading one."), Check("Database", GOOD, "Answers."),
             paper(seen.seen_at if seen else None, faults, now),
             live(seen.until if seen else None, now), heard("Backtests", beats.get("backtest"), now),
             heard("Alerts", beats.get("alerts"), now), prices(last, now), *([disk(*space)] if space else []),
+            backup(known, now),
             way("Telegram", channels.get("telegram"), "Messages arrive there.",
                 "Not connected: no message reaches you."),
             way("Outside watchdog", channels.get("watchdog"), "It tells you when this server is gone.",

@@ -27,6 +27,7 @@ from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
+from optiondesk.backups import Backups
 from optiondesk.beats import Beats
 from optiondesk.build import build_info
 from optiondesk.paper.admin import FeedKey
@@ -181,6 +182,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     runs = Runs(auth.settings.database_url, auth.store.now)
     papers, feed_key = Sessions(auth.settings.database_url), FeedKey(auth.settings.database_url)
     alerts, beats = Alerts(auth.settings.database_url), Beats(auth.settings.database_url)
+    backups = Backups(auth.settings.database_url)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -385,7 +387,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/health-page", response_class=HTMLResponse)
     def health_page(request: Request) -> str:
-        content = alerts_page.health(alerts, beats, papers, price_store, prices, version, auth.store.now())
+        content = alerts_page.health(alerts, beats, papers, backups, price_store, prices, version, auth.store.now())
         return pages.signed_in(environ, "Health", content, "health-page", request.state.session.expires_at)
 
     @app.post("/api/alerts/{what}")

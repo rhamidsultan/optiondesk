@@ -9,6 +9,7 @@ from typing import Any
 
 from optiondesk.alerts.health import GOOD, LATE, Check, checks
 from optiondesk.alerts.store import CRITICAL, INFO, MUTABLE, WARNING, Alert, Alerts, Event
+from optiondesk.backups import Backups
 from optiondesk.beats import Beats
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.quality import stored_days
@@ -79,8 +80,8 @@ def _check(check: Check) -> str:
             f"<dd>{html.escape(check.text)}</dd></div>")
 
 
-def health(alerts: Alerts, beats: Beats, sessions: Sessions, store: Store | None, folder: Path | None, version: str,
-           now: datetime) -> str:
+def health(alerts: Alerts, beats: Beats, sessions: Sessions, backups: Backups, store: Store | None, folder: Path | None,
+           version: str, now: datetime) -> str:
     seen = sessions.feed()
     days = stored_days(store, "NIFTY") if store else []
     space = None
@@ -89,7 +90,7 @@ def health(alerts: Alerts, beats: Beats, sessions: Sessions, store: Store | None
         space = (disk.free, disk.total)
     found = checks(beats.all(), seen, [f"{s.name} cannot be worked out: {s.fault}." for s in sessions.all()
                                         if s.fault and not s.stopped_at], days[-1] if days else None, space,
-                   alerts.channels(), now)
+                   backups.state(), alerts.channels(), now)
     bad = [c for c in found if c.state != GOOD]
     kind = "warn" if any(c.state != LATE for c in bad) else "status"
     top = ("<p class=\"status\"><strong>Every part works.</strong></p>" if not bad else

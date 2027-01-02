@@ -72,6 +72,9 @@ parts_of() {  # the containers of a version; one without the label does everythi
   echo "$parts"
 }
 
+[ ! -e /usr/local/sbin/optiondesk-backup ] \
+  || install -o root -g root -m 0755 "$HERE/backup.sh" /usr/local/sbin/optiondesk-backup  # the nightly one is this one too
+
 start() {  # the public door is shut first, and opened again only by publish
   export OD_IMAGE="$1" OD_APP_MEMORY=1000m  # every later compose call needs it
   read -ra PARTS <<<"$(parts_of "$1")"
