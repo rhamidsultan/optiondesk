@@ -82,13 +82,13 @@ def test_the_same_fault_again_later_is_told_again(work):  # noqa: F811
     start(work.sessions, at("09:05"), "Usual")
     run(work, at("11:00"))
     got = []
-    for when, fault in (("11:01", "OSError: disk"), ("11:02", ""), ("13:00", "OSError: disk")):
+    for when, fault in (("11:01", "OSError: disk"), ("11:02", ""), ("11:06", ""), ("13:00", "OSError: disk")):
         work.sessions.fault(1, fault)
         work.sessions.look(Seen("live", at("08:00"), at(when), at(when), at(when)))
         before = len(work.ask.got)
         work.once(at(when))
         got.append(len([t for t, _ in work.ask.got[before:] if "⚠️" in t and "cannot be worked out" in t]))
-    assert got == [1, 0, 1]
+    assert got == [1, 0, 0, 1]
 
 
 @tc("TC-I229-01-3")
@@ -248,7 +248,8 @@ def test_the_warning_of_a_loss_limit_still_comes_with_day_results_muted(work):  
     runner.look(work.sessions, work.store, Hand(at("15:30")))
     kept = work.sessions.day(1, DAY)
     trades = (*kept.day.trades[:-1], replace(kept.day.trades[-1], reason=DAY_STOP))
-    found = watch._day(work.sessions.get(1), replace(kept, day=replace(kept.day, trades=trades, net=-250_000)))
+    found = watch._day(work.sessions.get(1), replace(kept, day=replace(kept.day, trades=trades, net=-250_000)),
+                       at("15:31"))
     assert found[0].level == WARNING
     work.alerts.mute("day", True)
     work.alerts.note(found, at("15:31"))

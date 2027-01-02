@@ -25,7 +25,7 @@ from optiondesk import env
 from optiondesk.alerts import telegram
 from optiondesk.alerts.store import CRITICAL, WARNING, Alert, Alerts
 from optiondesk.alerts.telegram import Chat, TelegramError
-from optiondesk.alerts.watch import SILENT, look, market_is_open, trouble
+from optiondesk.alerts.watch import GONE, SILENT, look, market_is_open, trouble
 from optiondesk.beats import Beats
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.intake import folder_of
@@ -47,7 +47,7 @@ TELEGRAM, OUTSIDE = "telegram", "watchdog"
 def worded(alert: Alert, where: str, now: datetime) -> str:
     """One that comes late, or again, says of when it is."""
     late = f"\nThis is of {alert.made_at.astimezone(INDIA):%H:%M} IST." if (
-        now - alert.made_at > DELAY and alert.kind != "trade") else ""
+        now - alert.made_at > DELAY and alert.kind not in ("trade", "day")) else ""
     return f"{MARKS.get(alert.level, '')}{where} · {alert.title}\n{alert.text}".rstrip() + late
 
 
@@ -82,7 +82,7 @@ class Worker:
         ready = not self.asked or now - self.asked >= MINUTE
         self.asked = now if ready else self.asked
         found = trouble(every, seen, now)
-        self.alerts.troubles(found or [], now, judged=found is not None)
+        self.alerts.troubles(found, now, hidden=any(e.key == GONE for e in found or ()))
         try:
             before = trading_calendar.current().previous_trading_day(EXCHANGE, today)
             late = [(s, self.sessions.day(s.id, before)) for s in sessions]

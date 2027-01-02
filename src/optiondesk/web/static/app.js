@@ -220,7 +220,7 @@ if (page === "alerts") {
       button.remove();
       alert.focus();
       say("Marked as seen.", true);
-    }).then((failed) => failed && button.focus());
+    }).then((failed) => { if (failed) { button.focus(); button.scrollIntoView({ block: "nearest" }); } });
   });
   document.querySelectorAll("[data-mute]").forEach((box) => box.addEventListener("change", async () => {
     box.disabled = true;
@@ -239,17 +239,17 @@ if (page === "alerts") {
       for (let i = 0; i < 10 && !sent; i += 1) {
         await new Promise((done) => setTimeout(done, 2000));
         try {
-          const fresh = await now(), found = fresh.querySelector("[data-alert]");
+          const fresh = await now(), found = fresh.querySelector("[data-kind=test]");
           sent = Number(found?.dataset.alert || 0) > before && found.dataset.state !== "not sent";
           why = fresh.querySelector("main .warn")?.textContent || "";
-          if (sent) document.querySelector(".alerts, #none")?.replaceWith(fresh.querySelector(".alerts"));
+          if (sent) document.getElementById("latest").replaceWith(fresh.getElementById("latest"));
         } catch { why = "No connection to the server."; }
       }
       if (!sent) throw new Error("The test has not been sent yet. " + why);
       say("Sent. Look at your phone.", true);
     });
     test.disabled = false;
-    test.focus();
+    if (document.activeElement === document.body) test.focus({ preventScroll: true });
   });
 }
 if (page === "paper" || page === "home") {

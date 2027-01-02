@@ -22,6 +22,7 @@ from optiondesk.words import day_text, signed_text
 
 log = logging.getLogger("optiondesk.alerts")
 FRESH = timedelta(minutes=10)  # an older trade is no news
+GONE = "gone"
 SILENT = timedelta(seconds=60)  # a runner that looks twice a second is gone by then
 STOPPED = timedelta(minutes=1)  # prices this far behind, beyond the minute that is going on
 SETTLED = timedelta(minutes=3)  # after the opening
@@ -60,19 +61,20 @@ def _trades(session: Session, kept: PaperDay, now: datetime) -> list[Event]:
     return out
 
 
-def _day(session: Session, kept: PaperDay, late: bool = False) -> list[Event]:
+def _day(session: Session, kept: PaperDay, now: datetime) -> list[Event]:
     day = kept.day
     if not kept.over or day.state not in (TRADED, LEFT):
         return []
     key, title = f"day:{session.id}:{day.date}", f"{session.name}, {day_text(day.date, year=False)}"
+    hours = trading_calendar.current().session(EXCHANGE, SEGMENT, day.date)
+    at = min(now, datetime.combine(day.date, hours.close, INDIA))  # a result that comes days later is no news
     if day.state == LEFT:
-        return [Event(key, "day", INFO, title, f"Sold nothing: {day.reason}.")]
+        return [Event(key, "day", INFO, title, f"Sold nothing: {day.reason}.", at)]
     ended = {DAY_STOP: " It reached its loss limit.", DAY_TARGET: " It reached its profit target."}.get(
         day.trades[-1].reason, "")
-    after = " Its last prices came after the day." if late else ""
     doubt = f" This day does not count: {kept.left_out}." if kept.left_out else ""
     return [Event(key, "day", WARNING if ended and day.net < 0 else INFO, title,
-                  f"Done: {signed_text(day.net)} after charges.{ended}{after}{doubt}")]
+                  f"Done: {signed_text(day.net)} after charges.{ended}{doubt}", at)]
 
 
 def trouble(today: Today, seen: Seen | None, now: datetime) -> list[Event] | None:
@@ -89,7 +91,7 @@ def trouble(today: Today, seen: Seen | None, now: datetime) -> list[Event] | Non
                     f"It is tried again every minute. Tell Claude: {s.fault}") for s, _ in running if s.fault]
     if not seen or now - seen.seen_at > SILENT:
         stops = " No stop is watched until it is back; then it makes up for the time in between." if sold else ""
-        return [*faults, Event("gone", "trouble", WARNING, "Paper trading has stopped",
+        return [*faults, Event(GONE, "trouble", WARNING, "Paper trading has stopped",
                                f"The program on the server does not answer.{stops}")]
     behind = lag(seen.now, seen.until)
     if seen.until is None or behind and behind > STOPPED:
@@ -130,10 +132,10 @@ def look(store: Store | None, today: Today, seen: Seen | None, key: Key, now: da
     out = []
     for session, kept in today:
         if kept:
-            out += _trades(session, kept, now) + _day(session, kept)
+            out += _trades(session, kept, now) + _day(session, kept, now)
     for session, kept in late:
         if kept:
-            out += _day(session, kept, late=True)
+            out += _day(session, kept, now)
     if not ready or not (now.time() >= EVENING or MORNING <= now.time() < NOON):
         return out
     try:

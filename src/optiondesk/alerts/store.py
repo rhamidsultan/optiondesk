@@ -10,13 +10,15 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from optiondesk.prices.store import INDIA
+
 INFO, WARNING, CRITICAL = "info", "warning", "critical"
 MUTABLE = {"trade": "Sales and purchases", "day": "Result of each day", "ready": "Ready for the next trading day"}
 AGAIN = timedelta(minutes=2)  # a critical one that was not seen
 # what could not be sent in time says nothing new any more; the result of a day is still welcome later
 LATE = {"trade": timedelta(minutes=10), "ready": timedelta(hours=1)}
 OLD = timedelta(hours=12)
-REST = timedelta(minutes=10)  # the same trouble so soon again is the same trouble
+STEADY = timedelta(minutes=3)  # a trouble is over when it was away for so long
 WAITS = (0, 10, 30, 60, 120, 300)  # seconds between two tries
 KEPT = timedelta(days=90)
 SCHEMA = """
@@ -31,7 +33,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   sent_at timestamptz,
   tried_at timestamptz,
   tries integer NOT NULL DEFAULT 0,
-  seen_at timestamptz);
+  seen_at timestamptz,
+  good_since timestamptz);
 CREATE TABLE IF NOT EXISTS alert_mutes (kind text PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS alert_channels (
   name text PRIMARY KEY,
@@ -111,27 +114,36 @@ class Alerts:
                 new += cur.rowcount
         return new
 
-    def troubles(self, now_on: Sequence[Event], now: datetime, judged: bool = True) -> None:
-        """`now_on`: every trouble there is at this moment. One is told when it begins and, if `judged`, when it is
-        over. While it lasts its key is "open:..."; then another one of its kind can begin."""
+    def troubles(self, now_on: Sequence[Event] | None, now: datetime, hidden: bool = False) -> None:
+        """`now_on`: every trouble there is at this moment; None when nobody can tell. One is told when it begins and
+        when it has been over for a while. `hidden`: one of them hides whether the others are over. While a trouble lasts
+        its key is "open:..."; then another one of its kind can begin."""
         with self._tx() as cur:
-            cur.execute("SELECT id, key, title, sent_at FROM alerts WHERE key LIKE 'open:%%' FOR UPDATE")
-            was = {r["key"]: r for r in cur.fetchall()}
-            still = {f"open:{e.key}": e for e in now_on}
-            for key, r in was.items():
-                if key not in still:
-                    cur.execute("UPDATE alerts SET key = %s WHERE id = %s", (f"{key[5:]}:{r['id']}", r["id"]))
-                    if judged and r["sent_at"]:
+            cur.execute("SELECT id, key, title, sent_at, good_since FROM alerts WHERE key LIKE 'open:%%' FOR UPDATE")
+            still = {f"open:{e.key}": e for e in now_on or ()}
+            for r in cur.fetchall():
+                if still.pop(r["key"], None):
+                    cur.execute("UPDATE alerts SET good_since = NULL WHERE id = %s", (r["id"],))
+                elif now_on is None:
+                    self._close(cur, r)
+                elif not hidden and not r["good_since"]:
+                    cur.execute("UPDATE alerts SET good_since = %s WHERE id = %s", (now, r["id"]))
+                elif not hidden and now - r["good_since"] >= STEADY:
+                    self._close(cur, r)
+                    if r["sent_at"]:
                         cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
                                     "(%s, 'trouble', %s, %s, '', %s) ON CONFLICT (key) DO NOTHING",
-                                    (f"over:{r['id']}", INFO, f"Over: {r['title']}", now))
+                                    (f"over:{r['id']}", INFO, f"Over: {r['title']}", r["good_since"]))
+                    else:
+                        cur.execute("UPDATE alerts SET text = text || %s WHERE id = %s", (
+                            f"\nIt was over at {r['good_since'].astimezone(INDIA):%H:%M} IST.", r["id"]))
             for key, e in still.items():
-                cur.execute("SELECT 1 FROM alerts WHERE starts_with(key, %s) AND made_at > %s LIMIT 1",
-                            (f"{key[5:]}:", now - REST))
-                if key not in was and not cur.fetchone():
-                    cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
-                                "(%s, %s, %s, %s, %s, %s) ON CONFLICT (key) DO NOTHING",
-                                (key, e.kind, e.level, e.title, e.text, now))
+                cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
+                            "(%s, %s, %s, %s, %s, %s)", (key, e.kind, e.level, e.title, e.text, now))
+
+    @staticmethod
+    def _close(cur: psycopg.Cursor[dict[str, Any]], r: dict[str, Any]) -> None:
+        cur.execute("UPDATE alerts SET key = %s WHERE id = %s", (f"{r['key'][5:]}:{r['id']}", r["id"]))
 
     def due(self, now: datetime) -> list[Alert]:
         """What is to be sent now, the urgent first."""

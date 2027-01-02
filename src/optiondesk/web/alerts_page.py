@@ -38,7 +38,8 @@ def _one(alert: Alert, muted: set[str]) -> str:
               f' aria-label="Seen: {html.escape(alert.title)}">Seen</button>'
               if alert.level != INFO and not alert.seen_at else "")
     text = "<br>".join(html.escape(line) for line in alert.text.splitlines())
-    return (f'<li class="alert {alert.level}" tabindex="-1" data-alert="{alert.id}" data-state="{state}"><p><strong>'
+    return (f'<li class="alert {alert.level}" tabindex="-1" data-alert="{alert.id}" data-kind="{alert.kind}"'
+            f' data-state="{state}"><p><strong>'
             f'{html.escape(alert.title)}</strong>{"" if alert.kind == "test" else WORDS[alert.level]}</p>'
             f'<p>{text}</p><p class="small">{_moment(alert.made_at)} · {state}</p>{button}</li>')
 
@@ -65,8 +66,9 @@ def body(alerts: Alerts) -> str:
         found[:SHOWN], found[SHOWN:]))
     listed = (first or '<p id="none">None so far.</p>') + (
         f"<details><summary>Show {len(found) - SHOWN} older</summary>{older}</details>" if older else "")
+    latest = f'<div id="latest">{listed}</div>'
     return (f'{MORE}<h1>Alerts</h1><p id="message" class="stick" role="alert"></p>'
-            f'{card(way, "Telegram")}{card(listed, "Latest")}'
+            f'{card(way, "Telegram")}{card(latest, "Latest")}'
             + card(f'{switches}<p class="small">Warnings always come. What is critical comes again every 2 minutes '
                    "until you have seen it. Paper trading never sends critical ones.</p>", "What is sent"))
 

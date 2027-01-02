@@ -111,13 +111,13 @@ def test_the_end_of_a_day_in_words(work):
     runner.look(work.sessions, work.store, Hand(at("15:30")))
     session, kept = work.sessions.get(1), work.sessions.day(1, DAY)
     trades = (*kept.day.trades[:-1], replace(kept.day.trades[-1], reason=DAY_STOP))
-    stopped = watch._day(session, replace(kept, day=replace(kept.day, trades=trades, net=-250_000)))[0]
+    stopped = watch._day(session, replace(kept, day=replace(kept.day, trades=trades, net=-250_000)), at("15:30"))[0]
     assert stopped.level == WARNING and stopped.text == "Done: −₹2,500.00 after charges. It reached its loss limit."
     no = replace(kept.day, state=LEFT, reason="India VIX 26 is above 25", trades=())
-    left = watch._day(session, replace(kept, day=no))
+    left = watch._day(session, replace(kept, day=no), at("15:30"))
     assert left[0].text == "Sold nothing: India VIX 26 is above 25." and left[0].level == INFO
-    assert "does not count: in doubt" in watch._day(session, replace(kept, left_out="in doubt"))[0].text
-    assert watch._day(session, replace(kept, over=False)) == []
+    assert "does not count: in doubt" in watch._day(session, replace(kept, left_out="in doubt"), at("15:30"))[0].text
+    assert watch._day(session, replace(kept, over=False), at("15:30")) == []
 
 
 @tc("TC-I229-01-3")
@@ -130,7 +130,8 @@ def test_what_goes_wrong_while_the_market_is_open(work):
                    "watched until it is back; then it makes up for the time in between."]
     assert work.ask.got[-1][1]  # with a button
     assert run(work, at("12:05"), seen=at("11:59")) == []  # the same time
-    assert run(work, at("12:20"))[0] == "STAGING · Over: Paper trading has stopped"
+    assert run(work, at("12:20")) == []
+    assert run(work, at("12:23")) == ["STAGING · Over: Paper trading has stopped\nThis is of 12:20 IST."]
     assert "has stopped" in run(work, at("13:00"), seen=at("12:55"))[0]  # another time
 
 
@@ -143,10 +144,26 @@ def test_prices_that_stop_are_told_once_and_when_they_are_back(work):
     assert run(work, at("13:08"), until=at("13:05")) == [told.format("13:05")]
     for minute in range(9, 30):  # a minute comes now and then
         assert run(work, at(f"13:{minute:02d}"), until=at(f"13:{minute - 3:02d}")) == []
-    assert run(work, at("13:30")) == ["STAGING · Over: The prices have stopped"]
-    assert run(work, at("13:33"), until=at("13:30")) == [told.format("13:30")]
-    run(work, at("13:34"))
-    assert run(work, at("13:37"), until=at("13:34")) == []  # so soon again: nothing new
+    assert run(work, at("13:30")) == [] == run(work, at("13:32"), until=at("13:29"))  # good for a moment only
+    assert run(work, at("13:33")) == []
+    assert run(work, at("13:36")) == ["STAGING · Over: The prices have stopped\nThis is of 13:33 IST."]
+    assert run(work, at("13:39"), until=at("13:36")) == [told.format("13:36")]  # a new one at once
+    got = run(work, at("13:45"), seen=at("13:40"), until=at("13:36"))  # and then paper trading is gone as well
+    assert len(got) == 1 and "Paper trading has stopped" in got[0]
+    assert run(work, at("13:50"), seen=at("13:40"), until=at("13:36")) == []  # nobody says that the prices are back
+
+
+@tc("TC-I229-01-3")
+def test_a_warning_that_comes_after_its_trouble_says_so(work):
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("11:00"))
+    work.ask.down = "Telegram could not be reached"
+    run(work, at("11:05"), seen=at("11:00"))
+    run(work, at("11:10"))
+    run(work, at("11:14"))
+    work.ask.down = ""
+    got = run(work, at("13:00"))
+    assert len(got) == 1 and got[0].endswith("It was over at 11:10 IST.\nThis is of 11:05 IST.")
 
 
 @tc("TC-I229-01-3")
@@ -163,7 +180,8 @@ def test_a_session_that_fails_twice_is_told_twice(work):
     start(work.sessions, at("09:05"), "Usual")
     run(work, at("10:59"))
     for moment, fault, told in (("11:00", "RuntimeError: odd", True), ("11:02", "RuntimeError: other", False),
-                                ("11:20", "", False), ("13:00", "RuntimeError: odd", True)):
+                                ("11:20", "", False), ("11:24", "", False),
+                                ("13:00", "RuntimeError: odd", True)):
         work.sessions.fault(1, fault)
         work.sessions.look(Seen("live", at("08:00"), at(moment), at(moment), at(moment)))
         before = len(work.ask.got)
@@ -181,8 +199,10 @@ def test_a_day_that_ends_late_is_told(work):
     late = at("00:30", date(2026, 1, 23))
     work.once(late)
     assert work.ask.got[-1][0].startswith("STAGING · Usual, Thu 22 Jan\nDone: ")
-    assert "Its last prices came after the day." in work.ask.got[-1][0]
     work.once(late + timedelta(minutes=5))
+    work.alerts.tidy(late + timedelta(days=200))
+    work.once(at("09:00", date(2026, 1, 23)))  # found a day later: no news
+    assert len([t for t, _ in work.ask.got if "Done" in t]) == 1
     assert len([t for t, _ in work.ask.got if "Done" in t]) == 1
 
 
