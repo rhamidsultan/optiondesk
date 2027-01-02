@@ -64,9 +64,12 @@ class FeedKey:
 
     def times(self) -> tuple[datetime, datetime | None] | None:
         """(made, last used) of the key there is."""
-        with self._connect() as con:
-            row = con.execute("SELECT made_at, used_at FROM feed_key").fetchone()
-            return (row[0], row[1]) if row else None
+        try:
+            with self._connect() as con:
+                row = con.execute("SELECT made_at, used_at FROM feed_key").fetchone()
+        except psycopg.errors.UndefinedTable:  # a new server: its table is made when the app has started
+            return None
+        return (row[0], row[1]) if row else None
 
 
 def main(argv: list[str]) -> int:

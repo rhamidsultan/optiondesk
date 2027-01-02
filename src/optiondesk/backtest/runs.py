@@ -10,7 +10,6 @@ was made with. Nothing in it changes afterwards: another setting is another run.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -23,9 +22,8 @@ from psycopg.rows import dict_row
 
 from optiondesk.backtest.engine import Day
 from optiondesk.build import build_info
-from optiondesk.prices import importer
-from optiondesk.prices.quality import basis
 from optiondesk.prices.store import Store
+from optiondesk.prices.version import price_version
 from optiondesk.spec import Spec, load
 
 WAITING, RUNNING, DONE, FAILED, STOPPED = "waiting", "running", "done", "failed", "stopped"
@@ -56,6 +54,8 @@ CREATE TABLE IF NOT EXISTS backtest_days (
   day date NOT NULL,
   result text NOT NULL,
   PRIMARY KEY (run_id, day));
+ALTER TABLE backtest_runs ADD COLUMN IF NOT EXISTS series bigint;
+ALTER TABLE backtest_runs ADD COLUMN IF NOT EXISTS varied text NOT NULL DEFAULT '';
 """
 
 
@@ -80,6 +80,8 @@ class Run:
     days_all: int | None  # trading days in it; known once it has started
     days_done: int
     net: int  # paise so far
+    series: int | None = None  # runs that try values of one setting together: the number of the first of them
+    varied: str = ""  # that setting
 
     @property
     def spec(self) -> Spec:
@@ -92,15 +94,6 @@ class Run:
         return int(counts.split(" of ")[1]), [date.fromisoformat(d) for d in days.split(", ") if d]
 
 
-def price_version(store: Store) -> str:
-    """Changes whenever other prices were imported, they were checked in another way, or days that waited for their
-    check got it."""
-    log = importer.read_log(store)
-    units = {key: unit["sha256"] for key, unit in log["units"].items()}
-    return hashlib.sha256(json.dumps([basis(), units, log.get("to_check", [])], sort_keys=True).encode()
-                          ).hexdigest()[:16]
-
-
 def outdated(run: Run, store: Store) -> bool:
     """Whether the same question could be answered differently now."""
     return (run.prices, run.version, run.commit) != (price_version(store), *build_info())
@@ -109,7 +102,7 @@ def outdated(run: Run, store: Store) -> bool:
 def _run(row: dict[str, Any]) -> Run:
     return Run(row["id"], row["spec"], row["first_day"], row["last_day"], row["prices"], row["version"],
                row["commit_id"], row["state"], row["note"], row["asked_at"], row["started_at"], row["ended_at"],
-               row["days_all"], row["days_done"], row["net"])
+               row["days_all"], row["days_done"], row["net"], row["series"], row["varied"])
 
 
 class Runs:
@@ -129,25 +122,67 @@ class Runs:
     # --- for the page
 
     def ask(self, spec: Spec, first: date, last: date, *, prices: str, version: str, commit: str) -> int:
+        return self.ask_several([spec], "", first, last, prices=prices, version=version, commit=commit)
+
+    def ask_several(self, specs: list[Spec], varied: str, first: date, last: date, *, prices: str, version: str,
+                    commit: str) -> int:
+        """Runs over the same days that differ in the setting `varied` (#215); the number of the first. They
+        count as one in the queue."""
         if first > last:
             raise CannotRun("The first day must not be after the last day.")
         with self._tx() as cur:
             cur.execute("LOCK TABLE backtest_runs IN SHARE ROW EXCLUSIVE MODE")
-            cur.execute("SELECT count(*) AS n FROM backtest_runs WHERE state = %s", (WAITING,))
+            cur.execute("SELECT count(DISTINCT coalesce(series, id)) AS n FROM backtest_runs WHERE state = %s",
+                        (WAITING,))
             if (cur.fetchone() or {"n": 0})["n"] >= MOST_WAITING:
                 raise CannotRun(f"{MOST_WAITING} runs are waiting already. Let one end first, or stop one.")
-            cur.execute("INSERT INTO backtest_runs (spec, first_day, last_day, prices, version, commit_id, state, "
-                        "asked_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                        (spec.text(), first, last, prices, version, commit, WAITING, self.now()))
-            row = cur.fetchone()
-            assert row
-            return int(row["id"])
+            numbers: list[int] = []
+            for spec in specs:
+                cur.execute("INSERT INTO backtest_runs (spec, first_day, last_day, prices, version, commit_id, state, "
+                            "asked_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                            (spec.text(), first, last, prices, version, commit, WAITING, self.now()))
+                row = cur.fetchone()
+                assert row
+                numbers.append(int(row["id"]))
+            if varied:
+                cur.execute("UPDATE backtest_runs SET series = %s, varied = %s WHERE id = ANY(%s)",
+                            (numbers[0], varied, numbers))
+            return numbers[0]
+
+    def series(self, number: int) -> list[Run]:
+        """In the order in which their values were asked for."""
+        with self._tx() as cur:
+            cur.execute("SELECT * FROM backtest_runs WHERE series = %s ORDER BY id", (number,))
+            return [_run(r) for r in cur.fetchall()]
+
+    def stop_series(self, number: int) -> bool:
+        with self._tx() as cur:
+            cur.execute("UPDATE backtest_runs SET state = %s, ended_at = %s WHERE series = %s "
+                        "AND state IN (%s, %s)",
+                        (STOPPED, self.now(), number, WAITING, RUNNING))
+            return cur.rowcount > 0
+
+    def delete_series(self, number: int) -> bool:
+        """Only when all of them have ended."""
+        with self._tx() as cur:
+            cur.execute("DELETE FROM backtest_runs WHERE series = %s AND NOT EXISTS (SELECT 1 FROM backtest_runs "
+                        "WHERE series = %s AND state IN (%s, %s))", (number, number, WAITING, RUNNING))
+            return cur.rowcount > 0
 
     def all(self, most: int = 50) -> list[Run]:
-        """The newest first."""
+        """The newest first; those of a series count as one of the `most`."""
         with self._tx() as cur:
-            cur.execute("SELECT * FROM backtest_runs ORDER BY id DESC LIMIT %s", (most,))
+            cur.execute("SELECT * FROM backtest_runs WHERE coalesce(series, id) IN (SELECT coalesce(series, id) FROM "
+                        "backtest_runs GROUP BY 1 ORDER BY max(id) DESC LIMIT %s) ORDER BY id DESC", (most,))
             return [_run(r) for r in cur.fetchall()]
+
+    def last_done(self) -> Run | None:
+        """The newest finished one that was asked for alone."""
+        with self._tx() as cur:
+            cur.execute("SELECT * FROM backtest_runs WHERE state = %s AND series IS NULL ORDER BY id DESC LIMIT 1",
+                        (DONE,))
+            row = cur.fetchone()
+            return _run(row) if row else None
 
     def get(self, number: int) -> Run | None:
         with self._tx() as cur:

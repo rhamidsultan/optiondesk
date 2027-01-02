@@ -8,7 +8,6 @@ import ipaddress
 import json
 import logging
 import os
-import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -23,11 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from optiondesk import env as _env
+from optiondesk.alerts.store import Alerts
 from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
-from optiondesk.backtest.worker import Helper
+from optiondesk.beats import Beats
 from optiondesk.build import build_info
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
@@ -35,11 +35,14 @@ from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
 from optiondesk.web import (
+    alerts_page,
     backtest_page,
+    compare_page,
     home_page,
     pages,
     paper_page,
     prices_page,
+    results_page,
     rules_page,
     runs_page,
     straddle_page,
@@ -103,14 +106,9 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             await run_in_threadpool(auth.store.create_schema)
             await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
             await run_in_threadpool(Sessions(auth.settings.database_url).create_schema)
-            await run_in_threadpool(FeedKey(auth.settings.database_url).create_schema)
-        helpers = [Helper(auth.settings.database_url, prices, [sys.executable, "-m", module])
-                   for module in ("optiondesk.backtest.worker", "optiondesk.paper.runner")] if auth and prices else []
-        for helper in helpers:
-            helper.start()
+            for keeper in (FeedKey, Alerts, Beats):
+                await run_in_threadpool(keeper(auth.settings.database_url).create_schema)
         yield
-        for helper in helpers:
-            await run_in_threadpool(helper.end)
 
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -182,6 +180,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     passkeys = auth
     runs = Runs(auth.settings.database_url, auth.store.now)
     papers, feed_key = Sessions(auth.settings.database_url), FeedKey(auth.settings.database_url)
+    alerts, beats = Alerts(auth.settings.database_url), Beats(auth.settings.database_url)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -324,6 +323,27 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         return HTMLResponse(pages.signed_in(environ, "Backtests", content, "runs", request.state.session.expires_at),
                             status)
 
+    @app.get("/compare", response_class=HTMLResponse)
+    def compare(request: Request) -> Response:
+        status, content = compare_page.body(price_store, runs, request.query_params.get("id"),
+                                            request.query_params.get("like", ""))
+        return HTMLResponse(pages.signed_in(environ, "Compare", content, "compare", request.state.session.expires_at),
+                            status)
+
+    @app.get("/api/compare")
+    def compare_state(request: Request) -> Response:
+        found = compare_page.state(runs, request.query_params.get("id", ""))
+        return JSONResponse(found) if found else JSONResponse({"error": "There is no such comparison."}, 404)
+
+    @app.post("/api/compare")
+    async def ask_compare(request: Request) -> Response:
+        try:
+            data = await body(request, "from", "to", "setting", "values")
+            number = await run_in_threadpool(compare_page.ask, price_store, runs, data, version, commit)
+        except (Refused, CannotRun) as e:
+            return JSONResponse({"error": str(e), "values": isinstance(e, compare_page.ValuesWrong)}, 400)
+        return JSONResponse({"id": number})
+
     @app.get("/api/runs")
     def run_state(request: Request) -> Response:
         found = runs_page.state(runs, request.query_params.get("id", ""))
@@ -340,7 +360,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.post("/api/runs/{what}")
     async def change_run(request: Request, what: str) -> Response:
-        action = {"stop": runs_page.stop, "delete": runs_page.delete}.get(what)
+        action = {"stop": runs_page.stop, "delete": runs_page.delete, "stop-series": compare_page.stop,
+                  "delete-series": compare_page.delete}.get(what)
         if action is None:
             raise HTTPException(404)
         try:
@@ -353,8 +374,36 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
 
     @app.get("/paper", response_class=HTMLResponse)
     def paper(request: Request) -> Response:
-        status, content = paper_page.body(paper_store, runs, papers, auth.store.now, dict(request.query_params))
+        status, content = paper_page.body(paper_store, runs, papers, auth.store.now, dict(request.query_params),
+                                          feed_key.times())
         return HTMLResponse(pages.signed_in(environ, "Paper trading", content, "paper",
+                                            request.state.session.expires_at), status)
+
+    @app.get("/alerts", response_class=HTMLResponse)
+    def alerts_list(request: Request) -> str:
+        return pages.signed_in(environ, "Alerts", alerts_page.body(alerts), "alerts", request.state.session.expires_at)
+
+    @app.get("/health-page", response_class=HTMLResponse)
+    def health_page(request: Request) -> str:
+        content = alerts_page.health(alerts, beats, papers, price_store, prices, version, auth.store.now())
+        return pages.signed_in(environ, "Health", content, "health-page", request.state.session.expires_at)
+
+    @app.post("/api/alerts/{what}")
+    async def change_alerts(request: Request, what: str) -> Response:
+        if what not in ("test", "seen", "mute"):
+            raise HTTPException(404)
+        try:
+            data = await body(request, *([] if what == "test" else ["id"]))
+            await run_in_threadpool(alerts_page.change, alerts, what, data, auth.store.now())
+        except ValueError as e:  # Refused is one too
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"ok": True})
+
+    @app.get("/results", response_class=HTMLResponse)
+    def results(request: Request) -> Response:
+        status, content = results_page.body(papers, request.query_params.getlist("s"),
+                                            paper_page.today_of(papers, auth.store.now))
+        return HTMLResponse(pages.signed_in(environ, "Paper results", content, "results",
                                             request.state.session.expires_at), status)
 
     @app.get("/api/paper")
