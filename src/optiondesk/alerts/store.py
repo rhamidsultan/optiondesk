@@ -116,8 +116,8 @@ class Alerts:
 
     def troubles(self, now_on: Sequence[Event] | None, now: datetime, hidden: bool = False) -> None:
         """`now_on`: every trouble there is at this moment; None when nobody can tell. One is told when it begins and
-        when it has been over for a while. `hidden`: one of them hides whether the others are over. While a trouble lasts
-        its key is "open:..."; then another one of its kind can begin."""
+        when it has been over for a while. `hidden`: one of them hides whether the others are over. While a trouble
+        lasts its key is "open:..."; then another one of its kind can begin."""
         with self._tx() as cur:
             cur.execute("SELECT id, key, title, sent_at, good_since FROM alerts WHERE key LIKE 'open:%%' FOR UPDATE")
             still = {f"open:{e.key}": e for e in now_on or ()}
