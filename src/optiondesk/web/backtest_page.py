@@ -54,7 +54,7 @@ def _form(asked: date, stored: list[date], run: Run | None = None) -> str:
             f'{step(before, "‹ {}", "Day before")}{step(after, "{} ›", "Next day")}</nav></section>')
 
 
-def _why(t: Trade, spec: Spec) -> str:
+def reason_of(t: Trade, spec: Spec) -> str:
     level = f"₹{t.level:.2f}" if t.level is not None else ""
     if t.reason == STOPPED:
         jumped = t.traded > (t.level or 0)
@@ -79,7 +79,7 @@ def trades_table(day: Day, spec: Spec) -> str:
         leg = LEGS[line.right]
         if isinstance(line, Trade):
             again = " again" if line.reason == REENTERED else ""
-            what, why = f"{'Sold' if line.side == SELL else 'Bought back'} the {leg}{again}", _why(line, spec)
+            what, why = f"{'Sold' if line.side == SELL else 'Bought back'} the {leg}{again}", reason_of(line, spec)
         else:
             what, why = f"Stop of the {leg} moved", "to its sold price, because the other one stopped"
         note = "" if isinstance(line, Trade) else ' class="note"'

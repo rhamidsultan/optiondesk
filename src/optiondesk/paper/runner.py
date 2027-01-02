@@ -199,11 +199,15 @@ def backtest_net(kept: PaperDay) -> int | None:
     return int(more) if word in (NEAR, OTHER) and more else None
 
 
-def _near(paper: Sequence[Trade], again: Sequence[Trade]) -> bool:
+def near(a: Trade, b: Trade) -> bool:
+    """The same trade but for a price that was stored a little differently."""
     chosen = settings.trading()
-    return len(paper) == len(again) and all(
-        (a.right, a.side, a.reason) == (b.right, b.side, b.reason) and abs(a.price - b.price) <= chosen.paper_rupees
-        and abs(a.at - b.at).total_seconds() <= chosen.paper_minutes * 60 for a, b in zip(paper, again, strict=True))
+    return ((a.right, a.side, a.reason) == (b.right, b.side, b.reason) and abs(a.price - b.price) <= chosen.paper_rupees
+            and abs(a.at - b.at).total_seconds() <= chosen.paper_minutes * 60)
+
+
+def _near(paper: Sequence[Trade], again: Sequence[Trade]) -> bool:
+    return len(paper) == len(again) and all(near(a, b) for a, b in zip(paper, again, strict=True))
 
 
 # --- the process

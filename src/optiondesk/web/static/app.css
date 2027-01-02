@@ -209,6 +209,11 @@ main > details[open] { padding-bottom: 14px; }
 .tried div.small details { margin: 0; }
 .tried div.small summary { line-height: 44px; padding: 0; }
 .tried div.small a { font-size: inherit; font-weight: 600; }
+.tried.two li { display: block; }
+.tried.two dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tried.two dd { white-space: normal; }
+.tried.two p { font-weight: 600; }
+.tried.two div.small p { font-weight: 400; }
 .tried .days { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .tried div.small .days + details { margin-top: 8px; }
 .tried.named > li > p { margin-bottom: 6px; }

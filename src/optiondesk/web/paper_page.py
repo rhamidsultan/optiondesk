@@ -20,7 +20,7 @@ from optiondesk.paper.sessions import PaperDay, Refused, Seen, Session, Sessions
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, check_for_trading, load
-from optiondesk.web import spec_view
+from optiondesk.web import parted, spec_view
 from optiondesk.web.backtest_page import LEGS, trades_table
 from optiondesk.web.parts import card, hero, rail
 from optiondesk.web.rules_page import day_text, number, rupees
@@ -305,7 +305,8 @@ def _checked(kept: PaperDay) -> str:
     return "<ul>" + "".join(f"<li>{line}</li>" for line in out) + "</ul>" if out else ""
 
 
-def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date, lacks: str) -> str:
+def _one_day(store: Store | None, session: Session, kept: PaperDay, orders: list[ByHand], today: date,
+             lacks: str) -> str:
     day = kept.day
     waiting, rights = _waiting(kept, orders)
     buttons = _buttons(session, kept, rights) if day.date == today else ""
@@ -317,14 +318,15 @@ def _one_day(session: Session, kept: PaperDay, orders: list[ByHand], today: date
         else:
             again = "" if session.stopped_at else " It tries again on the next trading day."
         return (f'<p class="status closed"><strong>It sold nothing:</strong> {html.escape(day.reason)}.{again}</p>'
-                f"{_checked(kept)}{buttons}")
+                f"{_checked(kept)}{parted.body(store, session, kept)}{buttons}")
     before = f"{signed(day.net + day.charges)} before {rupees(day.charges)} of charges at Zerodha"
     still = " What is still sold counts at its last price." if kept.legs else ""
     expires = "this day" if day.expiry == day.date else day_text(day.expiry) if day.expiry else ""
     lots = f"{session.spec.lots} lot{'s' if session.spec.lots != 1 else ''} of {day.quantity // session.spec.lots}"
     return (f"<p>{_no_order(kept, today)} {before}.{still}</p>{_legs(kept)}{waiting}{buttons}"
             + card(f"<p>{number(day.strike or 0)} straddle, {lots}, expires {expires}.</p>"
-                   f"{trades_table(day, session.spec)}{_checked(kept)}", "What it did"))
+                   f"{trades_table(day, session.spec)}{_checked(kept)}", "What it did")
+            + parted.body(store, session, kept))
 
 
 def _title(kept: PaperDay, today: date) -> str:
@@ -385,7 +387,8 @@ def _one(store: Store | None, sessions: Sessions, session: Session, clock: Clock
     lacks = "" if session.stopped_at else _lacking(store, session, today)
     lacks = f'<p class="warn">{lacks}</p>' if lacks else ""
     if kept:
-        out += _title(kept, today) + _one_day(session, kept, sessions.orders(session.id, kept.day.date), today, lacks)
+        orders = sessions.orders(session.id, kept.day.date)
+        out += _title(kept, today) + _one_day(store, session, kept, orders, today, lacks)
     elif asked:
         out += f'<p class="status closed">It has nothing for {day_text(asked)}.</p>'
     else:
