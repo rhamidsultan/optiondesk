@@ -440,7 +440,8 @@ jobs:
           [ "$(docker inspect -f '{{.HostConfig.Memory}}' "$app")" = $((2500 * 1024 * 1024)) ]
           old=$(sudo cat /var/lib/optiondesk/deployed)
           # paper trading that ends again and again is not accepted, and the old version comes back whole
-          if go 0.0.1-rc.5 2>&1 | tee out.txt; then echo "::error::accepted without paper trading"; exit 1; fi
+          if go 0.0.1-rc.5 > out.txt 2>&1; then cat out.txt; echo "::error::accepted without paper trading"; exit 1; fi
+          cat out.txt
           grep -q "not every part works" out.txt && rm out.txt
           [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$old" ] && [ "$(parts)" = "app db proxy " ]
           go 0.0.1-rc.1
