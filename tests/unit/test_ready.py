@@ -114,7 +114,7 @@ def test_never_ready_when_nothing_could_be_sold(sessions, store):  # noqa: F811
         store, sessions, late, seen=Seen("live", late, late, None, late))
     assert "not switched on. After the close, open Terminal" in told(store, sessions, late, None)
     text = told(store, sessions, late, (early, late - timedelta(minutes=12)))
-    assert "last came 12 minutes ago. The program keeps trying, and when it is back it sends what was missed" in text
+    assert "last came 12 minutes ago. The program keeps trying, and when it is back it sends what it missed" in text
 
 
 @tc("TC-I224-01-3")

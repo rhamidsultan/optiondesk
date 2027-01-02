@@ -90,7 +90,7 @@ def _prices(key: Key, seen: Seen | None, day: date, now: datetime) -> str:
     made, used = key
     last = f"last came {_ago(now - used)}" if used else f"never came since they were switched on {_ago(now - made)}"
     if opened:
-        return (f"The live prices {last}. The program keeps trying, and when it is back it sends what was missed today. "
+        return (f"The live prices {last}. The program keeps trying, and when it is back it sends what it missed today. "
                 f"{_run(FORWARD, 'If it stays away, after the close')}")
     return (f"The live prices {last}. While they are connected they are heard every minute, also at night. "
             f"{_run(FORWARD, 'To connect them again while the market is closed,')}")
