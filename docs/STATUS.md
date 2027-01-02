@@ -2,6 +2,12 @@
 
 Update in every PR that changes what runs, what is covered, or work in progress. Newest first.
 
+## Programs of their own (2 Jan 2027)
+- #227, module 1 of the build plan: on a server the web pages, the backtests and paper trading are three containers of one image,
+  each with its own memory and its own restart; the last two have no way out to the internet. The web pages start nothing any
+  more. A developer starts all with `python -m optiondesk.together`. `tests/unit/test_parts.py` names which part may use which,
+  and refuses the rest. **Not on staging before the first paper week is over.**
+
 ## Ready for the next trading day (2 Jan 2027)
 - #224 (part of P-18, #105; no alerts yet): before the entry time, after the close and on days without trading, Paper trading says what
   is still missing for the next trading day and the exact command: closing prices, live prices, a session; also an event day on which

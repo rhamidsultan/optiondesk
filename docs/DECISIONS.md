@@ -13,6 +13,10 @@ Newest first. One line per choice the owner makes.
   environment of its own that logs in to Zerodha only to read prices.
 - Scheduled events: only RBI decisions, Budgets and general elections, or major data (inflation, US Fed) too?
 
+- 2027-01-02 — **The app is built module by module after the build plan of 2 Jan 2027** (Hamid: "Proceed and build the full app module
+  by module based on this architecture"): live on a server of its own, where only the trader sends orders; data store, backtest and
+  paper on the research server; every part a program of its own. Each page is checked by the tester and the ui-reviewer. Two
+  reviewers accepted the plan. AI suggests and never acts. For now it runs on his free AWS credit (Hamid).
 - 2027-01-02 — Event days go on to 31 March 2027: the RBI decides on 5 February, and 1 February counts as Budget day although the
   day is not announced yet; when it is, the line is corrected (Claude; #223). The RBI's dates from April come in late March.
 - 2027-01-02 — Paper sessions are compared only over days that all of them finished and that count; a day closed by hand stays

@@ -68,7 +68,7 @@ start() {  # the public door is shut first, and opened again only by publish
   # the newest web server, fetched while the old one still runs; without it the copy that is here is used
   compose pull -q proxy || echo "deploy: could not fetch a newer web server image; using the one on this server" >&2
   compose rm -sf proxy >/dev/null 2>&1 || return 1
-  compose up -d --remove-orphans db app
+  compose up -d --remove-orphans db app backtest paper
 }
 
 publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachable, 3 = running but no certificate yet
@@ -116,8 +116,10 @@ smoke() {  # smoke <ref> <version> <commit>
   app=$(compose ps -q app)
   [ "$(docker inspect -f '{{.Image}}' "$app")" = "$(docker image inspect -f '{{.Id}}' "$1")" ] \
     || { echo "smoke: the app is not running $1"; return 1; }
-  ids=$(compose ps -q)
-  [ "$(wc -w <<<"$ids")" -eq 2 ] || { echo "smoke: expected 2 running containers"; return 1; }
+  until ids=$(compose ps -q --status running) && [ "$(wc -w <<<"$ids")" -eq 4 ]; do  # web, backtest, paper, database
+    [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: not all 4 parts are running:"; compose ps -a; return 1; }
+    sleep 1
+  done
   for id in $ids; do
     envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
     [ -n "$envs" ] || { echo "smoke: cannot read the environment of $id"; return 1; }
@@ -143,7 +145,7 @@ if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   exit 3
 fi
 
-compose logs --no-color --tail 200 app >&2 || true
+compose logs --no-color --tail 200 app backtest paper >&2 || true
 if [ -n "$PREVIOUS" ]; then
   echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
   start "$PREVIOUS" || echo "deploy: WARNING the previous version did not start cleanly" >&2

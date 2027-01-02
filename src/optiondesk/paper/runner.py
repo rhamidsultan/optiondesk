@@ -25,7 +25,6 @@ import psycopg
 
 from optiondesk import env, settings
 from optiondesk.backtest.engine import BEFORE, LEFT, OPEN, Backtest
-from optiondesk.backtest.runs import price_version
 from optiondesk.backtest.session import LATE, STOPPED_BEFORE, Trade
 from optiondesk.backtest.session import Session as Strategy
 from optiondesk.build import build_info
@@ -34,6 +33,7 @@ from optiondesk.paper.intake import Builder, folder_of
 from optiondesk.paper.sessions import OpenLeg, PaperDay, Seen, Session, Sessions
 from optiondesk.prices import coverage
 from optiondesk.prices.store import BAR, INDIA, Store
+from optiondesk.prices.version import price_version
 from optiondesk.rules import RuleMissing
 
 log = logging.getLogger("optiondesk.paper")
@@ -232,11 +232,12 @@ def main() -> int:
     parent = os.getppid()
     with sessions.only_runner() as mine:
         if not mine:
+            time.sleep(PAUSE)  # the one of the version before is still ending; this one is started again
             return 0
         feed, began = the_feed(env.current(), sessions, live or store.root, os.environ.get("OD_REPLAY"))
         builder = Builder(live) if live and feed.name == "live" else None
         tried: Tried = {}
-        while os.getppid() == parent:  # the app that started it is still there
+        while os.getppid() == parent:  # what started it is still there
             if builder:
                 builder.build(feed.now())
             now, until = feed.now(), feed.until()

@@ -8,7 +8,6 @@ import ipaddress
 import json
 import logging
 import os
-import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -27,7 +26,6 @@ from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
-from optiondesk.backtest.worker import Helper
 from optiondesk.build import build_info
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
@@ -106,13 +104,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
             await run_in_threadpool(Sessions(auth.settings.database_url).create_schema)
             await run_in_threadpool(FeedKey(auth.settings.database_url).create_schema)
-        helpers = [Helper(auth.settings.database_url, prices, [sys.executable, "-m", module])
-                   for module in ("optiondesk.backtest.worker", "optiondesk.paper.runner")] if auth and prices else []
-        for helper in helpers:
-            helper.start()
         yield
-        for helper in helpers:
-            await run_in_threadpool(helper.end)
 
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)

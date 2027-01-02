@@ -10,7 +10,6 @@ was made with. Nothing in it changes afterwards: another setting is another run.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -23,9 +22,8 @@ from psycopg.rows import dict_row
 
 from optiondesk.backtest.engine import Day
 from optiondesk.build import build_info
-from optiondesk.prices import importer
-from optiondesk.prices.quality import basis
 from optiondesk.prices.store import Store
+from optiondesk.prices.version import price_version
 from optiondesk.spec import Spec, load
 
 WAITING, RUNNING, DONE, FAILED, STOPPED = "waiting", "running", "done", "failed", "stopped"
@@ -94,15 +92,6 @@ class Run:
         """Of a run that is done: how many days were calculated a second time, and those that came out differently."""
         counts, _, days = self.note.partition(DIFFERENT)
         return int(counts.split(" of ")[1]), [date.fromisoformat(d) for d in days.split(", ") if d]
-
-
-def price_version(store: Store) -> str:
-    """Changes whenever other prices were imported, they were checked in another way, or days that waited for their
-    check got it."""
-    log = importer.read_log(store)
-    units = {key: unit["sha256"] for key, unit in log["units"].items()}
-    return hashlib.sha256(json.dumps([basis(), units, log.get("to_check", [])], sort_keys=True).encode()
-                          ).hexdigest()[:16]
 
 
 def outdated(run: Run, store: Store) -> bool:

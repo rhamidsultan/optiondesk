@@ -2,7 +2,6 @@
 prices. The day is the one worked out by hand in test_backtest_engine."""
 import json
 import random
-import sys
 import time as clock
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -13,11 +12,11 @@ import pytest
 
 from optiondesk import env
 from optiondesk.backtest.engine import Backtest, ByHand
-from optiondesk.backtest.worker import Helper
 from optiondesk.paper import runner
 from optiondesk.paper.feed import FeedError, Live, Replay, lag
 from optiondesk.paper.sessions import MOST_SESSIONS, Refused, Sessions
 from optiondesk.prices.store import INDIA, Store
+from optiondesk.together import PAPER, Helper
 from tests.price_files import any_day, fill, report
 from tests.unit.test_backtest_engine import DAY, EXPIRY, STORY, STRIKES, prices
 from tests.unit.test_sign_in import url  # noqa: F401  (fixture)
@@ -439,7 +438,7 @@ def test_the_runner_is_a_process_of_its_own(sessions, store, url, monkeypatch): 
     monkeypatch.setenv("OD_REPLAY", f"{DAY} 09:15 x3000")
     monkeypatch.setenv("OD_ENV", "test")
     number = start(sessions, at("09:00"))
-    helper = Helper(url, store.root, [sys.executable, "-m", "optiondesk.paper.runner"], wait=0.1)
+    helper = Helper(PAPER, wait=0.1, OD_DATABASE_URL=url, OD_PRICES=str(store.root))
     helper.start()
     try:
         until = clock.monotonic() + 60

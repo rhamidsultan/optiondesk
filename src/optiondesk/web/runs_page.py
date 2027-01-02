@@ -20,12 +20,12 @@ from optiondesk.backtest.runs import (
     Run,
     Runs,
     outdated,
-    price_version,
 )
 from optiondesk.backtest.session import SELL
 from optiondesk.prices.coverage import COMPLETE, MISSING, THIN, coverage
 from optiondesk.prices.quality import stored_days
 from optiondesk.prices.store import INDIA, Store
+from optiondesk.prices.version import price_version
 from optiondesk.reference import parse_date
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import STRATEGY, Spec, SpecError, load
