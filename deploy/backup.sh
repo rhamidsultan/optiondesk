@@ -47,7 +47,8 @@ begin() {  # a folder of our own, and nobody else at it
   trap finish EXIT
   WORK=$(mktemp -d "$FOLDER/.work.XXXXXX")
 }
-ask() { docker exec -i "$DB" psql -v ON_ERROR_STOP=1 -U optiondesk -d "${2:-optiondesk}" -Atqc "$1"; }
+# never reads standard input: an opened backup may be waiting there
+ask() { docker exec "$DB" psql -v ON_ERROR_STOP=1 -U optiondesk -d "${2:-optiondesk}" -Atqc "$1" < /dev/null; }
 note() {  # what the page Health reads; an old version of the app may not have the table yet
   ask "SET client_min_messages = warning; CREATE TABLE IF NOT EXISTS $OWN (
        name text PRIMARY KEY, made_at timestamptz NOT NULL DEFAULT now(), bytes bigint NOT NULL, sha256 text NOT NULL, sent_at timestamptz, rehearsed_at timestamptz)"
