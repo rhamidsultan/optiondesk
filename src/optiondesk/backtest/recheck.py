@@ -119,6 +119,14 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         found = store.read(Instrument("options", spec.underlying, day.expiry, day.strike, right), day.date, day.date,
                            sources=sources).bars
         bars[right] = {f"{b.start:%H:%M}": b for b in found if b.volume != 0 and b.low > 0}
+    quotes = {right: {f"{at:%H:%M}": quote for at, quote in store.quotes(Instrument(
+        "options", spec.underlying, day.expiry, day.strike, right), day.date).items()} for right in bars}
+
+    def asked(at: str, right: str, traded: int) -> int:
+        """Steps that buying back costs at the beginning of this minute."""
+        quote = quotes[right].get(at)
+        return steps(quote.ask) if quote and quote.ask else traded + market(traded)
+
     stop_worse = math.ceil(Fraction(fills.stop_slippage) / step)
     table = fills.market_slippage if isinstance(fills.market_slippage, tuple) else (
         (Decimal(0), fills.market_slippage),)
@@ -136,6 +144,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         ("stop", spec.leg_stop_pct), ("drop", spec.reentry_drop_pct), ("limit", fills.stop_limit_pct))}
     legs = {"CE": Side(), "PE": Side()}
     deals: list[Deal] = []
+    seen: dict[str, str] = {}  # the minute of each option's last price
     entered, closing = False, False
 
     def deal(at: str, right: str, side: str, price: int) -> None:
@@ -180,9 +189,10 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         for _, _, side, price in deals:
             total += (1 if side == "sell" else -1) * price * step * day.quantity
             total -= Fraction(_charges(spec, day, side, price), 100)
-        for leg in legs.values():
+        for right, leg in legs.items():
             if leg.held:
-                price = leg.price + market(leg.price)
+                last = quotes[right].get(seen.get(right, ""))
+                price = steps(last.ask_end) if last and last.ask_end else leg.price + market(leg.price)
                 total -= price * step * day.quantity + Fraction(_charges(spec, day, "buy", price), 100)
         return total
 
@@ -194,7 +204,9 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
             entered = True
             for right, bar in now.items():
                 assert bar
-                legs[right].first = max(1, steps(bar.open) - market(steps(bar.open)))
+                quote = quotes[right].get(at)
+                legs[right].first = steps(quote.bid) if quote and quote.bid else max(
+                    1, steps(bar.open) - market(steps(bar.open)))
                 sell(at, right, legs[right].first, steps(bar.open))
                 legs[right].low = legs[right].sold
         elif at >= leave:
@@ -204,7 +216,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
         if closing:
             for right, walk in walks.items():
                 if legs[right].held:
-                    cover(at, right, walk[0][0][0] + market(walk[0][0][0]), 0)
+                    cover(at, right, asked(at, right, walk[0][0][0]), 0)
             if not any(leg.held for leg in legs.values()):
                 break
             continue
@@ -221,7 +233,7 @@ def plain_day(store: Store, spec: Spec, fills: Fills, day: Day, sources: Sequenc
                         break
             if n == 3:
                 for right, walk in walks.items():
-                    legs[right].price = walk[3][-1][0]
+                    legs[right].price, seen[right] = walk[3][-1][0], at
                 if spec.day_stop and result() <= -Fraction(str(spec.day_stop)) or (
                         spec.day_target and result() >= Fraction(str(spec.day_target))):
                     closing = True

@@ -46,6 +46,7 @@ class Trade:
     charges: int
     source: str = ""  # whose price it was
     high: Decimal | None = None  # of a stop: the highest price of its minute
+    quoted: bool = False  # filled at a recorded bid or ask
 
 
 def paise(rupees: Decimal, quantity: int) -> int:
@@ -62,6 +63,7 @@ class Session:
         self.trades: list[Trade] = []
         self.log: list[tuple[datetime, Event]] = []  # stops that moved
         self.marks: dict[str, Decimal] = {}  # each option's last price
+        self.asks: dict[str, Decimal | None] = {}  # and the ask that stood then, if it was recorded
         self.skipped = ""  # why nothing was sold
         self.closing = ""  # why everything is being closed
         self.over = False
@@ -82,13 +84,14 @@ class Session:
 
     @property
     def slippage(self) -> int:
-        """What the fills were worse than the market, already in `gross`."""
-        return sum(paise(abs(t.price - t.traded), self.quantity) for t in self.trades)
+        """What the fills were worse than the market, already in `gross`. A recorded bid can lie above the last trade."""
+        return sum(paise(t.traded - t.price if t.side == SELL else t.price - t.traded, self.quantity)
+                   for t in self.trades)
 
     @property
     def net(self) -> int:
         """After all charges, as if everything that is open were bought back now."""
-        still = [self._to_close(self.marks[r]) for r in RIGHTS if self.is_open(r)]
+        still = [self.asks.get(r) or self._to_close(self.marks[r]) for r in RIGHTS if self.is_open(r)]
         return self.gross - self.charges - sum(paise(p, self.quantity) + self.charge(BUY, p) for p in still)
 
     def _to_close(self, traded: Decimal) -> Decimal:
@@ -134,13 +137,13 @@ class Session:
             self._close_one(at, bars)
             self.unseen += any(self.is_open(r) and not bars.get(r) for r in RIGHTS)
             self._walk(at, bars)
-        self.marks |= {r: bar.close for r in RIGHTS if (bar := bars.get(r))}
+        self._mark(bars)
 
     def finish(self, at: datetime) -> None:
         """The day is over: a leg that never found a price to be closed at is closed at its last one."""
         for right in RIGHTS:
             if self.is_open(right):
-                self._buy(at, right, self.marks[right], LAST_PRICE, "")
+                self._buy(at, right, self.marks[right], LAST_PRICE, "", None)
         if self.cycle is None and not self.skipped:
             self.skipped = NO_ENTRY_PRICE
         self.over = True
@@ -154,9 +157,9 @@ class Session:
     def _enter(self, at: datetime, bars: Mapping[str, Prices]) -> None:
         sold = {}
         for right in RIGHTS:
-            traded = bars[right].open
-            sold[right] = down(traded - self.fills.market(traded), self.tick)
-            self._record(at, right, SELL, sold[right], traded, None, ENTRY, bars[right].source)
+            traded, bid = bars[right].open, bars[right].bid
+            sold[right] = bid or down(traded - self.fills.market(traded), self.tick)
+            self._record(at, right, SELL, sold[right], traded, None, ENTRY, bars[right].source, quoted=bool(bid))
         self.cycle = Cycle(self.spec, self.fills, self.tick, sold)
         self.marks = {right: bars[right].open for right in RIGHTS}
 
@@ -164,7 +167,7 @@ class Session:
         assert self.cycle
 
         def limit_reached() -> bool:
-            self.marks |= {r: bar.close for r in RIGHTS if (bar := bars.get(r))}
+            self._mark(bars)
             net = self.net
             if self.spec.day_stop > 0 and net <= -round(self.spec.day_stop * 100):
                 self.closing = DAY_STOP
@@ -194,7 +197,7 @@ class Session:
             elif not bar:
                 self.waited += 1
             else:
-                self._buy(at, right, bar.open, self.closing, bar.source)
+                self._buy(at, right, bar.open, self.closing, bar.source, bar.ask)
         self._end_if_flat()
 
     def _close_one(self, at: datetime, bars: Mapping[str, Prices | None]) -> None:
@@ -205,18 +208,24 @@ class Session:
             if not self.is_open(right):
                 self.cycle.legs[right].close()
             elif bar:
-                self._buy(at, right, bar.open, BY_HAND, bar.source)
+                self._buy(at, right, bar.open, BY_HAND, bar.source, bar.ask)
 
     def _end_if_flat(self) -> None:
         if self.closing and not any(map(self.is_open, RIGHTS)):
             self.over = True
 
-    def _buy(self, at: datetime, right: str, traded: Decimal, reason: str, source: str) -> None:
+    def _mark(self, bars: Mapping[str, Prices | None]) -> None:
+        for right in RIGHTS:
+            if bar := bars.get(right):
+                self.marks[right], self.asks[right] = bar.close, bar.ask_end
+
+    def _buy(self, at: datetime, right: str, traded: Decimal, reason: str, source: str, ask: Decimal | None) -> None:
         assert self.cycle
-        self._record(at, right, BUY, self._to_close(traded), traded, None, reason,
-                     source)
+        self._record(at, right, BUY, ask or self._to_close(traded), traded, None, reason,
+                     source, quoted=bool(ask))
         self.cycle.legs[right].close()
 
     def _record(self, at: datetime, right: str, side: str, price: Decimal, traded: Decimal, level: Decimal | None,
-                reason: str, source: str, high: Decimal | None = None) -> None:
-        self.trades.append(Trade(at, right, side, price, traded, level, reason, self.charge(side, price), source, high))
+                reason: str, source: str, high: Decimal | None = None, quoted: bool = False) -> None:
+        self.trades.append(Trade(at, right, side, price, traded, level, reason, self.charge(side, price), source, high,
+                                 quoted))

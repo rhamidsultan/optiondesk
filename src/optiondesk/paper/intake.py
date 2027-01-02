@@ -38,6 +38,7 @@ from optiondesk.reference import parse_date
 
 log = logging.getLogger("optiondesk.intake")
 HEADER = ("name", "time", "open", "high", "low", "close", "volume", "oi", "day_high")
+QUOTES = ("bid", "ask")  # sent since #234; what came before has only HEADER
 NAME = re.compile(r"NIFTY|INDIAVIX|(\d{4}-\d\d-\d\d)_\d{4,6}(CE|PE)")
 # Of one minute: bytes, bytes, rows, names, expiries. The recorder has 246 names and two expiries, a row a second each.
 MOST_SENT, MOST_UNPACKED, MOST_ROWS, MOST_NAMES, MOST_EXPIRIES = 2**20, 3 * 2**20, 20_000, 400, 4
@@ -124,9 +125,13 @@ def unpacked(body: bytes) -> str:
 def rows(text: str) -> Iterator[list[str]]:
     reader = csv.reader(io.StringIO(text), strict=True)
     try:
-        if tuple(next(reader, ())) != HEADER:
+        header = tuple(next(reader, ()))
+        if header not in (HEADER, (*HEADER, *QUOTES)):
             raise NotTaken("unexpected columns")
-        yield from reader
+        for row in reader:
+            if len(row) != len(header):
+                raise NotTaken("a row that is not whole")
+            yield row if len(header) > len(HEADER) else [*row, "", ""]
     except csv.Error as e:
         raise NotTaken("not a CSV file") from e
 
@@ -136,8 +141,8 @@ def check(minute: datetime, body: bytes) -> None:
     begin = f"{minute:%Y-%m-%d %H:%M}:"
     names: set[str] = set()
     for count, row in enumerate(rows(unpacked(body)), 1):
-        if count > MOST_ROWS or len(row) != len(HEADER):
-            raise NotTaken("too many rows, or a row that is not whole")
+        if count > MOST_ROWS:
+            raise NotTaken("too many rows")
         name, at, *values = row
         known = NAME.fullmatch(name)
         if not known or not re.fullmatch(re.escape(begin) + r"[0-5]\d", at):
@@ -235,10 +240,12 @@ class Builder:
                 return  # nothing says which minutes were recorded
             for name in names:
                 lines = [line for part in self._read.values() for line in part.get(name, [])]
-                (folder / f"{name}.csv").write_text("\n".join([",".join(HEADER[1:]), *lines]) + "\n")
+                (folder / f"{name}.csv").write_text("\n".join([",".join((*HEADER[1:], *QUOTES)), *lines]) + "\n")
             (packed,) = importer.recorded_units(Path(scratch))
             with importer.unpacked(packed, Path(scratch)) as unit, self.store.connect() as con:
                 importer.load(con, unit)
+                con.execute("DELETE FROM quotes WHERE start < ? OR start >= ?", [new[0], new[-1] + BAR])
+                self.store.put_quotes(con, importer.UNDERLYING)
                 for segment, underlying in unit.places:
                     con.execute("CREATE OR REPLACE TEMP TABLE new_bars AS SELECT * EXCLUDE (segment, underlying) FROM "
                                 "bars WHERE segment = ? AND underlying = ? AND start >= ? AND start < ?",

@@ -51,16 +51,17 @@ from typing import Any
 import duckdb
 
 from optiondesk import calendar, settings
-from optiondesk.prices.store import BAR, COLUMNS, INDIA, Bar, Instrument, Store, quoted
+from optiondesk.prices.store import BAR, COLUMNS, INDIA, QUOTE_COLUMNS, Bar, Instrument, Store, quoted
 
 FORMAT = 2  # raise it when the same raw file should give other bars: everything is imported again
-RECORDED_FORMAT = 2  # the same for the recorded days alone
+RECORDED_FORMAT = 3  # 3: with bid and ask (#234); the same for the recorded days alone
 WRAP = 2 ** 32
 SAMPLES, SEED = 20, 42
 DAMAGED = (OSError, EOFError, zlib.error, ValueError)  # what a file that is cut short or not what it says raises
 UNDERLYING = "NIFTY"  # the others come later (docs/DECISIONS.md, 27 Dec 2026)
 _CONTRACT = re.compile(r"(\d+)(CE|PE)\.csv(\.gz)?")
 _RECORDED = re.compile(r"(\d{4}-\d\d-\d\d)_(\d+)(CE|PE)\.csv")
+QUOTED = 10  # seconds
 TENTHS = 6  # parts of ten seconds in a minute
 _VALUES = ("open", "high", "low", "close", "volume", "oi")
 TRUEDATA = {"NIFTY_50_1min.csv.gz": Instrument("index", UNDERLYING), "INDIA_VIX_1min.csv.gz":
@@ -231,6 +232,7 @@ def _header(path: Path) -> tuple[str, ...]:
 def load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
     """The unit's bars as the table `bars` (COLUMNS, segment, underlying); a column its files lack stays empty."""
     con.execute(f"CREATE OR REPLACE TEMP TABLE bars ({COLUMNS}, segment VARCHAR, underlying VARCHAR)")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE quotes ({QUOTE_COLUMNS})")
     con.execute('CREATE OR REPLACE TEMP TABLE names (filename VARCHAR, segment VARCHAR, underlying VARCHAR, '
                 'expiry DATE, strike INTEGER, "right" VARCHAR)')
     con.executemany("INSERT INTO names VALUES (?, ?, ?, ?, ?, ?)",
@@ -260,6 +262,8 @@ def load(con: duckdb.DuckDBPyConnection, unit: Unit) -> None:
             SELECT expiry, strike, "right", start AT TIME ZONE 'Asia/Kolkata', {', '.join(_VALUES)}, '{unit.source}',
                    segment, underlying
             FROM ({_minutes(rows, unit) if unit.day else rows}) JOIN names USING (filename)""")
+        if unit.day and {"bid", "ask"} <= set(header):
+            con.execute(_quotes(rows.replace(values, "bid, ask"), unit.day))
     empty = con.execute("SELECT count(*), min(start) FROM bars WHERE NOT isfinite(open + high + low + close) "
                         "OR open + high + low + close IS NULL").fetchall()[0]
     if empty[0]:
@@ -303,6 +307,20 @@ def _minutes(seconds: str, unit: Unit) -> str:
                             THEN total - lag(total) OVER w END AS volume
                     FROM minutes JOIN holes USING (m) WINDOW w AS (PARTITION BY filename ORDER BY m))
         SELECT filename, m AS start, open, high, low, close, volume, oi FROM counted WHERE whole"""
+
+
+def _quotes(seconds: str, day: date) -> str:
+    """Of each option and minute the first bid and ask of its first ten seconds, and the last of its last ten."""
+    return f"""INSERT INTO quotes
+        SELECT expiry, strike, "right", date_trunc('minute', start) AT TIME ZONE 'Asia/Kolkata' AS m,
+               arg_min(bid, (start, place)) FILTER (second(start) < {QUOTED}),
+               arg_min(ask, (start, place)) FILTER (second(start) < {QUOTED}),
+               arg_max(bid, (start, place)) FILTER (second(start) >= {60 - QUOTED}),
+               arg_max(ask, (start, place)) FILTER (second(start) >= {60 - QUOTED})
+        FROM ({seconds}) JOIN names USING (filename)
+        WHERE segment = 'options' AND CAST(start AS DATE) = DATE '{day}' AND bid > 0 AND ask > bid AND isfinite(ask)
+        GROUP BY ALL
+        HAVING bool_or(second(start) < {QUOTED} OR second(start) >= {60 - QUOTED})"""
 
 
 def _whole(text: str | None) -> int | None:
@@ -441,6 +459,8 @@ def run(incoming: Path, store: Store, now: datetime, say: Say = print) -> set[da
                         con.execute("CREATE OR REPLACE TEMP TABLE new_bars AS SELECT * EXCLUDE (segment, underlying) "
                                     "FROM bars WHERE segment = ? AND underlying = ?", [segment, underlying])
                         written += store.put(con, segment, underlying, whole=True)
+                    if unit.day:
+                        store.put_quotes(con, UNDERLYING, whole=unit.day)
                 except (duckdb.Error, *DAMAGED) as e:
                     raise ImportFailed(f"{unit.key}: {e}") from e
                 found = con.execute("SELECT count(*), CAST(min(start) AS DATE), CAST(max(start) AS DATE) FROM bars")

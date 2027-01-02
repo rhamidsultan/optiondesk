@@ -137,7 +137,13 @@ def _doubts(store: Store, day: Day, spec: Spec) -> str:
     _, found = differences(store, spec, settings.fills(), [day])
     out.append("A second calculation makes the same trades." if not found else
                "<strong>A second calculation makes other trades. Do not trust this result.</strong>")
-    out.append(FILLED)
+    ordinary = [t for t in day.trades if t.reason not in (STOPPED, REENTERED)]
+    quoted = sum(t.quoted for t in ordinary)
+    if quoted:
+        out.append(f"{quoted} of {len(ordinary)} sales and purchases that are not a stop or a re-entry filled at the bid or "
+                   "ask that was recorded at that moment.")
+    if quoted < len(day.trades):
+        out.append(FILLED)
     if any(t.reason == STOPPED and t.high and t.level and t.high > t.traded for t in day.trades):
         out.append("A stop inside a minute is bought at its own level, however far the price ran in that minute.")
     out.append("The backtest has not been compared with real days yet. Do not decide with it alone.")

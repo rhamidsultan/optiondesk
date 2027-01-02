@@ -25,12 +25,15 @@ OTHER = {"CE": "PE", "PE": "CE"}
 
 @dataclass(frozen=True)
 class Prices:
-    """What was traded in a minute, in rupees."""
+    """What was traded in a minute, in rupees, and the quotes at its beginning and its end if they were recorded."""
     open: Decimal
     high: Decimal
     low: Decimal
     close: Decimal
     source: str = ""
+    bid: Decimal | None = None  # at the beginning
+    ask: Decimal | None = None
+    ask_end: Decimal | None = None
 
 
 class Cycle:

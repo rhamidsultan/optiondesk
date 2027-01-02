@@ -34,7 +34,7 @@ from optiondesk.charges import Order, order_charges
 from optiondesk.contracts import at_the_money, atm_strike_step, lot_size, order_sizes, price_step
 from optiondesk.expiries import expiries
 from optiondesk.prices import coverage
-from optiondesk.prices.store import BAR, INDIA, Bar, Instrument, Store
+from optiondesk.prices.store import BAR, INDIA, Bar, Instrument, Quote, Store
 from optiondesk.rules import RuleMissing, Rules
 from optiondesk.settings import Fills
 from optiondesk.spec import Spec
@@ -117,7 +117,7 @@ class Day:
             return None if text is None else Decimal(text)
 
         trades = tuple(Trade(at(t["at"]), t["right"], t["side"], Decimal(t["price"]), Decimal(t["traded"]),
-                             money(t["level"]), t["reason"], t["charges"], t["source"], money(t["high"]))
+                             money(t["level"]), t["reason"], t["charges"], t["source"], money(t["high"]), t.get("quoted", False))
                        for t in values["trades"])
         moves = tuple(Move(at(m["at"]), m["right"], m["kind"], Decimal(m["price"])) for m in values["moves"])
         read: dict[str, Any] = values | {name: money(values[name]) for name in ("index", "vix", "gap")}
@@ -211,11 +211,14 @@ class Backtest:
         strike = at_the_money(index.close, atm_strike_step(name, on=day, table=self.table))
         tick = price_step(SEGMENT, on=day, table=self.table)
         quantity = spec.lots * lot_size(name, expiry=expiry, on=day, table=self.table)
-        legs = {right: self._bars(Instrument("options", name, expiry, strike, right), day, now) for right in RIGHTS}
+        pair = {right: Instrument("options", name, expiry, strike, right) for right in RIGHTS}
+        legs = {right: self._bars(pair[right], day, now) for right in RIGHTS}
         wrong = _wrong(checked, f"{name} {expiry}", strike, spec.exit_time) if checked else ""
         if wrong:
             return left(wrong, strike=strike, **seen)
-        prices = {right: {at: _prices(bar, tick) for at, bar in bars.items()} for right, bars in legs.items()}
+        quotes = {right: self.store.quotes(pair[right], day, as_of=now) for right in RIGHTS}
+        prices = {right: {at: _prices(bar, tick, quotes[right].get(at)) for at, bar in bars.items()}
+                  for right, bars in legs.items()}
 
         session = Session(spec, self.fills, tick, quantity, self._charge(day, quantity))
         known = [m for m in minutes if now is None or m + BAR <= now]
@@ -327,9 +330,11 @@ def _rupees(price: float) -> Decimal:
     return Decimal(str(price)).quantize(Decimal("0.01"))
 
 
-def _prices(bar: Bar, tick: Decimal) -> Prices:
+def _prices(bar: Bar, tick: Decimal, quote: Quote | None = None) -> Prices:
     """On the price step; a stored price that is off it goes to the nearest one, but never to nothing."""
     def near(price: float) -> Decimal:
         return max((Decimal(str(price)) / tick).to_integral_value(), Decimal(1)) * tick
 
-    return Prices(near(bar.open), near(bar.high), near(bar.low), near(bar.close), bar.source)
+    bid, ask, end = (None if price is None else near(price) for price in (
+        (quote.bid, quote.ask, quote.ask_end) if quote else (None, None, None)))
+    return Prices(near(bar.open), near(bar.high), near(bar.low), near(bar.close), bar.source, bid, ask, end)

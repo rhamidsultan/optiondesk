@@ -23,6 +23,7 @@ from pathlib import Path
 INDIA = timezone(timedelta(hours=5, minutes=30))
 NAME = re.compile(r"NIFTY|INDIAVIX|\d{4}-\d\d-\d\d_\d{4,6}(CE|PE)")
 SENT = ("time", "open", "high", "low", "close", "volume", "oi", "day_high")
+MORE = ("bid", "ask")  # only to a server that asks for them: an older one refuses what it does not know (#234)
 MINUTE = timedelta(minutes=1)
 LATER = timedelta(seconds=20)  # the recorder writes every 15 seconds, one file after the other
 AT_LAST = timedelta(seconds=90)  # a minute nothing came after is sent as it is
@@ -39,8 +40,9 @@ class Recording:
     """The files of one day, read on from where the last look ended, and never much further than the wanted minute: a
     day that is sent afterwards must not fill the memory of the server that trades."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, more=()):
         self.folder = folder
+        self.sent = (*SENT, *more)
         self.read_to = {}  # file: bytes read
         self.columns = {}  # file: where the sent columns are
         self.minutes = {}  # "2026-12-30 09:15": rows as text
@@ -63,7 +65,7 @@ class Recording:
 
     def _take(self, path, values, wanted):
         if path not in self.columns:
-            self.columns[path] = [values.index(c) if c in values else None for c in SENT]
+            self.columns[path] = [values.index(c) if c in values else None for c in self.sent]
             return
         row = [values[i] if i is not None and i < len(values) else "" for i in self.columns[path]]
         self.newest = max(self.newest, row[0])
@@ -71,8 +73,8 @@ class Recording:
             self.minutes.setdefault(row[0][:16], []).append(",".join([path.stem, *row]))
 
 
-def packed(rows):
-    return gzip.compress("\n".join([",".join(("name", *SENT)), *rows, ""]).encode())
+def packed(rows, sent=SENT):
+    return gzip.compress("\n".join([",".join(("name", *sent)), *rows, ""]).encode())
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -88,6 +90,7 @@ OPENER = urllib.request.build_opener(NoRedirect)
 class Server:
     def __init__(self, url, key):
         self.url, self.key = url.rstrip("/"), key
+        self.more = ()
 
     def ask(self, minute=None, body=None):
         """The minute that is wanted next, "" when the day is complete."""
@@ -95,7 +98,9 @@ class Server:
         request = urllib.request.Request(where, data=body, method="POST" if minute else "GET", headers={
             "Authorization": "Bearer " + self.key, "Origin": self.url, "Content-Type": "application/gzip"})
         with OPENER.open(request, timeout=30) as answer:
-            return json.load(answer)["wanted"]
+            told = json.load(answer)
+        self.more = MORE if told.get("quotes") is True else ()
+        return told["wanted"]
 
 
 def step(server, folder, state, now):
@@ -108,7 +113,8 @@ def step(server, folder, state, now):
         return BUSY  # no market today, or not open yet
     if state.get("day") != today:
         state.clear()
-        state.update(day=today, heard=now, recording=Recording(folder / today), wanted=server.ask())
+        wanted = server.ask()
+        state.update(day=today, heard=now, recording=Recording(folder / today, server.more), wanted=wanted)
     wanted, recording = state["wanted"], state["recording"]
     if not wanted:
         return BUSY
@@ -120,7 +126,7 @@ def step(server, folder, state, now):
     if now < ends:
         return PAUSE
     rows = recording.minutes.get(wanted, [])
-    state["wanted"] = server.ask(wanted, packed(rows))
+    state["wanted"] = server.ask(wanted, packed(rows, recording.sent))
     if ends.minute % 15 == 0:
         say(f"{wanted}: {len(rows)} seconds of {len({r.partition(',')[0] for r in rows})} prices sent")
     return 0

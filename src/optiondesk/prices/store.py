@@ -46,6 +46,8 @@ SEGMENTS = ("index", "futures", "options")
 _NAME = re.compile(r"[A-Z][A-Z0-9]*")
 COLUMNS = ('expiry DATE, strike INTEGER, "right" VARCHAR, start TIMESTAMPTZ, open DOUBLE, high DOUBLE, low DOUBLE, '
            "close DOUBLE, volume BIGINT, oi BIGINT, source VARCHAR")
+QUOTE_COLUMNS = ('expiry DATE, strike INTEGER, "right" VARCHAR, start TIMESTAMPTZ, bid DOUBLE, ask DOUBLE, '
+                 "bid_end DOUBLE, ask_end DOUBLE")
 KEY = 'expiry, strike, "right", start'
 
 
@@ -91,6 +93,15 @@ class Bar:
     @property
     def known_at(self) -> datetime:
         return self.start + BAR
+
+
+@dataclass(frozen=True)
+class Quote:
+    """The best bid and ask of an option at the beginning and at the end of a minute; None where there was none."""
+    bid: float | None
+    ask: float | None
+    bid_end: float | None
+    ask_end: float | None
 
 
 @dataclass(frozen=True)
@@ -216,6 +227,47 @@ class Store:
             os.replace(temporary, path)  # a reader sees the old file or the new one, never half of one
             out.append(path)
         return out
+
+    # --- recorded bids and asks (#234): one file for a day and an expiry, beside the bars and never mixed with them
+
+    def _quote_file(self, root: Path, underlying: str, day: date, expiry: date) -> Path:
+        check_name("options", underlying)
+        return root / "quotes" / underlying / f"{day:%Y}" / f"{day:%m}" / day.isoformat() / f"{expiry}.parquet"
+
+    def put_quotes(self, con: duckdb.DuckDBPyConnection, underlying: str, *, whole: date | None = None) -> None:
+        """Write the table `quotes` (QUOTE_COLUMNS). `whole`: it holds all there is of that day."""
+        written = set()
+        for day, expiry in con.execute("SELECT DISTINCT CAST(start AS DATE), expiry FROM quotes ORDER BY ALL").fetchall():
+            path = self._quote_file(self.root, underlying, day, expiry)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = f"SELECT * FROM quotes WHERE CAST(start AS DATE) = DATE '{day}' AND expiry = DATE '{expiry}'"
+            if path.exists() and not whole:
+                part += (f" UNION ALL SELECT * FROM read_parquet({quoted(path)}) old WHERE NOT EXISTS (SELECT 1 FROM quotes "
+                         'new WHERE new.expiry = old.expiry AND new.strike = old.strike AND new."right" = old."right" '
+                         "AND new.start = old.start)")
+            temporary = path.with_name(f".{path.name}.{os.getpid()}")
+            con.execute(f'COPY (SELECT * FROM ({part}) ORDER BY strike, "right", start) TO {quoted(temporary)} '
+                        "(FORMAT parquet, COMPRESSION zstd)")
+            os.replace(temporary, path)
+            written.add(path)
+        if whole:
+            for path in self._quote_file(self.root, underlying, whole, whole).parent.glob("*.parquet"):
+                if path not in written:
+                    path.unlink()
+
+    def quotes(self, instrument: Instrument, day: date, *, as_of: datetime | None = None) -> dict[datetime, Quote]:
+        """By the start of the minute; with `as_of` only of minutes that were over by then."""
+        assert instrument.expiry
+        files = [self._quote_file(root, instrument.underlying, day, instrument.expiry) for root in self.roots]
+        path = next((p for p in files if p.exists()), None)
+        if not path:
+            return {}
+        until = aware(as_of, "as_of") if as_of else None
+        with self.connect() as con:
+            rows = con.execute(f"SELECT epoch(start), bid, ask, bid_end, ask_end FROM read_parquet({quoted(path)}) "
+                               'WHERE strike = ? AND "right" = ? AND (? IS NULL OR start + INTERVAL 1 MINUTE <= ?) '
+                               "ORDER BY start", [instrument.strike, instrument.right, until, until]).fetchall()
+        return {datetime.fromtimestamp(r[0], INDIA): Quote(*r[1:]) for r in rows}
 
     # --- reading
 

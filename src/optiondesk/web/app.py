@@ -444,7 +444,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     @app.get("/api/feed")
     async def wanted_minute(request: Request) -> Response:
         intake, now = await sender(request), auth.store.now()
-        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now))})
+        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now)), "quotes": True})
 
     @app.post("/api/feed")
     async def take_minute(request: Request) -> Response:
@@ -459,7 +459,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
         except (ValueError, OverflowError) as e:
             log.warning("prices refused: %s", e if isinstance(e, NotTaken) else "no minute named")
             return JSONResponse({"error": str(e) if isinstance(e, NotTaken) else "no minute named"}, 400)
-        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now))})
+        return JSONResponse({"wanted": wanted(await run_in_threadpool(intake.wanted, now)), "quotes": True})
 
     def wanted(minute: datetime | None) -> str:
         return f"{minute:%Y-%m-%dT%H:%M}" if minute else ""
