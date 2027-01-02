@@ -5,7 +5,7 @@ token ever goes there, `/etc/optiondesk/env` says `OD_ENV=staging`, the broker g
 and the host firewall rejects every connection to the broker, from the host and from containers.
 
 ## Set it up once (owner, Mac + AWS console)
-1. Lightsail: Ubuntu 24.04, 2 GB RAM, attach a **static IP** before the first deploy: the web address is made from it,
+1. Lightsail: Ubuntu 24.04, 4 GB RAM, attach a **static IP** before the first deploy: the web address is made from it,
    and passkeys are tied to that address. Firewall: SSH (22) and HTTPS (443) only; remove HTTP (80).
 2. On the server:
    ```sh

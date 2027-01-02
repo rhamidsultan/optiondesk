@@ -265,6 +265,15 @@ jobs:
             'CMD ["python", "-c", "import uvicorn; from fastapi import FastAPI; a = FastAPI(); a.get(\"/\")(lambda: 1); a.get(\"/health\")(lambda: 1); a.get(\"/version\")(lambda: dict(env=\"staging\", version=\"0.0.1-rc.4\", commit=__import__(\"optiondesk._build\", fromlist=[\"x\"]).COMMIT)); uvicorn.run(a, host=\"0.0.0.0\", port=8000)"]' \
             | docker build -q -t "$REPO:0.0.1-rc.4" -
           docker push -q "$REPO:0.0.1-rc.4"
+          # the web pages work, paper trading ends again and again (#227)
+          printf '%s\n' "FROM $REPO:0.0.1-rc.1" 'LABEL org.opencontainers.image.version=0.0.1-rc.5' 'USER 0' \
+            'RUN f=$(python -c "import optiondesk.paper.runner as r; print(r.__file__)") && sed -i "s/^    sys.exit(main())$/    sys.exit(1)/" "$f" && grep -q "^    sys.exit(1)" "$f"' \
+            'USER 10001' | docker build -q -t "$REPO:0.0.1-rc.5" -
+          docker push -q "$REPO:0.0.1-rc.5"
+          # a real version from before the parts were separate
+          docker pull -q ghcr.io/rhamidsultan/optiondesk:0.1.0-rc.5
+          docker tag ghcr.io/rhamidsultan/optiondesk:0.1.0-rc.5 "$REPO:0.1.0-rc.5" && docker push -q "$REPO:0.1.0-rc.5"
+          docker rmi ghcr.io/rhamidsultan/optiondesk:0.1.0-rc.5 "$REPO:0.1.0-rc.5" "$REPO:0.0.1-rc.5" >/dev/null
           docker rmi "$REPO:0.0.1-rc.1" "$REPO:0.0.1-rc.2" "$REPO:0.0.1-rc.3" "$REPO:0.0.1-rc.4" >/dev/null  # deploy.sh must pull them itself
 
       - name: A broken rc on a first deploy leaves nothing running (AC3)
@@ -337,6 +346,10 @@ jobs:
           app=$(id app); docker stop -t 10 "$app"  # the web pages are gone: paper and backtest go on
           beats && works
           docker start "$app"
+          paper=$(id paper); docker stop -t 10 "$paper"  # and the other way round
+          for _ in $(seq 60); do [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)" = 200 ] && break; sleep 1; done
+          [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200 ] && works
+          docker start "$paper"
           for part in backtest paper; do  # one that ends by a fault is started again, and only that one
             one=$(id $part); others=$(docker ps -q --filter label=com.docker.compose.project=optiondesk | grep -v "$one" | sort)
             docker exec "$one" python -c "import os, signal; os.kill(next(int(p) for p in os.listdir('/proc') if p.isdigit() and int(p) != os.getpid() and b'optiondesk' in open(f'/proc/{p}/cmdline', 'rb').read() and b'python' in open(f'/proc/{p}/cmdline', 'rb').read().split(b'\0')[0]), signal.SIGKILL)"
@@ -416,6 +429,22 @@ jobs:
           [ "$(docker inspect -f '{{.Config.Image}}' "$app")" = "$GOOD" ]
           [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)" = 200 ]
           /tmp/phone/bin/python -m tests.server.client "$WEB" refused  # and it is open to the outside again, signed out
+
+      - name: Back to a version from before the parts were separate, and forth (#227 AC5)
+        run: |
+          go() { sudo OD_WEB_PORT="$WEB_PORT" OD_TLS=internal deploy/deploy.sh "$1" --image "$REPO"; }
+          parts() { docker ps --filter label=com.docker.compose.project=optiondesk --format '{{.Label "com.docker.compose.service"}}' | sort | tr '\n' ' '; }
+          go 0.1.0-rc.5
+          [ "$(parts)" = "app db proxy " ]  # its web pages start the backtests and paper trading themselves
+          app=$(docker ps -q --filter label=com.docker.compose.project=optiondesk --filter label=com.docker.compose.service=app)
+          [ "$(docker inspect -f '{{.HostConfig.Memory}}' "$app")" = $((2500 * 1024 * 1024)) ]
+          old=$(sudo cat /var/lib/optiondesk/deployed)
+          # paper trading that ends again and again is not accepted, and the old version comes back whole
+          if go 0.0.1-rc.5 2>&1 | tee out.txt; then echo "::error::accepted without paper trading"; exit 1; fi
+          grep -q "not every part works" out.txt && rm out.txt
+          [ "$(sudo cat /var/lib/optiondesk/deployed)" = "$old" ] && [ "$(parts)" = "app db proxy " ]
+          go 0.0.1-rc.1
+          [ "$(parts)" = "app backtest db paper proxy " ]
 
       - name: Keep the logs
         if: always()

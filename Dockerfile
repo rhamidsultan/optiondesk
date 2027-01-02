@@ -23,7 +23,9 @@ ARG OD_COMMIT=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 LABEL org.opencontainers.image.source="https://github.com/rhamidsultan/optiondesk" \
       org.opencontainers.image.version="${OD_VERSION}" \
-      org.opencontainers.image.revision="${OD_COMMIT}"
+      org.opencontainers.image.revision="${OD_COMMIT}" \
+      optiondesk.parts="app backtest paper"
+# optiondesk.parts: the containers of this version. deploy.sh reads it; a version without it (up to 0.1.0-rc.6) is one.
 COPY --from=build /dist/*.whl /tmp/
 RUN pip install --no-cache-dir /tmp/*.whl && rm -f /tmp/*.whl \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin optiondesk \

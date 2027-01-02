@@ -228,16 +228,26 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     live = folder_of(env.current())  # today's prices, handed in (P-01)
     sessions, store = Sessions(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]), also=live)
-    sessions.create_schema()
     parent = os.getppid()
+    while os.getppid() == parent:  # what started it is still there
+        try:
+            _go_on(sessions, store, live, parent)
+        except psycopg.OperationalError as e:
+            log.warning("the database is away: %s", type(e).__name__)
+        time.sleep(PAUSE)
+    return 0
+
+
+def _go_on(sessions: Sessions, store: Store, live: Path | None, parent: int) -> None:
+    """Until the database goes away. Returns at once if another runner, of the version before, is still ending."""
+    sessions.create_schema()
     with sessions.only_runner() as mine:
         if not mine:
-            time.sleep(PAUSE)  # the one of the version before is still ending; this one is started again
-            return 0
+            return
         feed, began = the_feed(env.current(), sessions, live or store.root, os.environ.get("OD_REPLAY"))
         builder = Builder(live) if live and feed.name == "live" else None
         tried: Tried = {}
-        while os.getppid() == parent:  # what started it is still there
+        while os.getppid() == parent:
             if builder:
                 builder.build(feed.now())
             now, until = feed.now(), feed.until()
@@ -246,7 +256,6 @@ def main() -> int:
             if not busy:
                 compare(sessions, store)
             time.sleep(PAUSE)
-    return 0
 
 
 if __name__ == "__main__":
