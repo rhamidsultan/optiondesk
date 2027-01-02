@@ -101,8 +101,8 @@ def net(work) -> str:
 def test_old_trades_and_replays_are_no_news(work):
     start(work.sessions, at("09:05"), "Usual")
     assert run(work, at("09:31")) == []  # the alerts were away when it sold
-    assert watch.look(None, [], Seen("replay 2026-01-22 09:10 x1", at("09:00"), at("09:30"), None, at("09:00")), None,
-                      at("09:30")) == []
+    replay = Seen("replay 2026-01-22 09:10 x1", at("09:00"), at("09:30"), None, at("09:00"))
+    assert watch.look(None, [], replay, None, at("09:30")) == [] and watch.trouble([], replay, at("09:30")) is None
 
 
 @tc("TC-I229-01-2")
@@ -130,14 +130,124 @@ def test_what_goes_wrong_while_the_market_is_open(work):
                    "watched until it is back; then it makes up for the time in between."]
     assert work.ask.got[-1][1]  # with a button
     assert run(work, at("12:05"), seen=at("11:59")) == []  # the same time
+    assert run(work, at("12:20"))[0] == "STAGING · Over: Paper trading has stopped"
     assert "has stopped" in run(work, at("13:00"), seen=at("12:55"))[0]  # another time
-    assert "The prices have stopped\nThe last ones are of 13:05 IST." in run(work, at("13:08"), until=at("13:05"))[0]
-    work.sessions.fault(1, "RuntimeError: odd")
-    work.sessions.look(Seen("live", at("08:00"), at("13:10"), at("13:10"), at("13:10")))
-    work.once(at("13:10"))
-    assert "Usual cannot be worked out\nIt is tried again every minute. Tell Claude: RuntimeError: odd" in (
-        work.ask.got[-1][0])
-    assert run(work, at("15:31"), seen=at("15:00")) == [] or "Done" in work.ask.got[-1][0]  # closed
+
+
+@tc("TC-I229-01-3")
+def test_prices_that_stop_are_told_once_and_when_they_are_back(work):
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("12:58"))
+    told = ("⚠️ STAGING · The prices have stopped\nThe last ones are of {} IST. No stop can be seen until they are "
+            "back. See whether Algo Lab is logged in and records.")
+    assert run(work, at("13:08"), until=at("13:05")) == [told.format("13:05")]
+    for minute in range(9, 30):  # a minute comes now and then
+        assert run(work, at(f"13:{minute:02d}"), until=at(f"13:{minute - 3:02d}")) == []
+    assert run(work, at("13:30")) == ["STAGING · Over: The prices have stopped"]
+    assert run(work, at("13:33"), until=at("13:30")) == [told.format("13:30")]
+    run(work, at("13:34"))
+    assert run(work, at("13:37"), until=at("13:34")) == []  # so soon again: nothing new
+
+
+@tc("TC-I229-01-3")
+def test_no_word_of_late_prices_once_the_day_is_over(work):
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("15:16"))  # all is bought back
+    for minute in range(30, 45):
+        assert run(work, at(f"15:{minute}"), until=at(f"15:{minute - 4}")) == []
+    assert run(work, at("15:40"), seen=at("15:20")) == []
+
+
+@tc("TC-I229-01-3")
+def test_a_session_that_fails_twice_is_told_twice(work):
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("10:59"))
+    for moment, fault, told in (("11:00", "RuntimeError: odd", True), ("11:02", "RuntimeError: other", False),
+                                ("11:20", "", False), ("13:00", "RuntimeError: odd", True)):
+        work.sessions.fault(1, fault)
+        work.sessions.look(Seen("live", at("08:00"), at(moment), at(moment), at(moment)))
+        before = len(work.ask.got)
+        work.once(at(moment))
+        assert any("Usual cannot be worked out\nIt is tried again every minute. Tell Claude: RuntimeError: odd" in text
+                   for text, _ in work.ask.got[before:]) is told
+
+
+@tc("TC-I229-01-2")
+def test_a_day_that_ends_late_is_told(work):
+    """The prices stop at 14:00 and come after midnight."""
+    start(work.sessions, at("09:05"), "Usual")
+    run(work, at("14:00"))
+    runner.look(work.sessions, work.store, Hand(at("15:30")))
+    late = at("00:30", date(2026, 1, 23))
+    work.once(late)
+    assert work.ask.got[-1][0].startswith("STAGING · Usual, Thu 22 Jan\nDone: ")
+    assert "Its last prices came after the day." in work.ask.got[-1][0]
+    work.once(late + timedelta(minutes=5))
+    assert len([t for t, _ in work.ask.got if "Done" in t]) == 1
+
+
+@tc("TC-I229-01-5")
+def test_a_tap_that_waited_counts(work):
+    """Telegram refuses to answer an old tap; and after a quiet week it may number the taps from anywhere."""
+    def grumpy(token, what, data):
+        if what == "answerCallbackQuery":
+            raise TelegramError("Telegram answered with error 400")
+        return phone(token, what, data)
+    phone, work.ask = work.ask, grumpy
+    now = at("11:00")
+    for number in (1, 2):
+        work.alerts.note([Event(str(number), "trouble", CRITICAL, "Stop missing", "")], now)
+    phone.tap(1)
+    work.once(now)
+    assert work.alerts.latest()[1].seen_at and work.after == 1
+    work.once(now + timedelta(seconds=5))
+    assert work.after == 0
+    phone.taps.clear()
+    phone.tap(2)
+    work.once(now + timedelta(seconds=10))
+    assert all(a.seen_at for a in work.alerts.latest())
+
+
+@tc("TC-I229-01-7")
+def test_a_bad_price_file_holds_nothing_back(work, monkeypatch):
+    start(work.sessions, at("09:05"), "Usual")
+
+    def broken(*_):
+        raise ValueError("odd file")
+    monkeypatch.setattr(watch, "find", broken)
+    (work.folder / "watchdog.json").write_text(json.dumps({"url": PING}))
+    got = run(work, at("08:30"))
+    assert len(got) == 1 and "cannot be checked" in got[0] and work.pings == [PING] and work.beats.all()["alerts"]
+
+
+@tc("TC-I229-01-6")
+def test_a_warning_cannot_be_switched_off(work):
+    work.alerts.mute("day", True)
+    work.alerts.note([Event("a", "day", INFO, "A", ""), Event("b", "day", WARNING, "B", "")], at("15:16"))
+    work.once(at("15:16"))
+    assert [t for t, _ in work.ask.got] == ["⚠️ STAGING · B"]
+
+
+@tc("TC-I229-01-7")
+def test_an_old_fault_of_telegram_is_cleared(work):
+    work.ask.down = "Telegram could not be reached"
+    work.once(at("11:00"))
+    assert work.alerts.channels()["telegram"].error
+    work.ask.down = ""
+    work.once(at("11:01"))
+    channel = work.alerts.channels()["telegram"]
+    assert channel.error == "" and channel.ok_at is None  # it answers; nothing has arrived
+    phone = work.ask
+
+    def blocked(token, what, data):
+        if what == "sendMessage":
+            raise TelegramError("you have blocked the bot", lasting=True)
+        return phone(token, what, data)
+    work.ask = blocked
+    work.alerts.note([Event("a", "trouble", WARNING, "A", "")], at("11:02"))
+    work.once(at("11:02"))
+    work.once(at("11:02") + timedelta(seconds=2))  # not tried yet again
+    assert work.alerts.channels()["telegram"].error == "you have blocked the bot"
 
 
 @tc("TC-I229-01-4")
@@ -155,6 +265,8 @@ def test_whether_the_next_day_can_come(work):
     key = (at("08:00"), at("08:00"))
     assert look(at("19:00", sunday)) == []  # all well in the evening: nothing to say
     assert look(at("08:15", monday))[0].text == "Usual sells at 09:20 IST."
+    key = (at("08:00"), None)  # the connection is lost after that
+    assert look(at("08:30", monday))[0].title == "Not ready for Tue 27 Jan"
 
 
 @tc("TC-I229-01-5")
@@ -181,7 +293,7 @@ def test_what_is_switched_off(work):
     work.alerts.mute("trade", True)
     work.alerts.note([Event("a", "trade", INFO, "A", ""), Event("b", "trouble", WARNING, "B", "")], now)
     work.once(now)
-    assert [t for t, _ in work.ask.got] == ["⚠️ STAGING · B\n"] and work.alerts.muted() == {"trade"}
+    assert [t for t, _ in work.ask.got] == ["⚠️ STAGING · B"] and work.alerts.muted() == {"trade"}
     work.alerts.mute("trade", False)
     with pytest.raises(ValueError, match="cannot be switched off"):
         work.alerts.mute("trouble", True)
@@ -189,7 +301,7 @@ def test_what_is_switched_off(work):
 
 @tc("TC-I229-01-7")
 def test_when_telegram_is_away(work, caplog):
-    now, work.ask.down = at("11:00"), "Telegram could not be reached (TimeoutError)"
+    now, work.ask.down = at("11:00"), "Telegram could not be reached"
     work.alerts.note([Event("a", "trouble", WARNING, "A", "")], now)
     for seconds in range(0, 60, 5):
         work.once(now + timedelta(seconds=seconds))
@@ -203,6 +315,9 @@ def test_when_telegram_is_away(work, caplog):
     work.alerts.note([Event("old", "trade", INFO, "Old", "")], now)
     work.once(now + timedelta(minutes=31))
     assert len(work.ask.got) == 1  # too late to be news
+    work.alerts.note([Event("bad", "trouble", WARNING, "Bad", "It is so.")], now)
+    work.once(now + timedelta(hours=2))  # a warning is told whenever it can be, with its time
+    assert work.ask.got[-1][0] == "⚠️ STAGING · Bad\nIt is so.\nThis is of 11:00 IST."
 
 
 @tc("TC-I229-01-1")
@@ -300,6 +415,12 @@ def test_the_health_of_each_part():
     assert health.prices(date(2026, 1, 23), now).state == health.GOOD
     assert health.prices(date(2026, 1, 22), now).text == "Up to Thu 22 Jan 2026. Fri 23 Jan is missing."
     assert health.prices(None, now).state == health.BAD
+    wednesday = at("14:30", date(2026, 1, 28))
+    for until, state in (("14:29", health.GOOD), ("14:28", health.LATE), ("14:27", health.BAD)):
+        assert health.live(at(until, wednesday.date()), wednesday).state == state
+    assert health.live(at("15:30"), wednesday).text == "None of today has come."
+    assert health.live(None, at("20:00")).text == "The market is closed."
+    assert health.paper(now, ["Usual cannot be worked out: odd."], now).state == health.BAD
     assert health.prices(date(2026, 1, 1), datetime(2031, 1, 1, tzinfo=UTC)).state == health.LATE
     assert [health.disk(free * 2**30, 100 * 2**30).state for free in (15, 14, 4)] == [
         health.GOOD, health.LATE, health.BAD]

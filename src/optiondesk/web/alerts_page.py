@@ -18,7 +18,8 @@ from optiondesk.words import day_text
 
 MORE = '<nav><a href="/more">‹ More</a></nav>'
 WORDS = {INFO: ""} | {level: f'<span class="chip doubt">{level}</span>' for level in (WARNING, CRITICAL)}
-STATES = {GOOD: ("on", "works"), LATE: ("late", "look"), "bad": ("doubt", "problem")}
+SHOWN = 10
+STATES = {GOOD: ("on", "works"), LATE: ("late", "check"), "bad": ("doubt", "problem")}
 
 
 def _moment(at: datetime) -> str:
@@ -33,10 +34,12 @@ def _one(alert: Alert, muted: set[str]) -> str:
         state = "sent"
     else:
         state = "switched off" if alert.kind in muted else "not sent"
-    button = (f'<button type="button" class="quiet" data-seen-alert="{alert.id}">Seen</button>'
+    button = (f'<button type="button" class="quiet" data-seen-alert="{alert.id}"'
+              f' aria-label="Seen: {html.escape(alert.title)}">Seen</button>'
               if alert.level != INFO and not alert.seen_at else "")
     text = "<br>".join(html.escape(line) for line in alert.text.splitlines())
-    return (f'<li class="alert {alert.level}"><p><strong>{html.escape(alert.title)}</strong>{WORDS[alert.level]}</p>'
+    return (f'<li class="alert {alert.level}" tabindex="-1" data-alert="{alert.id}" data-state="{state}"><p><strong>'
+            f'{html.escape(alert.title)}</strong>{"" if alert.kind == "test" else WORDS[alert.level]}</p>'
             f'<p>{text}</p><p class="small">{_moment(alert.made_at)} · {state}</p>{button}</li>')
 
 
@@ -51,17 +54,21 @@ def body(alerts: Alerts) -> str:
     else:
         assert channel
         last = f" The last message arrived {_moment(channel.ok_at)}." if channel.ok_at else ""
-        fault = (f'<p class="warn"><strong>Telegram does not work:</strong> {html.escape(channel.error)}. It is tried '
-                 "again.</p>") if channel.error else ""
+        fault = (f'<p class="warn"><strong>Telegram does not work:</strong> {html.escape(channel.error)}, '
+                 f"{_moment(channel.error_at)}. It is tried again.</p>") if channel.error and channel.error_at else ""
         way = (f"{fault}<p>Messages go to your bot {html.escape(channel.label)}.{last}</p>"
                '<button type="button" id="test" class="quiet">Send a test</button>')
     switches = "".join(
         f'<label class="switch"><input type="checkbox" data-mute="{kind}"{"" if kind in muted else " checked"}>'
         f"<span>{text}</span></label>" for kind, text in MUTABLE.items())
-    listed = f'<ul class="alerts">{"".join(_one(a, muted) for a in found)}</ul>' if found else "<p>None so far.</p>"
-    return (f'{MORE}<h1>Alerts</h1><p id="message" role="alert"></p>{card(way, "Telegram")}{card(listed, "Latest")}'
+    first, older = (f'<ul class="alerts">{"".join(_one(a, muted) for a in some)}</ul>' if some else "" for some in (
+        found[:SHOWN], found[SHOWN:]))
+    listed = (first or '<p id="none">None so far.</p>') + (
+        f"<details><summary>Show {len(found) - SHOWN} older</summary>{older}</details>" if older else "")
+    return (f'{MORE}<h1>Alerts</h1><p id="message" class="stick" role="alert"></p>'
+            f'{card(way, "Telegram")}{card(listed, "Latest")}'
             + card(f'{switches}<p class="small">Warnings always come. What is critical comes again every 2 minutes '
-                   "until you have seen it; nothing on paper is.</p>", "What is sent"))
+                   "until you have seen it. Paper trading never sends critical ones.</p>", "What is sent"))
 
 
 def _check(check: Check) -> str:
@@ -78,16 +85,19 @@ def health(alerts: Alerts, beats: Beats, sessions: Sessions, store: Store | None
     if folder and folder.is_dir():
         disk = shutil.disk_usage(folder)
         space = (disk.free, disk.total)
-    found = checks(beats.all(), seen.seen_at if seen else None, days[-1] if days else None, space,
+    found = checks(beats.all(), seen, [f"{s.name} cannot be worked out: {s.fault}." for s in sessions.all()
+                                        if s.fault and not s.stopped_at], days[-1] if days else None, space,
                    alerts.channels(), now)
     bad = [c for c in found if c.state != GOOD]
     kind = "warn" if any(c.state != LATE for c in bad) else "status"
     top = ("<p class=\"status\"><strong>Every part works.</strong></p>" if not bad else
-           f'<p class="{kind}"><strong>{len(bad)} of {len(found)} need a look:</strong> '
+           f'<p class="{kind}"><strong>{len(bad)} of {len(found)} '
+           f'{"needs" if len(bad) == 1 else "need"} a look:</strong> '
            f'{", ".join(c.name for c in bad)}.</p>')
-    return (f'{MORE}<h1>Health</h1>{top}{card(f"<dl class=\"health\">{"".join(map(_check, found))}</dl>")}'
-            f'<p class="small">Looked at {_moment(now)}. Version {html.escape(version)}. '
-            '<a href="/health-page">Look again</a></p>')
+    return (f'{MORE}<h1>Health</h1>{top}'
+            f'<p class="small">Looked at {_moment(now)}. <a href="/health-page">Look again</a></p>'
+            f'{card(f"<dl class=\"health\">{"".join(map(_check, found))}</dl>")}'
+            f'<p class="small">Version {html.escape(version)}.</p>')
 
 
 # --- what the page asks of the server

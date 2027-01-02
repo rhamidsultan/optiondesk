@@ -235,6 +235,8 @@ main > details[open] { padding-bottom: 14px; }
 .alert p { margin: 0 0 4px; }
 .alert .chip, .health .chip { margin-left: 8px; }
 .alert button { margin: 6px 0 0; width: auto; padding: 0 22px; }
+#message.stick:not(:empty) { position: sticky; top: calc(38px + env(safe-area-inset-top)); z-index: 2; padding: 10px 14px;
+  border: 1px solid var(--edge); border-radius: 10px; background: var(--card); }
 .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .switch input { width: 24px; height: 24px; flex: 0 0 24px; margin: 0; accent-color: var(--link); }
 .chip.late { background: var(--tint); color: var(--ink); }

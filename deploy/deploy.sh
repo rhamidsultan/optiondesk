@@ -128,7 +128,7 @@ restarts() {
 }
 
 works() {  # every part has run for 15 seconds without a new start, and does its work
-  local before seen
+  local before seen started
   before=$(restarts db "${PARTS[@]}")
   if has paper; then seen=$(ask "SELECT seen_at FROM paper_feed" 2>/dev/null) || seen=""; fi
   sleep 15
@@ -138,7 +138,8 @@ works() {  # every part has run for 15 seconds without a new start, and does its
     [ -n "$seen" ] && [ "$(ask "SELECT seen_at FROM paper_feed")" != "$seen" ] || return 1
   fi
   if has alerts; then
-    [ -n "$(ask "SELECT 1 FROM beats WHERE part = 'alerts' AND at > now() - interval '30 seconds'")" ] || return 1
+    started=$(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q alerts)")  # not the one of the version before
+    [ -n "$(ask "SELECT 1 FROM beats WHERE part = 'alerts' AND at > '$started'")" ] || return 1
   fi
   if has backtest; then
     [ "$(ask "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4118 AND granted")" = 1 ] || return 1

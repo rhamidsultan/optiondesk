@@ -13,7 +13,10 @@ from psycopg.rows import dict_row
 INFO, WARNING, CRITICAL = "info", "warning", "critical"
 MUTABLE = {"trade": "Sales and purchases", "day": "Result of each day", "ready": "Ready for the next trading day"}
 AGAIN = timedelta(minutes=2)  # a critical one that was not seen
-LATE = timedelta(minutes=30)  # an older one that could not be sent says nothing new any more
+# what could not be sent in time says nothing new any more; the result of a day is still welcome later
+LATE = {"trade": timedelta(minutes=10), "ready": timedelta(hours=1)}
+OLD = timedelta(hours=12)
+REST = timedelta(minutes=10)  # the same trouble so soon again is the same trouble
 WAITS = (0, 10, 30, 60, 120, 300)  # seconds between two tries
 KEPT = timedelta(days=90)
 SCHEMA = """
@@ -47,6 +50,7 @@ class Event:
     level: str
     title: str
     text: str
+    at: datetime | None = None  # when it happened, if not just now
 
 
 @dataclass(frozen=True)
@@ -89,6 +93,13 @@ class Alerts:
             cur.execute("SELECT pg_advisory_xact_lock(230)")
             cur.execute(SCHEMA)
 
+    @contextmanager
+    def only_sender(self) -> Iterator[bool]:
+        """False if another alerts program holds the place, for example the one of a version that is being replaced."""
+        with psycopg.connect(self._url, connect_timeout=5, autocommit=True) as conn:
+            row = conn.execute("SELECT pg_try_advisory_lock(2290)").fetchone()
+            yield bool(row and row[0])
+
     def note(self, events: Sequence[Event], now: datetime) -> int:
         """Keeps those that are new; how many were."""
         new = 0
@@ -96,19 +107,43 @@ class Alerts:
             for e in events:
                 cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
                             "(%s, %s, %s, %s, %s, %s) ON CONFLICT (key) DO NOTHING",
-                            (e.key, e.kind, e.level, e.title, e.text, now))
+                            (e.key, e.kind, e.level, e.title, e.text, e.at or now))
                 new += cur.rowcount
         return new
+
+    def troubles(self, now_on: Sequence[Event], now: datetime, judged: bool = True) -> None:
+        """`now_on`: every trouble there is at this moment. One is told when it begins and, if `judged`, when it is
+        over. While it lasts its key is "open:..."; then another one of its kind can begin."""
+        with self._tx() as cur:
+            cur.execute("SELECT id, key, title, sent_at FROM alerts WHERE key LIKE 'open:%%' FOR UPDATE")
+            was = {r["key"]: r for r in cur.fetchall()}
+            still = {f"open:{e.key}": e for e in now_on}
+            for key, r in was.items():
+                if key not in still:
+                    cur.execute("UPDATE alerts SET key = %s WHERE id = %s", (f"{key[5:]}:{r['id']}", r["id"]))
+                    if judged and r["sent_at"]:
+                        cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
+                                    "(%s, 'trouble', %s, %s, '', %s) ON CONFLICT (key) DO NOTHING",
+                                    (f"over:{r['id']}", INFO, f"Over: {r['title']}", now))
+            for key, e in still.items():
+                cur.execute("SELECT 1 FROM alerts WHERE starts_with(key, %s) AND made_at > %s LIMIT 1",
+                            (f"{key[5:]}:", now - REST))
+                if key not in was and not cur.fetchone():
+                    cur.execute("INSERT INTO alerts (key, kind, level, title, text, made_at) VALUES "
+                                "(%s, %s, %s, %s, %s, %s) ON CONFLICT (key) DO NOTHING",
+                                (key, e.kind, e.level, e.title, e.text, now))
 
     def due(self, now: datetime) -> list[Alert]:
         """What is to be sent now, the urgent first."""
         with self._tx() as cur:
-            cur.execute("SELECT * FROM alerts WHERE seen_at IS NULL AND kind NOT IN (SELECT kind FROM alert_mutes) AND "
-                        "(sent_at IS NULL AND (level = %s OR made_at > %s) OR level = %s AND sent_at <= %s) "
-                        "ORDER BY level <> %s, id", (CRITICAL, now - LATE, CRITICAL, now - AGAIN, CRITICAL))
-            return [_alert(r) for r in cur.fetchall()
-                    if not r["tries"]
-                    or now - r["tried_at"] >= timedelta(seconds=WAITS[min(r["tries"], len(WAITS) - 1)])]
+            cur.execute("SELECT * FROM alerts WHERE seen_at IS NULL AND (level <> %s OR kind NOT IN "
+                        "(SELECT kind FROM alert_mutes)) AND (sent_at IS NULL AND (level = %s OR made_at > %s) "
+                        "OR level = %s AND sent_at <= %s) ORDER BY level <> %s, id",
+                        (INFO, CRITICAL, now - OLD, CRITICAL, now - AGAIN, CRITICAL))
+            return [_alert(r) for r in cur.fetchall() if (
+                        r["level"] != INFO or now - r["made_at"] <= LATE.get(r["kind"], OLD)) and (
+                    not r["tries"]
+                    or now - r["tried_at"] >= timedelta(seconds=WAITS[min(r["tries"], len(WAITS) - 1)]))]
 
     def sent(self, number: int, now: datetime) -> None:
         with self._tx() as cur:
@@ -158,6 +193,11 @@ class Alerts:
                 cur.execute("UPDATE alert_channels SET ok_at = %s, error = '' WHERE name = %s", (now, name))
             elif error:
                 cur.execute("UPDATE alert_channels SET error = %s, error_at = %s WHERE name = %s", (error, now, name))
+
+    def clear(self, name: str) -> None:
+        """It works again, though nothing was sent."""
+        with self._tx() as cur:
+            cur.execute("UPDATE alert_channels SET error = '' WHERE name = %s", (name,))
 
     def channels(self) -> dict[str, Channel]:
         with self._tx() as cur:

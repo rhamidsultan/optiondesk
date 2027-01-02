@@ -15,6 +15,7 @@ Newest first. One line per choice the owner makes.
 
 - 2027-01-02 — Alerts go to Telegram, and healthchecks.io watches the server from outside (Claude's proposal, to confirm by Hamid). The
   bot's key stays in a file on the server that only the alerts program can read.
+  A sale or purchase older than 10 minutes is not sent; the result of a day is, up to 12 hours late; warnings always are.
 - 2027-01-02 — **The app is built module by module after the build plan of 2 Jan 2027** (Hamid: "Proceed and build the full app module
   by module based on this architecture"): live on a server of its own, where only the trader sends orders; data store, backtest and
   paper on the research server; every part a program of its own. Each page is checked by the tester and the ui-reviewer. Two

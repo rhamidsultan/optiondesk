@@ -2,7 +2,7 @@
 gives the same key, so it is told once, also after a restart."""
 from __future__ import annotations
 
-import hashlib
+import logging
 from collections.abc import Sequence
 from datetime import datetime, time, timedelta
 from itertools import groupby
@@ -20,6 +20,7 @@ from optiondesk.prices.store import INDIA, Store
 from optiondesk.rules import RuleMissing
 from optiondesk.words import day_text, signed_text
 
+log = logging.getLogger("optiondesk.alerts")
 FRESH = timedelta(minutes=10)  # an older trade is no news
 SILENT = timedelta(seconds=60)  # a runner that looks twice a second is gone by then
 STOPPED = timedelta(minutes=1)  # prices this far behind, beyond the minute that is going on
@@ -55,11 +56,11 @@ def _trades(session: Session, kept: PaperDay, now: datetime) -> list[Event]:
             lines = "\n".join(_did(t, kept.day.strike) for t in some)
             out.append(Event(f"trade:{session.id}:{at:%Y-%m-%d %H:%M}", "trade", INFO,
                              f"{session.name}, {at:%H:%M} IST",
-                             f"{lines}\nDay so far: {signed_text(kept.day.net)} after charges."))
+                             f"{lines}\nDay so far: {signed_text(kept.day.net)} after charges.", at))
     return out
 
 
-def _day(session: Session, kept: PaperDay) -> list[Event]:
+def _day(session: Session, kept: PaperDay, late: bool = False) -> list[Event]:
     day = kept.day
     if not kept.over or day.state not in (TRADED, LEFT):
         return []
@@ -68,30 +69,35 @@ def _day(session: Session, kept: PaperDay) -> list[Event]:
         return [Event(key, "day", INFO, title, f"Sold nothing: {day.reason}.")]
     ended = {DAY_STOP: " It reached its loss limit.", DAY_TARGET: " It reached its profit target."}.get(
         day.trades[-1].reason, "")
+    after = " Its last prices came after the day." if late else ""
     doubt = f" This day does not count: {kept.left_out}." if kept.left_out else ""
     return [Event(key, "day", WARNING if ended and day.net < 0 else INFO, title,
-                  f"Done: {signed_text(day.net)} after charges.{ended}{doubt}")]
+                  f"Done: {signed_text(day.net)} after charges.{ended}{after}{doubt}")]
 
 
-def _trouble(today: Today, seen: Seen | None, now: datetime) -> list[Event]:
-    running = [s for s, kept in today if not s.stopped_at or kept and kept.legs]
+def trouble(today: Today, seen: Seen | None, now: datetime) -> list[Event] | None:
+    """What is wrong at this moment; the same trouble has the same key as long as it lasts. None: nobody can tell, or
+    nobody waits for prices: no session, the market is closed, or every session's day is over."""
+    now = now.astimezone(INDIA)
+    if seen and seen.name.startswith("replay "):
+        return None
+    running = [(s, kept) for s, kept in today if (kept and kept.legs) or not s.stopped_at and not (kept and kept.over)]
     if not running or not market_is_open(now):
-        return []
+        return None
+    sold = any(kept and kept.legs for _, kept in running)
+    faults = [Event(f"fault:{s.id}", "trouble", WARNING, f"{s.name} cannot be worked out",
+                    f"It is tried again every minute. Tell Claude: {s.fault}") for s, _ in running if s.fault]
     if not seen or now - seen.seen_at > SILENT:
-        since = f"{seen.seen_at:%Y-%m-%d %H:%M:%S}" if seen else f"{now:%Y-%m-%d}"
-        return [Event(f"gone:{since}", "trouble", WARNING, "Paper trading has stopped",
-                      "The program on the server does not answer. No stop is watched until it is back; then it makes "
-                      "up for the time in between.")]
+        stops = " No stop is watched until it is back; then it makes up for the time in between." if sold else ""
+        return [*faults, Event("gone", "trouble", WARNING, "Paper trading has stopped",
+                               f"The program on the server does not answer.{stops}")]
     behind = lag(seen.now, seen.until)
     if seen.until is None or behind and behind > STOPPED:
-        since = f"{seen.until:%Y-%m-%d %H:%M}" if seen.until else f"{now:%Y-%m-%d} none"
         last = f"The last ones are of {seen.until:%H:%M} IST." if seen.until else "None of today has come."
-        return [Event(f"prices:{since}", "trouble", WARNING, "The prices have stopped",
-                      f"{last} No stop can be seen until they are back. See whether Algo Lab is logged in and "
-                      "records.")]
-    return [Event(f"fault:{s.id}:{now:%Y-%m-%d}:{hashlib.sha256(s.fault.encode()).hexdigest()[:8]}", "trouble",
-                  WARNING, f"{s.name} cannot be worked out", f"It is tried again every minute. Tell Claude: {s.fault}")
-            for s in running if s.fault]
+        stops = " No stop can be seen until they are back." if sold else ""
+        return [*faults, Event("prices", "trouble", WARNING, "The prices have stopped",
+                               f"{last}{stops} See whether Algo Lab is logged in and records.")]
+    return faults
 
 
 def _ready(found: Ready | None, now: datetime) -> list[Event]:
@@ -103,7 +109,7 @@ def _ready(found: Ready | None, now: datetime) -> list[Event]:
         now.date() == found.day and now.time() >= MORNING) else ""
     if not when:
         return []
-    key = f"ready:{found.day}:{when}"
+    key = f"ready:{found.day}:{when}:{'no' if found.todo else 'yes'}"  # in the morning it is told when that changes
     if found.todo:
         lines = "\n".join(f"• {' '.join(filter(None, (x.text, x.command, x.after)))}" for x in found.todo)
         return [Event(key, "ready", WARNING, f"Not ready for {title}", "\n".join(filter(None, (lines, found.note))))]
@@ -114,17 +120,25 @@ def _ready(found: Ready | None, now: datetime) -> list[Event]:
                   "\n".join(filter(None, (f"{sells} IST." if sells else "Nothing is sold today.", found.note))))]
 
 
-def look(store: Store | None, today: Today, seen: Seen | None, key: Key, now: datetime, ready: bool = True
-         ) -> list[Event]:
+def look(store: Store | None, today: Today, seen: Seen | None, key: Key, now: datetime, ready: bool = True,
+         late: Today = ()) -> list[Event]:
     """`today`: every session with its day, if it has one. `ready`: also whether the next trading day can come, which
-    reads prices and so is not asked every few seconds."""
+    reads prices and so is not asked every few seconds. `late`: the trading day before, which may have ended late."""
     if seen and seen.name.startswith("replay "):
         return []  # a stored day is shown again: nothing of it happens
     now = now.astimezone(INDIA)
-    out = _trouble(today, seen, now)
+    out = []
     for session, kept in today:
-        if kept and kept.day.date == now.date():
+        if kept:
             out += _trades(session, kept, now) + _day(session, kept)
+    for session, kept in late:
+        if kept:
+            out += _day(session, kept, late=True)
     if not ready or not (now.time() >= EVENING or MORNING <= now.time() < NOON):
         return out
-    return out + _ready(find(store, [s for s, _ in today], seen, key, now), now)
+    try:
+        return out + _ready(find(store, [s for s, _ in today], seen, key, now), now)
+    except Exception as e:  # a bad price file must not keep the other messages back
+        log.exception("the next trading day cannot be checked")
+        return [*out, Event(f"unready:{now.date()}", "trouble", WARNING, "The next trading day cannot be checked",
+                            f"The other messages still come. Tell Claude: {type(e).__name__}.")]

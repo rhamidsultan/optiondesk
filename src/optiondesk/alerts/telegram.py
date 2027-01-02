@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import re
 import urllib.error
 import urllib.request
@@ -11,13 +12,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+log = logging.getLogger("optiondesk.alerts")
 HOST = "https://api.telegram.org"
 TOKEN = re.compile(r"\d{5,20}:[A-Za-z0-9_-]{30,60}", re.ASCII)
 SEEN = re.compile(r"seen:(\d{1,18})", re.ASCII)
 
 
 class TelegramError(Exception):
-    """What went wrong, in words that hold no key."""
+    """What went wrong, in words that hold no key. `lasting`: it does not pass by itself."""
+
+    def __init__(self, text: str, lasting: bool = False) -> None:
+        super().__init__(text)
+        self.lasting = lasting
 
 
 @dataclass(frozen=True)
@@ -52,9 +58,11 @@ def ask(token: str, what: str, data: dict[str, Any], timeout: float = 10) -> Any
     except urllib.error.HTTPError as e:
         why = {401: "Telegram does not know this bot any more", 403: "you have blocked the bot",
                404: "Telegram does not know this bot", 429: "too many messages; Telegram asks to wait"}
-        raise TelegramError(why.get(e.code, f"Telegram answered with error {e.code}")) from None
+        raise TelegramError(why.get(e.code, f"Telegram answered with error {e.code}"),
+                            lasting=e.code in (401, 403, 404)) from None
     except (OSError, ValueError, http.client.HTTPException) as e:
-        raise TelegramError(f"Telegram could not be reached ({type(e).__name__})") from None
+        log.warning("telegram: %s", type(e).__name__)  # never its text: it may hold the address with the key
+        raise TelegramError("Telegram could not be reached") from None
     if not isinstance(found, dict) or not found.get("ok"):
         raise TelegramError("Telegram refused the message")
     return found.get("result")
@@ -69,14 +77,28 @@ def send(to: Chat, text: str, number: int | None = None, call: Ask = ask) -> Non
 
 
 def answers(to: Chat, after: int, call: Ask = ask) -> tuple[int, list[int]]:
-    """(the last update there was, the alerts the owner marked as seen). Anybody else's taps are left alone."""
+    """(the last update there was, the alerts the owner marked as seen)."""
+    try:
+        return _answers(to, after, call)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise TelegramError("Telegram answered with something unknown") from None
+
+
+def _answers(to: Chat, after: int, call: Ask) -> tuple[int, list[int]]:
+    """Anybody else's taps are left alone."""
     seen = []
-    for update in call(to.token, "getUpdates", {"offset": after + 1, "timeout": 0,
-                                                "allowed_updates": ["callback_query"]}) or []:
+    found_now = call(to.token, "getUpdates", {"offset": after + 1, "timeout": 0,
+                                              "allowed_updates": ["callback_query"]})
+    if not found_now:
+        return 0, []  # the ones before are forgotten there, and after a quiet week it may count from anywhere
+    for update in found_now:
         after = max(after, int(update["update_id"]))
         tap = update.get("callback_query") or {}
         found = SEEN.fullmatch(str(tap.get("data", "")))
         if found and (tap.get("from") or {}).get("id") == to.chat:
             seen.append(int(found[1]))
-            call(to.token, "answerCallbackQuery", {"callback_query_id": tap.get("id"), "text": "Marked as seen"})
+            try:
+                call(to.token, "answerCallbackQuery", {"callback_query_id": tap.get("id"), "text": "Marked as seen"})
+            except TelegramError:
+                pass  # Telegram refuses this for a tap that waited; it counts all the same
     return after, seen

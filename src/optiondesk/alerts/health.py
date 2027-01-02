@@ -1,13 +1,16 @@
 """Whether each part works (#229, part of #104)."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from optiondesk import calendar as trading_calendar
 from optiondesk.alerts.store import Channel
+from optiondesk.alerts.watch import market_is_open
+from optiondesk.paper.feed import lag
 from optiondesk.paper.ready import EXCHANGE
+from optiondesk.paper.sessions import Seen
 from optiondesk.prices.store import INDIA
 from optiondesk.rules import RuleMissing
 from optiondesk.words import day_text
@@ -36,6 +39,22 @@ def heard(name: str, at: datetime | None, now: datetime) -> Check:
     return Check(name, LATE if passed < RED else BAD, f"Was last heard of {ago} ago.")
 
 
+def paper(runner: datetime | None, faults: Sequence[str], now: datetime) -> Check:
+    found = heard("Paper trading", runner, now)
+    return Check(found.name, BAD, " ".join(faults)) if faults and found.state == GOOD else found
+
+
+def live(until: datetime | None, now: datetime) -> Check:
+    """Today's prices, which paper trading needs minute by minute."""
+    if not market_is_open(now):
+        return Check("Live prices", GOOD, "The market is closed.")
+    behind = lag(now, until)
+    if until is None or behind is None or until.astimezone(INDIA).date() != now.astimezone(INDIA).date():
+        return Check("Live prices", BAD, "None of today has come.")
+    state = GOOD if behind < AMBER else LATE if behind < RED else BAD
+    return Check("Live prices", state, f"Up to {until.astimezone(INDIA):%H:%M} IST today.")
+
+
 def prices(last: date | None, now: datetime) -> Check:
     """The last day with prices against the last trading day that is over since a day."""
     if last is None:
@@ -59,14 +78,16 @@ def way(name: str, channel: Channel | None, what: str, without: str) -> Check:
     if not channel or not channel.label:
         return Check(name, LATE, without)
     if channel.error:
-        return Check(name, BAD, f"{channel.label}: {channel.error}.")
+        since = f", at {channel.error_at.astimezone(INDIA):%H:%M} IST" if channel.error_at else ""
+        return Check(name, BAD, f"{channel.label}: {channel.error}{since}.")
     return Check(name, GOOD, f"{channel.label}. {what}")
 
 
-def checks(beats: Mapping[str, datetime], runner: datetime | None, last: date | None, space: tuple[int, int] | None,
-           channels: Mapping[str, Channel], now: datetime) -> list[Check]:
+def checks(beats: Mapping[str, datetime], seen: Seen | None, faults: Sequence[str], last: date | None,
+           space: tuple[int, int] | None, channels: Mapping[str, Channel], now: datetime) -> list[Check]:
     return [Check("Web pages", GOOD, "You are reading one."), Check("Database", GOOD, "Answers."),
-            heard("Paper trading", runner, now), heard("Backtests", beats.get("backtest"), now),
+            paper(seen.seen_at if seen else None, faults, now),
+            live(seen.until if seen else None, now), heard("Backtests", beats.get("backtest"), now),
             heard("Alerts", beats.get("alerts"), now), prices(last, now), *([disk(*space)] if space else []),
             way("Telegram", channels.get("telegram"), "Messages arrive there.",
                 "Not connected: no message reaches you."),

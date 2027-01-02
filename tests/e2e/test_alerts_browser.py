@@ -39,6 +39,6 @@ def test_alerts_and_health(device, width, scheme):  # noqa: F811
     assert box.is_checked()
     page.screenshot(path=str(SHOTS / f"alerts-{width}-{scheme}.png"), full_page=True)
     page.goto(page.url.replace("/alerts", "/health-page"))
-    assert page.inner_text("h1") == "Health" and page.locator(".health dt").count() == 9
+    assert page.inner_text("h1") == "Health" and page.locator(".health dt").count() == 10
     fits(page)
     page.screenshot(path=str(SHOTS / f"health-{width}-{scheme}.png"), full_page=True)

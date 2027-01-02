@@ -210,24 +210,47 @@ if (page === "runs" || page === "compare") {
 }
 if (page === "alerts") {
   const change = (what, id, on) => post("/api/alerts/" + what, { id, on });
-  document.querySelectorAll("[data-seen-alert]").forEach((b) => b.addEventListener("click", () => act(b, async () => {
-    await change("seen", b.dataset.seenAlert);
-    b.closest(".alert").querySelector(".small").append(" · seen now");
-    b.remove();
-  })));
+  const now = async () => new DOMParser().parseFromString(await (await fetch("/alerts")).text(), "text/html");
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-seen-alert]");
+    if (button) act(button, async () => {
+      await change("seen", button.dataset.seenAlert);
+      const alert = button.closest(".alert");
+      alert.querySelector(".small").append(" · seen now");
+      button.remove();
+      alert.focus();
+      say("Marked as seen.", true);
+    }).then((failed) => failed && button.focus());
+  });
   document.querySelectorAll("[data-mute]").forEach((box) => box.addEventListener("change", async () => {
     box.disabled = true;
-    say("");
-    try { await change("mute", box.dataset.mute, !box.checked); }
+    try { await change("mute", box.dataset.mute, !box.checked); say("Saved.", true); }
     catch (e) { box.checked = !box.checked; say(e.message); }
     box.disabled = false;
+    box.focus();
   }));
   const test = document.getElementById("test");
-  if (test) test.addEventListener("click", () => act(test, async () => {
-    await change("test");
-    say("On its way. It arrives within a few seconds.", true);
-    setTimeout(() => location.reload(), 8000);
-  }));
+  if (test) test.addEventListener("click", async () => {
+    const before = Number(document.querySelector("[data-alert]")?.dataset.alert || 0);
+    await act(test, async () => {
+      await change("test");
+      say("Asked for. Waiting for Telegram…", true);
+      let sent = false, why = "";
+      for (let i = 0; i < 10 && !sent; i += 1) {
+        await new Promise((done) => setTimeout(done, 2000));
+        try {
+          const fresh = await now(), found = fresh.querySelector("[data-alert]");
+          sent = Number(found?.dataset.alert || 0) > before && found.dataset.state !== "not sent";
+          why = fresh.querySelector("main .warn")?.textContent || "";
+          if (sent) document.querySelector(".alerts, #none")?.replaceWith(fresh.querySelector(".alerts"));
+        } catch { why = "No connection to the server."; }
+      }
+      if (!sent) throw new Error("The test has not been sent yet. " + why);
+      say("Sent. Look at your phone.", true);
+    });
+    test.disabled = false;
+    test.focus();
+  });
 }
 if (page === "paper" || page === "home") {
   const start = document.getElementById("start");
