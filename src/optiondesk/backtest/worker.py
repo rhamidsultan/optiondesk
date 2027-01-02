@@ -8,20 +8,19 @@ from __future__ import annotations
 import logging
 import os
 import resource
-import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
 import psycopg
 
-from optiondesk import settings
+from optiondesk import env, settings
 from optiondesk.backtest.engine import Backtest
 from optiondesk.backtest.recheck import differences
-from optiondesk.backtest.runs import DIFFERENT, DONE, FAILED, Run, Runs, price_version
+from optiondesk.backtest.runs import DIFFERENT, DONE, FAILED, Run, Runs
 from optiondesk.build import build_info
 from optiondesk.prices.store import Store
+from optiondesk.prices.version import price_version
 from optiondesk.rules import RuleMissing
 from optiondesk.spec import SpecError
 
@@ -62,48 +61,33 @@ def work(runs: Runs, store: Store, run: Run, build: tuple[str, str] | None = Non
 
 
 def main() -> int:
+    env.current()  # refuses a place that does not say clearly which one it is (S0-04)
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     os.nice(NICE)
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
     runs, store = Runs(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]))
-    runs.create_schema()
     parent = os.getppid()
+    while os.getppid() == parent:  # what started it is still there
+        try:
+            _work_on(runs, store, parent)
+        except psycopg.OperationalError as e:
+            log.warning("the database is away: %s", type(e).__name__)
+        time.sleep(PAUSE)
+    return 0
+
+
+def _work_on(runs: Runs, store: Store, parent: int) -> None:
+    """Until the database goes away. Returns at once if another worker, of the version before, is still ending."""
+    runs.create_schema()
     with runs.only_worker() as mine:
-        while mine and os.getppid() == parent:  # the app that started it is still there
+        while mine and os.getppid() == parent:
             run = runs.take()
             if run:
                 log.info("run %s: %s to %s", run.id, run.first, run.last)
                 work(runs, store, run)
             else:
                 time.sleep(PAUSE)
-    return 0
-
-
-class Helper:
-    """Keeps the worker running for as long as the app runs."""
-
-    def __init__(self, database: str, prices: Path, command: list[str] | None = None, wait: float = 5) -> None:
-        self._command = command or [sys.executable, "-m", "optiondesk.backtest.worker"]
-        self._environment = os.environ | {"OD_DATABASE_URL": database, "OD_PRICES": str(prices)}
-        self._wait, self._ended = wait, threading.Event()
-        self._process: subprocess.Popen[bytes] | None = None
-        self._thread = threading.Thread(target=self._keep, daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def _keep(self) -> None:
-        while not self._ended.is_set():
-            self._process = subprocess.Popen(self._command, env=self._environment)
-            self._process.wait()
-            self._ended.wait(self._wait)
-
-    def end(self) -> None:
-        self._ended.set()
-        if self._process and self._process.poll() is None:
-            self._process.terminate()
-        self._thread.join(10)
 
 
 if __name__ == "__main__":

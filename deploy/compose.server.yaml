@@ -9,19 +9,37 @@ x-log: &log  # Docker keeps logs for ever otherwise, and anybody can make the ap
   driver: json-file
   options: {max-size: 10m, max-file: "5"}
 
+x-server: &server
+  logging: *log
+  restart: unless-stopped
+
 services:
   app:
-    logging: *log
-    mem_limit: 2500m  # of 4 GB: a backtest or a wrong import ends itself, not the database
+    <<: *server
+    mem_limit: ${OD_APP_MEMORY:-1000m}  # deploy.sh gives a version that is one container more
     environment:
       OD_PUBLIC_ORIGIN: https://${OD_HOST:?set OD_HOST}
-      OD_PRICES: /prices
       OD_LIVE: /live
     volumes:
       - /etc/optiondesk/env:/etc/optiondesk/env:ro
       - /var/lib/optiondesk/prices:/prices:ro  # written only by deploy/prices.sh (F-11, #12)
       - live:/live  # today's prices for paper trading, handed in over /api/feed (P-01, #88)
-    restart: unless-stopped
+  backtest:
+    <<: *server
+    mem_limit: 1700m  # of 4 GB; it ends itself before (worker.py)
+    oom_score_adj: 800  # when the server is short of memory, this one goes first
+    volumes:
+      - /etc/optiondesk/env:/etc/optiondesk/env:ro
+      - /var/lib/optiondesk/prices:/prices:ro
+  paper:
+    <<: *server
+    mem_limit: 1000m
+    environment:
+      OD_LIVE: /live
+    volumes:
+      - /etc/optiondesk/env:/etc/optiondesk/env:ro
+      - /var/lib/optiondesk/prices:/prices:ro
+      - live:/live
   db:
     logging: *log
     restart: unless-stopped

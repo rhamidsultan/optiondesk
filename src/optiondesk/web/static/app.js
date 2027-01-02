@@ -17,7 +17,7 @@ async function post(path, body) {
   }
   if (r.status === 401) { location.replace("/signin#ended"); throw new Error("Sign in again."); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "The server could not do that. Try again.");
+  if (!r.ok) throw Object.assign(new Error(data.error || "The server could not do that. Try again."), { values: data.values });
   return data;
 }
 
@@ -128,29 +128,43 @@ if (page === "straddle" && document.getElementById("pick")) {
 const act = async (button, what) => {
   button.disabled = true;
   say("");
-  try { await what(); } catch (e) { say(e.message); button.disabled = false; }
+  try { await what(); } catch (e) { say(e.message); button.disabled = false; return e; }
 };
 const readSettings = (form) => {
   const settings = {};
   for (const field of form.querySelectorAll("[data-setting]")) {
     const kind = field.dataset.kind;
-    if (field.value === "") throw new Error(`Fill in “${field.labels[0].textContent}” first.`);
+    if (field.value === "") throw new Error(`Fill in “${field.labels[0].firstChild.textContent.trim()}” first.`);
     settings[field.dataset.setting] = kind === "bool" ? field.value === "yes" : kind === "number" ? Number(field.value)
       : field.value.slice(0, 5);
   }
   return settings;
 };
 const inIndia = (t) => t.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) + " IST";
-if (page === "runs") {
+if (page === "runs" || page === "compare") {
+  const several = page === "compare", suffix = several ? "-series" : "";
   const ask = document.getElementById("ask"), progress = document.getElementById("progress");
   if (ask) ask.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (several) ask.values.removeAttribute("aria-invalid");
     act(ask.querySelector("[type=submit]"), async () => {
-      const { id } = await post("/api/runs", { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) });
+      const asked = { from: ask.from.value, to: ask.to.value, settings: readSettings(ask) };
+      if (several) Object.assign(asked, { setting: ask.setting.value, values: ask.values.value });
+      const { id } = await post(several ? "/api/compare" : "/api/runs", asked);
       say("Starting…", true);
-      location.assign("/runs?id=" + id);
+      location.assign((several ? "/compare?id=" : "/runs?id=") + id);
+    }).then((wrong) => {  // the form is long: back to where the message stands
+      if (!several || !wrong) return;
+      if (wrong.values) ask.values.setAttribute("aria-invalid", "true"); else message.tabIndex = -1;
+      (wrong.values ? ask.values : message).focus({ preventScroll: true });
+      ask.values.scrollIntoView({ block: "center" });
     });
   });
+  if (ask && several) {
+    const hint = () => { document.getElementById("hint").textContent = ask.setting.selectedOptions[0].dataset.hint; };
+    ask.setting.addEventListener("change", hint);
+    window.addEventListener("pageshow", hint);
+  }
   const spans = ask ? [...ask.querySelectorAll("[data-from]")] : [];
   const mark = () => spans.forEach((b) => b.setAttribute("aria-pressed", b.dataset.from === ask.from.value && b.dataset.to === ask.to.value));
   spans.forEach((b) => b.addEventListener("click", () => { ask.from.value = b.dataset.from; ask.to.value = b.dataset.to; mark(); }));
@@ -158,27 +172,28 @@ if (page === "runs") {
     window.addEventListener("pageshow", mark); }
   const stop = document.getElementById("stop"), remove = document.getElementById("delete");
   if (stop) stop.addEventListener("click", () => act(stop, async () => {
-    await post("/api/runs/stop", { id: progress.dataset.run });
+    await post("/api/runs/stop" + suffix, { id: progress.dataset.run });
     location.reload();
   }));
   let asked = 0;
+  const text = remove ? remove.textContent : "";
   if (remove) remove.addEventListener("click", () => act(remove, async () => {
     if (Date.now() - asked < 600) { remove.disabled = false; return; }  // a double tap is no answer
     if (remove.dataset.sure !== "yes") {  // a second tap within 5 seconds
       asked = Date.now();
       remove.dataset.sure = "yes";
       remove.textContent = "Tap again to delete it";
-      setTimeout(() => { remove.dataset.sure = ""; remove.textContent = "Delete this backtest"; }, 5000);
+      setTimeout(() => { remove.dataset.sure = ""; remove.textContent = text; }, 5000);
       remove.disabled = false;
       return;
     }
-    await post("/api/runs/delete", { id: message.dataset.run });
+    await post("/api/runs/delete" + suffix, { id: message.dataset.run });
     location.replace("/runs");
   }));
   if (progress) {
     let seen = new Date(), lost = false;
     const look = async () => {
-      const r = await fetch("/api/runs?id=" + progress.dataset.run).catch(() => null);
+      const r = await fetch((several ? "/api/compare?id=" : "/api/runs?id=") + progress.dataset.run).catch(() => null);
       if (r && r.status === 401) { location.replace("/signin#ended"); return; }
       const run = r && r.ok ? await r.json().catch(() => null) : null;
       if (run && lost) say("");

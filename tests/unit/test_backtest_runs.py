@@ -13,9 +13,11 @@ import pytest
 from optiondesk.backtest import runs as module
 from optiondesk.backtest import worker
 from optiondesk.backtest.engine import Backtest, Day, as_text
-from optiondesk.backtest.runs import CannotRun, Runs, price_version
-from optiondesk.backtest.worker import Helper, work
+from optiondesk.backtest.runs import CannotRun, Runs
+from optiondesk.backtest.worker import work
 from optiondesk.prices.store import Store
+from optiondesk.prices.version import price_version
+from optiondesk.together import BACKTEST, Helper
 from optiondesk.web import backtest_page, runs_page, spec_view
 from tests.price_files import any_day, fill
 from tests.unit.test_backtest_engine import DAY, prices
@@ -215,7 +217,7 @@ def test_a_day_the_second_calculation_disputes_is_named(runs, store, monkeypatch
 @tc("TC-B-18-3")
 def test_the_worker_is_a_process_of_its_own_with_low_priority_and_a_memory_limit(runs, store, url):  # noqa: F811
     number = ask(runs, store)
-    helper = Helper(url, store.root, wait=0.1)
+    helper = Helper(BACKTEST, wait=0.1, OD_DATABASE_URL=url, OD_PRICES=str(store.root))
     helper.start()
     try:
         until = time.monotonic() + 60
@@ -238,7 +240,7 @@ def test_the_worker_is_a_process_of_its_own_with_low_priority_and_a_memory_limit
 
 def test_the_worker_is_started_again_when_it_ends(tmp_path):
     marks = tmp_path / "marks"
-    helper = Helper("", tmp_path, [sys.executable, "-c", f"open({str(marks)!r}, 'a').write('x')"], wait=0.01)
+    helper = Helper(["-c", f"open({str(marks)!r}, 'a').write('x')"], wait=0.01)
     helper.start()
     until = time.monotonic() + 30
     while (not marks.exists() or marks.stat().st_size < 3) and time.monotonic() < until:
