@@ -208,6 +208,27 @@ if (page === "runs" || page === "compare") {
     setTimeout(look, 1000);
   }
 }
+if (page === "alerts") {
+  const change = (what, id, on) => post("/api/alerts/" + what, { id, on });
+  document.querySelectorAll("[data-seen-alert]").forEach((b) => b.addEventListener("click", () => act(b, async () => {
+    await change("seen", b.dataset.seenAlert);
+    b.closest(".alert").querySelector(".small").append(" · seen now");
+    b.remove();
+  })));
+  document.querySelectorAll("[data-mute]").forEach((box) => box.addEventListener("change", async () => {
+    box.disabled = true;
+    say("");
+    try { await change("mute", box.dataset.mute, !box.checked); }
+    catch (e) { box.checked = !box.checked; say(e.message); }
+    box.disabled = false;
+  }));
+  const test = document.getElementById("test");
+  if (test) test.addEventListener("click", () => act(test, async () => {
+    await change("test");
+    say("On its way. It arrives within a few seconds.", true);
+    setTimeout(() => location.reload(), 8000);
+  }));
+}
 if (page === "paper" || page === "home") {
   const start = document.getElementById("start");
   if (start) start.addEventListener("submit", (e) => {

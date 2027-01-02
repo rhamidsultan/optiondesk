@@ -39,6 +39,16 @@ services:
       - /etc/optiondesk/env:/etc/optiondesk/env:ro
       - /var/lib/optiondesk/prices:/prices:ro
       - live:/live
+  alerts:
+    <<: *server
+    mem_limit: 700m
+    environment:
+      OD_LIVE: /live
+    volumes:
+      - /etc/optiondesk/env:/etc/optiondesk/env:ro
+      - /etc/optiondesk/alerts:/etc/optiondesk-alerts:ro  # its keys, kept by deploy/alerts.sh; no other part has them
+      - /var/lib/optiondesk/prices:/prices:ro
+      - live:/live:ro
   db:
     logging: *log
     restart: unless-stopped

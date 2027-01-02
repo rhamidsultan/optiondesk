@@ -12,6 +12,7 @@ import threading
 from collections.abc import Sequence
 
 BACKTEST, PAPER = ("-m", "optiondesk.backtest.worker"), ("-m", "optiondesk.paper.runner")
+ALERTS = ("-m", "optiondesk.alerts.worker")
 WEB = ("-m", "uvicorn", "optiondesk.web.app:create_app", "--factory")
 
 
@@ -44,7 +45,7 @@ def main(arguments: Sequence[str]) -> int:
     """The arguments go to the web server, for example `--port 8011`."""
     parts, ended = [Helper((*WEB, *arguments))], threading.Event()
     if os.environ.get("OD_DATABASE_URL") and os.environ.get("OD_PRICES"):
-        parts += [Helper(BACKTEST), Helper(PAPER)]
+        parts += [Helper(BACKTEST), Helper(PAPER), Helper(ALERTS)]
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, lambda *_: ended.set())
     for part in parts:

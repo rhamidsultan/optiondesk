@@ -20,6 +20,7 @@ from optiondesk.expiries import Expiry, expiries
 from optiondesk.numbers import indian
 from optiondesk.reference import DATA, TableError, load_table, parse_date
 from optiondesk.rules import Rule, RuleMissing, Rules
+from optiondesk.words import day_text, rupees
 
 INDEX, EXCHANGE, SEGMENT, BROKER = "NIFTY", "NSE", "NFO", "zerodha"
 SHOWN = 6  # expiries
@@ -27,15 +28,6 @@ GROUPS = {"hours", "holidays and expiry days", "lot size and order limit", "char
 CHECK_AFTER = 14  # days a group may go unchecked before the page warns
 UNKNOWN = '<span class="unknown">Not known</span>'
 SPECIAL = {"budget": "Budget day, usual hours", "muhurat": "Muhurat session only", "other": "Special session"}
-
-
-def day_text(day: date, year: bool = True) -> str:
-    return f"{day:%a} {day.day} {day:%b %Y}" if year else f"{day:%a} {day.day} {day:%b}"
-
-
-def rupees(paise: int) -> str:
-    whole, rest = divmod(paise, 100)
-    return f"₹{number(whole)}.{rest:02d}"
 
 
 def number(n: int) -> str:

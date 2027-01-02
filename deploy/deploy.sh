@@ -63,12 +63,14 @@ BUILT_COMMIT=$(label revision)
 PREVIOUS=""
 [ -f "$STATE" ] && PREVIOUS=$(cat "$STATE")
 
+install -d -o 10001 -g 10001 -m 0500 /etc/optiondesk/alerts  # the keys of deploy/alerts.sh; empty until he connects
+
 start() {  # the public door is shut first, and opened again only by publish
   export OD_IMAGE="$1"  # every later compose call needs it
   # the newest web server, fetched while the old one still runs; without it the copy that is here is used
   compose pull -q proxy || echo "deploy: could not fetch a newer web server image; using the one on this server" >&2
   compose rm -sf proxy >/dev/null 2>&1 || return 1
-  compose up -d --remove-orphans db app backtest paper
+  compose up -d --remove-orphans db app backtest paper alerts
 }
 
 publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachable, 3 = running but no certificate yet
@@ -105,7 +107,7 @@ publish() {  # open port 443 for a version that asks for a sign-in; 0 = reachabl
 }
 
 smoke() {  # smoke <ref> <version> <commit>
-  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id ids
+  local deadline=$((SECONDS + HEALTH_SECONDS)) code body app envs id ids part
   until [ "$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)" = 200 ]; do
     [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: /health not 200 within ${HEALTH_SECONDS}s"; return 1; }
     sleep 1
@@ -116,8 +118,8 @@ smoke() {  # smoke <ref> <version> <commit>
   app=$(compose ps -q app)
   [ "$(docker inspect -f '{{.Image}}' "$app")" = "$(docker image inspect -f '{{.Id}}' "$1")" ] \
     || { echo "smoke: the app is not running $1"; return 1; }
-  until ids=$(compose ps -q --status running) && [ "$(wc -w <<<"$ids")" -eq 4 ]; do  # web, backtest, paper, database
-    [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: not all 4 parts are running:"; compose ps -a; return 1; }
+  until ids=$(compose ps -q --status running) && [ "$(wc -w <<<"$ids")" -eq 5 ]; do  # web, backtest, paper, alerts, database
+    [ "$SECONDS" -lt "$deadline" ] || { echo "smoke: not all 5 parts are running:"; compose ps -a; return 1; }
     sleep 1
   done
   for id in $ids; do
@@ -127,8 +129,10 @@ smoke() {  # smoke <ref> <version> <commit>
   done
   compose exec -T app python -m optiondesk.broker.guard_check || { echo "smoke: broker guard check failed"; return 1; }
   host_blocked || { echo "smoke: the broker block is not proven on the host"; return 1; }
-  compose exec -T app python -c "$CONTAINER_PROBE" "${BROKER_HOSTS[@]}" \
-    || { echo "smoke: the broker block is not proven in the app container"; return 1; }
+  for part in app alerts; do  # those with a way out; backtest and paper have none
+    compose exec -T "$part" python -c "$CONTAINER_PROBE" "${BROKER_HOSTS[@]}" \
+      || { echo "smoke: the broker block is not proven in the container $part"; return 1; }
+  done
   echo "smoke: ok ($2, ${3:0:12}, staging, broker unreachable, 9 broker calls refused)"
 }
 
@@ -145,7 +149,7 @@ if start "$REF" && smoke "$REF" "$BUILT_VERSION" "$BUILT_COMMIT"; then
   exit 3
 fi
 
-compose logs --no-color --tail 200 app backtest paper >&2 || true
+compose logs --no-color --tail 200 app backtest paper alerts >&2 || true
 if [ -n "$PREVIOUS" ]; then
   echo "deploy: smoke check failed; restoring $PREVIOUS" >&2
   start "$PREVIOUS" || echo "deploy: WARNING the previous version did not start cleanly" >&2

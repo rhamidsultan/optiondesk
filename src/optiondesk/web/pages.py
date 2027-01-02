@@ -22,11 +22,12 @@ LIVE_BAR = '<div class="bar live" data-env-bar="live" role="status">LIVE: real m
 TABS = (("home", "/", "Home"), ("paper", "/paper", "Paper"), ("straddle", "/straddle", "Chart"),
         ("runs", "/runs", "Backtests"), ("more", "/more", "More"))
 PARENT = {"backtest": "runs", "compare": "runs", "results": "paper", "data": "more",
-          "rules": "more"}  # the tab a page belongs to
+          "rules": "more", "alerts": "more", "health-page": "more"}  # the tab a page belongs to
 ICONS = {"home": "M4 11l8-7 8 7v9h-5v-6H9v6H4z", "paper": "M4 7h16M4 12h10M4 17h13", "straddle": "M3 17l6-6 4 4 8-9",
          "runs": "M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2", "more": "M5 6h14M5 12h14M5 18h14",
          "backtest": "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", "data": "M5 20V10M10 20V4M15 20v-8M20 20V7",
-         "rules": "M6 3h9l4 4v14H6zM9 11h7M9 15h7"}
+         "rules": "M6 3h9l4 4v14H6zM9 11h7M9 15h7", "alerts": "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4",
+         "health-page": "M3 12h4l3-7 4 14 3-7h4"}
 INDIA = ZoneInfo("Asia/Kolkata")
 _SCRIPT = '<script src="/static/app.js" defer></script>'
 
@@ -79,7 +80,9 @@ def more(environment: Environment, version: str, device: str, expires_at: dateti
                     for name, text, what in (
         ("backtest", "Backtest of a day", "every sale, stop and re-entry of one day"),
         ("data", "Price history", "which days have prices"),
-        ("rules", "Market rules", "expiries, lots, hours and charges of a day")))
+        ("rules", "Market rules", "expiries, lots, hours and charges of a day"),
+        ("alerts", "Alerts", "what reaches your phone, and what was sent"),
+        ("health-page", "Health", "whether each part works")))
     return signed_in(environment, "More", f'''<h1>More</h1>
 <section class="card"><nav class="menu" aria-label="Pages">{links}</nav></section>
 <section class="card"><h2>This app</h2><dl class="rows"><dt>Environment</dt><dd>{environment.name.upper()}</dd>

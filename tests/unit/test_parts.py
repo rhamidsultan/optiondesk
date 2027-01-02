@@ -23,7 +23,8 @@ MAY = {
     "prices": {CORE},
     "backtest": {CORE, "prices"},
     "paper": {CORE, "prices", "backtest", "auth"},  # auth: how a key is kept
-    "web": {CORE, "auth", "prices", "backtest", "paper"},
+    "alerts": {CORE, "prices", "backtest", "paper"},  # reads what they keep
+    "web": {CORE, "auth", "prices", "backtest", "paper", "alerts"},
 }
 pytestmark = pytest.mark.req("NFR-03")
 tc = pytest.mark.tc
@@ -73,11 +74,14 @@ def test_the_web_pages_start_no_program():
             a.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Import) for a in n.names}
     parts = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"]
     server = yaml.safe_load((ROOT / "deploy/compose.server.yaml").read_text())["services"]
-    assert set(parts) == {"db", "app", "backtest", "paper"}
+    assert set(parts) == {"db", "app", "backtest", "paper", "alerts"}
     for name in ("backtest", "paper"):
         assert parts[name]["networks"] == ["backend"] and "ports" not in parts[name]
         assert parts[name]["command"][2].startswith(f"optiondesk.{name}.")
-    for name in ("app", "backtest", "paper"):
+    assert "ports" not in parts["alerts"] and parts["alerts"]["command"][2] == "optiondesk.alerts.worker"
+    keys = [name for name, part in server.items() if "optiondesk-alerts" in str(part.get("volumes"))]
+    assert keys == ["alerts"]  # nobody else can read the bot's key
+    for name in ("app", "backtest", "paper", "alerts"):
         assert server[name]["mem_limit"] and server[name]["restart"] == "unless-stopped"
         assert "/var/lib/optiondesk/prices:/prices:ro" in server[name]["volumes"]
     assert parts["paper"]["cpu_shares"] > 1024 > parts["backtest"]["cpu_shares"]

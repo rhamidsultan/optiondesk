@@ -67,7 +67,7 @@ def test_the_live_prices(sessions, store, key, says):  # noqa: F811
 @tc("TC-I224-01-3")
 def test_sessions_and_event_days(sessions, store, monkeypatch):  # noqa: F811
     now = at("11:00", date(2026, 1, 24))
-    assert "No session runs. Start one below, before 09:20 IST on that day." in told(store, sessions, now)
+    assert "No session runs. Start one on the page Paper, before 09:20 IST on that day." in told(store, sessions, now)
     begin(sessions, "A <b>", skip_events=True)
     begin(sessions, "B")
     assert "will sell nothing" not in told(store, sessions, now)

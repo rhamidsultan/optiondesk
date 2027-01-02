@@ -129,7 +129,7 @@ jobs:
         run: |
           compose() { docker compose -f deploy/compose.yaml -p od-ci --env-file "$RUNNER_TEMP/od.env" "$@"; }
           ids=$(compose ps -aq)
-          [ "$(wc -w <<<"$ids")" -eq 4 ] || { echo "::error::expected 4 containers, got: $ids"; exit 1; }
+          [ "$(wc -w <<<"$ids")" -eq 5 ] || { echo "::error::expected 5 containers, got: $ids"; exit 1; }
           for id in $ids; do
             envs=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id")
             [ -n "$envs" ] || { echo "::error::cannot read the environment of $id"; exit 1; }

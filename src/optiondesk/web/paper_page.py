@@ -16,6 +16,7 @@ from optiondesk.backtest.engine import BEFORE, LEFT, OPEN, TRADED, Backtest, ByH
 from optiondesk.backtest.runs import Runs
 from optiondesk.paper import runner
 from optiondesk.paper.feed import Feed, Live, Replay, lag
+from optiondesk.paper.ready import GONE, Key
 from optiondesk.paper.sessions import PaperDay, Refused, Seen, Session, Sessions
 from optiondesk.prices.store import INDIA, Store
 from optiondesk.rules import RuleMissing
@@ -51,7 +52,7 @@ def the_feed(store: Store | None, seen: Seen | None, clock: Clock) -> Feed | Non
 def _situation(seen: Seen | None, clock: Clock, holds: bool) -> tuple[str, str]:
     """(one word, one line) about the prices; a warning when they should be there and are not. `holds`: something is
     sold right now."""
-    if not seen or clock() - seen.seen_at > ready.GONE:
+    if not seen or clock() - seen.seen_at > GONE:
         return "gone", ('<p class="warn"><strong>Paper trading is not running on the server.</strong> What you see is '
                         'old. '
                         "Nothing is worked out until it is back; then it makes up for the time in between.</p>")
@@ -182,7 +183,7 @@ def total(every: list[Session], days: dict[int, PaperDay | None], today: date, l
 
 
 def _list(store: Store | None, sessions: Sessions, clock: Clock, spec: Spec, from_run: str, mark: str,
-          key: ready.Key) -> str:
+          key: Key) -> str:
     seen, every = sessions.feed(), sessions.all()
     today = _today_of(seen, clock)
     days = {s.id: sessions.day(s.id, today) for s in every}
@@ -417,7 +418,7 @@ def _moment(at: datetime) -> str:
 
 
 def body(store: Store | None, runs: Runs, sessions: Sessions, clock: Clock, query: dict[str, str],
-         key: ready.Key = None) -> tuple[int, str]:
+         key: Key = None) -> tuple[int, str]:
     """(status code, the page's content) for `/paper`, `/paper?id=<n>[&date=<day>]` and `/paper?run=<n>`."""
     mark = state(sessions, clock)["seen"]  # before anything is read: what comes later makes another one
     if "id" not in query:

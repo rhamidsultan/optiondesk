@@ -70,6 +70,12 @@ services:
     healthcheck: {disable: true}
     cpu_shares: 2048
 
+  alerts:  # tells the owner; the only part that reaches Telegram
+    <<: *part
+    command: [python, -m, optiondesk.alerts.worker]
+    networks: [backend, front]
+    healthcheck: {disable: true}
+
 networks:
   backend:
     internal: true  # the database has no route out

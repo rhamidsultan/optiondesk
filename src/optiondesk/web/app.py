@@ -22,10 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from optiondesk import env as _env
+from optiondesk.alerts.store import Alerts
 from optiondesk.auth import settings as _settings
 from optiondesk.auth.passkeys import Passkeys, Refused, device_name
 from optiondesk.auth.store import Store
 from optiondesk.backtest.runs import CannotRun, Runs
+from optiondesk.beats import Beats
 from optiondesk.build import build_info
 from optiondesk.paper.admin import FeedKey
 from optiondesk.paper.intake import MOST_SENT, Intake, NotTaken, folder_of
@@ -33,6 +35,7 @@ from optiondesk.paper.sessions import Refused as PaperRefused
 from optiondesk.paper.sessions import Sessions
 from optiondesk.prices.store import Store as PriceStore
 from optiondesk.web import (
+    alerts_page,
     backtest_page,
     compare_page,
     home_page,
@@ -103,7 +106,8 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
             await run_in_threadpool(auth.store.create_schema)
             await run_in_threadpool(Runs(auth.settings.database_url).create_schema)
             await run_in_threadpool(Sessions(auth.settings.database_url).create_schema)
-            await run_in_threadpool(FeedKey(auth.settings.database_url).create_schema)
+            for keeper in (FeedKey, Alerts, Beats):
+                await run_in_threadpool(keeper(auth.settings.database_url).create_schema)
         yield
 
     app = FastAPI(title="optiondesk", version=version, docs_url=None, redoc_url=None, openapi_url=None,
@@ -176,6 +180,7 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
     passkeys = auth
     runs = Runs(auth.settings.database_url, auth.store.now)
     papers, feed_key = Sessions(auth.settings.database_url), FeedKey(auth.settings.database_url)
+    alerts, beats = Alerts(auth.settings.database_url), Beats(auth.settings.database_url)
 
     async def body(request: Request, *texts: str) -> dict[str, Any]:
         raw = b""
@@ -373,6 +378,26 @@ def create_app(environment: _env.Environment | None = None, commit: str | None =
                                           feed_key.times())
         return HTMLResponse(pages.signed_in(environ, "Paper trading", content, "paper",
                                             request.state.session.expires_at), status)
+
+    @app.get("/alerts", response_class=HTMLResponse)
+    def alerts_list(request: Request) -> str:
+        return pages.signed_in(environ, "Alerts", alerts_page.body(alerts), "alerts", request.state.session.expires_at)
+
+    @app.get("/health-page", response_class=HTMLResponse)
+    def health_page(request: Request) -> str:
+        content = alerts_page.health(alerts, beats, papers, price_store, prices, version, auth.store.now())
+        return pages.signed_in(environ, "Health", content, "health-page", request.state.session.expires_at)
+
+    @app.post("/api/alerts/{what}")
+    async def change_alerts(request: Request, what: str) -> Response:
+        if what not in ("test", "seen", "mute"):
+            raise HTTPException(404)
+        try:
+            data = await body(request, *([] if what == "test" else ["id"]))
+            await run_in_threadpool(alerts_page.change, alerts, what, data, auth.store.now())
+        except ValueError as e:  # Refused is one too
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"ok": True})
 
     @app.get("/results", response_class=HTMLResponse)
     def results(request: Request) -> Response:

@@ -9,6 +9,7 @@ import logging
 import os
 import resource
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from optiondesk import settings
 from optiondesk.backtest.engine import Backtest
 from optiondesk.backtest.recheck import differences
 from optiondesk.backtest.runs import DIFFERENT, DONE, FAILED, Run, Runs
+from optiondesk.beats import Beats
 from optiondesk.build import build_info
 from optiondesk.prices.store import Store
 from optiondesk.prices.version import price_version
@@ -27,6 +29,7 @@ from optiondesk.spec import SpecError
 log = logging.getLogger("optiondesk.backtest")
 MEMORY = 1_500 * 2**20  # bytes of address space
 NICE = 15
+BEAT = 15.0  # seconds between two signs of life
 PAUSE = 1.0  # seconds between two looks for work
 
 
@@ -60,6 +63,18 @@ def work(runs: Runs, store: Store, run: Run, build: tuple[str, str] | None = Non
         runs.end(run.id, FAILED, f"{type(e).__name__}: {e}"[:300])
 
 
+def _say_so(beats: Beats) -> None:
+    """A long run does not hold this up."""
+    while True:
+        try:
+            beats.create_schema()
+            while True:
+                beats.tell("backtest")
+                time.sleep(BEAT)
+        except psycopg.Error:
+            time.sleep(BEAT)  # the database is away
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     os.nice(NICE)
@@ -68,6 +83,7 @@ def main() -> int:
     runs, store = Runs(os.environ["OD_DATABASE_URL"]), Store(Path(os.environ["OD_PRICES"]))
     runs.create_schema()
     parent = os.getppid()
+    threading.Thread(target=_say_so, args=(Beats(os.environ["OD_DATABASE_URL"]),), daemon=True).start()
     with runs.only_worker() as mine:
         if not mine:
             time.sleep(PAUSE)  # the one of the version before is still ending; this one is started again
