@@ -84,13 +84,16 @@ def _prices(key: Key, seen: Seen | None, day: date, now: datetime) -> str:
             return ("The connection is there, but no price of today has come. See whether Algo Lab is logged in to "
                     "Zerodha and records.")
         return ""
-    when = "Today can no longer be saved. After the close," if opened else "While the market is closed,"
     if not key:
+        when = "After the close," if opened else "While the market is closed,"
         return f"The live prices are not switched on. {_run(FORWARD, when)}"
     made, used = key
     last = f"last came {_ago(now - used)}" if used else f"never came since they were switched on {_ago(now - made)}"
-    return (f"The live prices {last}. While they are connected they are heard every minute, also at night. To connect "
-            f"them again: {_run(FORWARD, when[0].lower() + when[1:])}")
+    if opened:
+        return (f"The live prices {last}. The program keeps trying, and when it is back it sends what was missed today. "
+                f"{_run(FORWARD, 'If it stays away, after the close')}")
+    return (f"The live prices {last}. While they are connected they are heard every minute, also at night. "
+            f"{_run(FORWARD, 'To connect them again while the market is closed,')}")
 
 
 def _ago(passed: timedelta) -> str:
@@ -117,21 +120,22 @@ def body(store: Store | None, every: Sequence[Session], seen: Seen | None, key: 
         day = _day(now, running[0].spec.entry_time if running else Spec().entry_time)
         if not day:
             return ""
-        todo = [*_runner(running, seen, now), _closes(store, running, day, now), _prices(key, seen, day, now)]
+        title, event = day_text(day, year=False), _event(day)
+        skipping = [s for s in running if s.spec.skip_events]
+        idle = skipping if event else []
+        sells = [s for s in running if s not in idle]
+        todo = [*_runner(running, seen, now), _closes(store, sells, day, now) if sells or not running else "",
+                _prices(key, seen, day, now)]
     except RuleMissing:
         return card("<p>The calendar of trading days ends. Tell Claude.</p>", "The next trading day")
-    title, event = day_text(day, year=False), _event(day)
-    skipping = [s for s in running if s.spec.skip_events]
     if event is None and skipping:
         todo.append(f"The list of event days ends before {title}: {_names(skipping)} will sell nothing. Tell Claude.")
     if not running:
         todo.append(f"No session runs. Start one below, before {Spec().entry_time:%H:%M} IST on that day.")
-    idle = skipping if event else []
     note = f"<p>Event day, {event}: {_names(idle)} will sell nothing, as set.</p>" if idle else ""
     todo = [line for line in todo if line]
     if todo:
         return card(f"<ul>{''.join(f'<li>{line}</li>' for line in todo)}</ul>{note}", f"Not ready for {title} yet")
-    sells = [s for s in running if s not in idle]
     if not sells:
         return card(note, f"Nothing is sold on {title}")
     who = ", ".join(f"{html.escape(s.name)} sells at {s.spec.entry_time:%H:%M}" for s in sells)

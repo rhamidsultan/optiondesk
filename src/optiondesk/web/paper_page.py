@@ -58,7 +58,7 @@ def _situation(seen: Seen | None, clock: Clock, holds: bool) -> tuple[str, str]:
     if seen.until is None:
         return "none", ('<p class="status"><strong>There are no prices of today.</strong> Sessions wait. While the '
                         'market '
-                        "is open that means the live prices are not connected.</p>")
+                        "is open that means that no live prices are coming.</p>")
     what = f"Prices until {seen.until:%H:%M} IST, {day_text(seen.until.date(), year=False)}."
     if seen.name.startswith("replay "):
         return "replay", (f'<p class="status"><strong>A stored day is shown again.</strong> {what} Nothing of it '

@@ -112,7 +112,16 @@ def test_never_ready_when_nothing_could_be_sold(sessions, store):  # noqa: F811
     assert told(store, sessions, early, seen=Seen("live", early, early, None, early)).startswith("Ready for")
     assert "no price of today has come. See whether Algo Lab is logged in" in told(
         store, sessions, late, seen=Seen("live", late, late, None, late))
-    assert "Today can no longer be saved. After the close, open Terminal" in told(store, sessions, late, None)
+    assert "not switched on. After the close, open Terminal" in told(store, sessions, late, None)
+    text = told(store, sessions, late, (early, late - timedelta(minutes=12)))
+    assert "last came 12 minutes ago. The program keeps trying, and when it is back it sends what was missed" in text
+
+
+@tc("TC-I224-01-3")
+def test_no_closing_prices_are_asked_for_when_nobody_sells(sessions, store, monkeypatch):  # noqa: F811
+    begin(sessions, skip_events=True, **FILTERS)
+    monkeypatch.setattr(events, "on", lambda day: [events.Event("budget", "Union Budget", "")])
+    assert told(store, sessions, at("11:00", date(2026, 1, 24))).startswith("Nothing is sold on Tue 27 Jan")
 
 
 @tc("TC-I224-01-1")
